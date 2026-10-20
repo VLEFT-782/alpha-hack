@@ -10,6 +10,7 @@
 tools/install-hooks                          # один раз после клонирования: включить локальные хуки
 python3 tools/check full                     # проверить всю рабочую копию (то же делает CI)
 python3 tools/status                         # состояние рабочего места и проекта (начало сессии любого агента)
+python3 tools/status --summary               # Markdown-сводка проекта (её CI пишет на страницу запуска)
 python3 -m unittest discover -s tools/tests  # тесты самого пайплайна
 ```
 

@@ -18,6 +18,7 @@ from pathlib import Path
 from . import gitutil, globs
 from . import policy as policy_module
 from .checks import features as features_checks
+from .checks import requirements as requirements_checks
 
 MIN_PYTHON = (3, 11)
 # Claude Code: с этой версии хук, который не запустился, блокирует действие (onFailure: block).
@@ -85,6 +86,11 @@ def feature_table(root: Path, pol: policy_module.Policy) -> list[dict]:
     return rows
 
 
+def requirements_summary(root: Path, pol: policy_module.Policy) -> str:
+    _, summary = requirements_checks.check(root, gitutil.worktree_files(root), pol)
+    return summary.format()
+
+
 def session(root: Path) -> dict | None:
     try:
         data = json.loads((root / SESSION_FILE).read_text(encoding="utf-8"))
@@ -98,6 +104,7 @@ def collect(root: Path, pol: policy_module.Policy, fetch: bool = True) -> dict:
         "environment": environment(root),
         "git": git_state(root, pol.guard_default_branch, fetch),
         "features": feature_table(root, pol),
+        "requirements": requirements_summary(root, pol),
         "session": session(root),
     }
 
@@ -119,9 +126,21 @@ def render(state: dict) -> str:
     for row in state["features"]:
         questions = f", открытых вопросов: {row['open_questions']}" if row["open_questions"] else ""
         lines.append(f"- {row['slug']}: {row['status'] or '?'} (владелец {row['owner'] or '?'}{questions})")
-    lines += ["", "## Сессия"]
+    lines += ["", f"Требования: {state['requirements']}", "", "## Сессия"]
     current = state["session"]
     lines.append(f"- режим: {current.get('mode')}, фича: {current.get('feature') or '—'}" if current else "- режим не выбран")
+    return "\n".join(lines)
+
+
+def render_summary(state: dict) -> str:
+    """Сводка проекта для страницы запуска CI (GITHUB_STEP_SUMMARY): только то, что считает машина."""
+    lines = ["## Состояние проекта", "", f"**Требования:** {state['requirements']}", "", "### Фичи"]
+    if not state["features"]:
+        lines.append("Пока нет ни одной (`docs/features/`).")
+    else:
+        lines += ["", "| Фича | Статус | Владелец | Открытых вопросов |", "|---|---|---|---|"]
+        for row in state["features"]:
+            lines.append(f"| {row['slug']} | {row['status'] or '?'} | {row['owner'] or '?'} | {row['open_questions']} |")
     return "\n".join(lines)
 
 
@@ -129,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tools/status", description=__doc__.split("\n\n")[0])
     parser.add_argument("--json", action="store_true", help="вывести JSON")
     parser.add_argument("--no-fetch", action="store_true", help="не обращаться к GitHub (git fetch)")
+    parser.add_argument("--summary", action="store_true", help="Markdown-сводка проекта для страницы запуска CI (без окружения и ветки)")
     args = parser.parse_args(argv)
     try:
         pol = policy_module.load()
@@ -137,5 +157,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ОШИБКА: {exc}", file=sys.stderr)
         return 2
     state = collect(root, pol, fetch=not args.no_fetch)
-    print(json.dumps(state, ensure_ascii=False, indent=2) if args.json else render(state))
+    if args.summary:
+        print(render_summary(state))
+    else:
+        print(json.dumps(state, ensure_ascii=False, indent=2) if args.json else render(state))
     return 0

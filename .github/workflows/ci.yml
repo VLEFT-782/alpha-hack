@@ -37,6 +37,11 @@ jobs:
       - name: Self-tests of the pipeline
         run: python3 -m unittest discover -s tools/tests -v
 
+      # Сводка на странице запуска: считает машина (требования, фичи), руками её никто не ведёт.
+      - name: Project summary
+        if: always()
+        run: python3 tools/status --no-fetch --summary >> "$GITHUB_STEP_SUMMARY"
+
       - name: Repository checks (secrets, forbidden files, docs, requirements)
         run: python3 tools/check full
 

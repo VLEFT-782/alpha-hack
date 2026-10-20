@@ -249,6 +249,24 @@ class StatusTests(TempRepoCase):
         self.assertIn("apply: ready", text)
         self.assertIn("открытых вопросов: 1", text)
 
+    def test_summary_is_markdown_without_environment(self):
+        self.write("docs/features/apply/spec.md", READY)
+        self.write("docs/requirements/functional.md", "### REQ-FUN-006: Подача\nПриоритет: must\nСтатус: approved\nИсточник: команда\n")
+        self.git("add", "-A")
+        self.commit("init")
+        state = status.collect(self.repo, POLICY, fetch=False)
+        text = status.render_summary(state)
+        self.assertIn("**Требования:** требований 1", text)
+        self.assertIn("| apply | ready | anna | 0 |", text)
+        self.assertNotIn("python", text)
+        self.assertNotIn("git-хуки", text)
+
+    def test_summary_without_features(self):
+        self.git("add", "-A")
+        self.commit("init")
+        text = status.render_summary(status.collect(self.repo, POLICY, fetch=False))
+        self.assertIn("Пока нет ни одной", text)
+
     def test_version_parse(self):
         self.assertEqual(status._version("2.1.261 (Claude Code)"), (2, 1, 261))
         self.assertLess(status._version("2.1.261"), status.MIN_CLAUDE)
