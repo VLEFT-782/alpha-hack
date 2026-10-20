@@ -2,7 +2,7 @@
 type: decision
 id: ADR-0012
 date: 2026-10-20
-status: proposed
+status: accepted
 owner: мейнтейнер
 ---
 
