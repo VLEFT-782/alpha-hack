@@ -55,8 +55,16 @@ jobs:
             echo "number=$number" >> "$GITHUB_OUTPUT"
           fi
 
+      # Новый коммит в PR снимает метку слияния: метка означала решение человека о прежней версии.
+      - name: Reset the merge label on new commits
+        if: steps.pr.outputs.skip != 'true' && github.event.action == 'synchronize'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: python3 tools/merge-gate --pr "$PR_NUMBER" --reset-label
+
       - name: Decide and merge
-        if: steps.pr.outputs.skip != 'true'
+        if: steps.pr.outputs.skip != 'true' && github.event.action != 'synchronize'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
