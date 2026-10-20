@@ -343,6 +343,111 @@ class ProcessLevelTests(TempRepoCase):
         self.assertIn("неизвестное событие", result.stderr)
 
 
+GOOD_TASK = """### Цель
+
+Агент создаёт задачи по форме.
+
+### Требования
+
+REQ-FUN-001
+
+### Критерии приёмки
+
+- Когда агент создаёт задачу, тогда в ней есть все разделы
+"""
+
+
+class McpGithubTests(TempRepoCase):
+    """Запись агента в GitHub: только задачи по форме, PR и комментарии; без метки слияния и правки чужого."""
+
+    def setUp(self):
+        super().setUp()
+        self.write(
+            "docs/requirements/functional.md",
+            "### REQ-FUN-001: Подача заявки\nПриоритет: must\nСтатус: draft\nИсточник: команда\n",
+        )
+        self.policy = policy_module.load(self.repo / "policy.toml")
+
+    def analyze(self, name, **tool_input):
+        return agent_hook.analyze_mcp(f"mcp__github__{name}", tool_input, policy=self.policy, root=self.repo)
+
+    def test_other_servers_are_not_our_business(self):
+        self.assertIsNone(agent_hook.analyze_mcp("mcp__miro__board_show", {}, policy=self.policy, root=self.repo))
+
+    def test_reads_are_allowed(self):
+        for name in ["get_job_logs", "list_issues", "search_issues", "issue_read", "pull_request_read", "actions_get", "actions_list"]:
+            with self.subTest(name=name):
+                self.assertIsNone(self.analyze(name))
+
+    def test_task_by_form_is_allowed(self):
+        self.assertIsNone(self.analyze("issue_write", method="create", title="Задача", body=GOOD_TASK))
+
+    def test_technical_task_without_requirement_is_allowed(self):
+        body = GOOD_TASK.replace("REQ-FUN-001", "нет: настройка сборки, не относится к функциям продукта")
+        self.assertIsNone(self.analyze("issue_write", method="create", title="Сборка", body=body))
+
+    def test_task_not_by_form_is_denied_with_reasons(self):
+        violation = self.analyze("issue_write", method="create", title="Задача", body="сделайте что-нибудь")
+        self.assertEqual(violation.rule, "github-issue-spec")
+        self.assertIn("Цель", violation.message)
+
+    def test_task_with_unknown_requirement_is_denied(self):
+        body = GOOD_TASK.replace("REQ-FUN-001", "REQ-FUN-999")
+        self.assertEqual(self.analyze("issue_write", method="create", title="Х", body=body).rule, "github-issue-spec")
+
+    def test_task_without_title_is_denied(self):
+        self.assertEqual(self.analyze("issue_write", method="create", title=" ", body=GOOD_TASK).rule, "github-issue-spec")
+
+    def test_agent_cannot_edit_existing_issue_or_pr(self):
+        violation = self.analyze("issue_write", method="update", issue_number=4, labels=["x"], body=GOOD_TASK, title="т")
+        self.assertEqual(violation.rule, "github-issue-update")
+
+    def test_merge_label_is_for_humans_only(self):
+        for labels in (["ready-to-merge"], ["bug", "Ready-To-Merge"], [" ready-to-merge "]):
+            with self.subTest(labels=labels):
+                violation = self.analyze("issue_write", method="create", title="т", body=GOOD_TASK, labels=labels)
+                self.assertEqual(violation.rule, "github-merge-label")
+
+    def test_merge_label_is_caught_under_any_parameter_name(self):
+        for extra in ({"label": "ready-to-merge"}, {"add_labels": ["ready-to-merge"]}, {"meta": {"x": ["ready-to-merge"]}}):
+            with self.subTest(extra=extra):
+                for name in ("issue_write", "create_pull_request", "add_issue_comment"):
+                    violation = self.analyze(name, method="create", title="т", body=GOOD_TASK, head="feat/x", base="main", **extra)
+                    self.assertEqual(violation.rule, "github-merge-label", name)
+
+    def test_text_about_the_label_is_not_a_label(self):
+        body = GOOD_TASK + "\nМетку ready-to-merge ставит человек."
+        self.assertIsNone(self.analyze("issue_write", method="create", title="т", body=body))
+
+    def test_other_labels_are_fine(self):
+        self.assertIsNone(self.analyze("issue_write", method="create", title="т", body=GOOD_TASK, labels=["task"]))
+
+    def test_ai_signature_is_denied_everywhere(self):
+        signature = "Co-Authored-By: " + "Claude <noreply@" + "anthropic.com>"
+        self.assertEqual(self.analyze("issue_write", method="create", title="т", body=GOOD_TASK + signature).rule, "attribution")
+        self.assertEqual(self.analyze("create_pull_request", title="т", body=signature, head="feat/x", base="main").rule, "attribution")
+        self.assertEqual(self.analyze("add_issue_comment", body=signature, issue_number=1).rule, "attribution")
+
+    def test_pull_request_is_allowed_but_not_from_main(self):
+        self.assertIsNone(self.analyze("create_pull_request", title="т", body="b", head="feat/x", base="main"))
+        self.assertEqual(self.analyze("create_pull_request", title="т", body="b", head="main", base="main").rule, "github-pr")
+
+    def test_comment_is_allowed(self):
+        self.assertIsNone(self.analyze("add_issue_comment", body="готово", issue_number=2))
+
+    def test_merge_and_everything_else_is_denied(self):
+        for name in ["merge_pull_request", "update_pull_request", "pull_request_review_write", "label_write", "sub_issue_write",
+                     "create_or_update_file", "delete_file", "push_files", "some_future_tool"]:
+            with self.subTest(name=name):
+                self.assertEqual(self.analyze(name).rule, "github-write")
+
+    def test_through_handle_the_decision_is_a_deny_json(self):
+        payload = {"tool_name": "mcp__github__merge_pull_request", "tool_input": {"pullNumber": 4}}
+        code, out, _ = agent_hook.handle("pre-mcp", payload, self.policy, self.repo, env={})
+        self.assertEqual(code, 0)
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+
 class SettingsFileTests(unittest.TestCase):
     """Настройки Claude Code ссылаются только на существующие хуки и роли."""
 
@@ -361,7 +466,7 @@ class SettingsFileTests(unittest.TestCase):
                     script = hook["args"][0].replace("${CLAUDE_PROJECT_DIR}", str(ROOT))
                     self.assertTrue((ROOT / script.removeprefix(str(ROOT)).lstrip("/")).is_file(), script)
                     hook_events.add(hook["args"][1])
-        self.assertEqual(hook_events, {"session-start", "pre-bash", "pre-edit", "post-edit", "stop"})
+        self.assertEqual(hook_events, {"session-start", "pre-bash", "pre-edit", "pre-mcp", "post-edit", "stop"})
 
     def test_agent_roles_have_required_frontmatter(self):
         from _bootstrap import ROOT
@@ -381,18 +486,31 @@ class SettingsFileTests(unittest.TestCase):
             names.add(header["name"])
         self.assertEqual(names, {"architect", "implementer", "test-author", "reviewer", "docs-steward"})
 
-    def test_github_write_tools_are_denied_for_the_agent(self):
-        """Доступ агента к GitHub через MCP только на чтение: запись закрыта и правилами, не только флагом сервера."""
+    def test_github_dangerous_tools_are_denied_and_allowed_writes_are_not(self):
+        """Слияние, удаление, ревью, метки репозитория закрыты правилами; разрешённые записи ими не закрыты (их проверяет хук)."""
         from _bootstrap import ROOT
         settings_path = ROOT / ".claude" / "settings.json"
         if not settings_path.is_file():
             self.skipTest("settings.json ещё не на месте")
         deny = set(json.loads(settings_path.read_text(encoding="utf-8"))["permissions"]["deny"])
-        for verb in ["create", "update", "delete", "merge", "push", "add", "run", "rerun", "cancel", "request"]:
-            with self.subTest(verb=verb):
-                self.assertIn(f"mcp__github__{verb}_*", deny)
-        # Чтение не запрещено: правила не должны закрывать get_*, list_*, search_*.
+        for pattern in ["merge_*", "delete_*", "push_*", "update_*", "run_*", "rerun_*", "cancel_*", "request_*",
+                        "pull_request_review_write", "label_write", "sub_issue_write", "create_or_update_file", "create_branch"]:
+            with self.subTest(pattern=pattern):
+                self.assertIn(f"mcp__github__{pattern}", deny)
+        for allowed in ["issue_write", "create_pull_request", "add_issue_comment", "get_job_logs", "list_issues", "issue_read"]:
+            with self.subTest(allowed=allowed):
+                self.assertNotIn(f"mcp__github__{allowed}", deny)
         self.assertFalse({"mcp__github__*", "mcp__github", "mcp__*"} & deny)
+
+    def test_github_hook_is_registered_for_mcp_tools(self):
+        from _bootstrap import ROOT
+        settings_path = ROOT / ".claude" / "settings.json"
+        if not settings_path.is_file():
+            self.skipTest("settings.json ещё не на месте")
+        groups = json.loads(settings_path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+        mcp = [g for g in groups if g["matcher"] == "mcp__github__.*"]
+        self.assertEqual(len(mcp), 1)
+        self.assertEqual(mcp[0]["hooks"][0]["args"][1], "pre-mcp")
 
     def test_reviewer_cannot_edit(self):
         from _bootstrap import ROOT

@@ -8,6 +8,7 @@
 События (настройка в .claude/settings.json):
   pre-bash       запрещает опасные git-команды, подписи ИИ, curl | sh и т.п.
   pre-edit       запрещает правку закрытых путей, секреты и файлы ключей в содержимом
+  pre-mcp        пишущие вызовы GitHub MCP: только задачи по форме, PR и комментарии; без меток слияния
   post-edit      после правки проверяет файл и возвращает ошибки агенту
   stop           не даёт закончить работу, пока проверки репозитория красные (один раз)
   session-start  напоминает правила и состояние окружения
@@ -28,7 +29,8 @@ from pathlib import Path, PurePosixPath
 
 from . import gitutil, globs, risk
 from . import policy as policy_module
-from .checks import attribution, files as files_checks, secrets as secrets_checks
+from . import merge_gate
+from .checks import attribution, files as files_checks, requirements as requirements_checks, secrets as secrets_checks
 
 DISABLED_ENV = "PIPELINE_HOOKS_DISABLED"
 
@@ -406,6 +408,86 @@ def analyze_edit(tool_name: str, tool_input: dict, *, root: Path, policy: policy
     return None
 
 
+# --- GitHub MCP: что агент может записывать ---------------------------------------
+
+_GITHUB_PREFIX = "mcp__github__"
+# Чтение: по именам инструментов сервера. Неизвестное имя считается записью и отклоняется.
+_READ_PREFIXES = ("get_", "list_", "search_")
+_READ_SUFFIXES = ("_read",)
+_READ_NAMES = {"actions_get", "actions_list", "find_duplicate"}
+# Единственные разрешённые записи, каждая со своей проверкой.
+_ALLOWED_WRITES = ("issue_write", "create_pull_request", "add_issue_comment")
+
+
+def _is_github_read(name: str) -> bool:
+    return name.startswith(_READ_PREFIXES) or name.endswith(_READ_SUFFIXES) or name in _READ_NAMES
+
+
+def _text_fields(tool_input: dict, *keys: str) -> str:
+    return "\n".join(str(tool_input.get(key) or "") for key in keys)
+
+
+def _mentions_exactly(value: object, needle: str) -> bool:
+    """Есть ли среди значений (в списках и словарях тоже) строка, равная needle. Не зависит от имени параметра."""
+    if isinstance(value, str):
+        return value.strip().lower() == needle
+    if isinstance(value, dict):
+        return any(_mentions_exactly(item, needle) for item in value.values())
+    if isinstance(value, (list, tuple, set)):
+        return any(_mentions_exactly(item, needle) for item in value)
+    return False
+
+
+def analyze_mcp(tool_name: str, tool_input: dict, *, policy: policy_module.Policy, root: Path) -> Violation | None:
+    """Проверка вызовов GitHub MCP. Это страховка от ошибок агента, а не граница безопасности.
+
+    Жёсткий барьер на слияние это токен без права записи в содержимое. Но слияние запускает метка,
+    а метка ставится тем же инструментом, которым создаются задачи, поэтому её запрещаем здесь.
+    """
+    if not tool_name.startswith(_GITHUB_PREFIX):
+        return None
+    name = tool_name.removeprefix(_GITHUB_PREFIX)
+    if _is_github_read(name):
+        return None
+    if name not in _ALLOWED_WRITES:
+        return Violation(
+            "github-write",
+            f"{name}: агент не меняет GitHub этим инструментом. Разрешены: создание задачи по форме (issue_write, method=create), "
+            "создание pull request и комментарий. Остальное делает человек.",
+        )
+    # Метка слияния запрещена в любом параметре любого разрешённого вызова: сервер может переименовать параметры.
+    if _mentions_exactly(tool_input, policy.merge_label.lower()):
+        return Violation(
+            "github-merge-label",
+            f"метка «{policy.merge_label}» запускает слияние и означает решение человека; агент её не ставит",
+        )
+    if attribution.check_text(_text_fields(tool_input, "title", "body"), "github", policy):
+        return Violation("attribution", "в заголовке и тексте задач, PR и комментариев подписи и атрибуция ИИ запрещены")
+    if name == "add_issue_comment":
+        return None
+    if name == "create_pull_request":
+        if str(tool_input.get("head") or "") == policy.guard_default_branch:
+            return Violation("github-pr", f"pull request нельзя создавать из ветки {policy.guard_default_branch}")
+        return None
+    # issue_write
+    if str(tool_input.get("method") or "") != "create":
+        return Violation(
+            "github-issue-update",
+            "агент создаёт задачи, но не правит существующие: метки, состояние и текст чужой задачи или PR меняет человек",
+        )
+    if not str(tool_input.get("title") or "").strip():
+        return Violation("github-issue-spec", "у задачи нет заголовка")
+    known = requirements_checks.registry_ids(root, gitutil.worktree_files(root), policy)
+    reasons = merge_gate.spec_lint(str(tool_input.get("body") or ""), known, policy.trace_id_pattern)
+    if reasons:
+        return Violation(
+            "github-issue-spec",
+            "задача не по форме: " + "; ".join(reasons)
+            + ". Нужны разделы «### Цель», «### Требования» (REQ-... или «нет: причина»), «### Критерии приёмки» списком.",
+        )
+    return None
+
+
 # --- ввод-вывод ---------------------------------------------------------------
 
 def _deny(message: str) -> dict:
@@ -457,6 +539,13 @@ def handle(event: str, payload: dict, policy: policy_module.Policy, root: Path, 
         violation = analyze_edit(payload.get("tool_name", ""), payload.get("tool_input") or {}, root=root, policy=policy, unlocked=unlocked)
         if violation:
             audit(root, policy, "pre-edit", decision="deny", rule=violation.rule, session=session)
+            return 0, _deny(violation.message), ""
+        return 0, None, ""
+
+    if event == "pre-mcp":
+        violation = analyze_mcp(payload.get("tool_name", ""), payload.get("tool_input") or {}, policy=policy, root=root)
+        if violation:
+            audit(root, policy, "pre-mcp", decision="deny", rule=violation.rule, session=session)
             return 0, _deny(violation.message), ""
         return 0, None, ""
 
@@ -532,7 +621,7 @@ def main(argv: list[str] | None = None, stdin=None, stdout=None, stderr=None) ->
     argv = sys.argv[1:] if argv is None else argv
     stdin, stdout, stderr = stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr
     if not argv:
-        stderr.write("usage: tools/agent-hook <pre-bash|pre-edit|post-edit|stop|session-start>\n")
+        stderr.write("usage: tools/agent-hook <pre-bash|pre-edit|pre-mcp|post-edit|stop|session-start>\n")
         return 2
     event = argv[0]
     if os.environ.get(DISABLED_ENV):
@@ -550,7 +639,7 @@ def main(argv: list[str] | None = None, stdin=None, stdout=None, stderr=None) ->
     except Exception as exc:  # noqa: BLE001 — хук не должен падать молча
         message = f"внутренняя ошибка хука {event}: {type(exc).__name__}: {exc}"
         audit(root, policy, event, decision="error", error=type(exc).__name__)
-        if event in ("pre-bash", "pre-edit"):
+        if event in ("pre-bash", "pre-edit", "pre-mcp"):
             # закрыто по умолчанию: поломанный охранный хук не должен пропускать действие
             stdout.write(json.dumps(_deny(message + f". Для аварийной работы человек может задать {DISABLED_ENV}=1.")))
             return 0
