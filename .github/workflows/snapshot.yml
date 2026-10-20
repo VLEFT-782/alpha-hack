@@ -1,0 +1,40 @@
+name: snapshot
+
+# Ежедневный снимок main тегом backup/main/ДАТА-SHA. Если историю main когда-нибудь испортят,
+# есть из чего восстановить. Снимки на каждое законное слияние делает main-guard.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  snapshot:
+    name: snapshot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Tag current main
+        run: |
+          set -euo pipefail
+          prefix="$(python3 -c "import sys; sys.path.insert(0, 'tools'); from pipeline import policy; print(policy.load().guard_snapshot_prefix)")"
+          sha="$(git rev-parse HEAD)"
+          short="${sha:0:7}"
+          if git tag -l "${prefix}/*-${short}" | grep -q .; then
+            echo "Снимок для ${short} уже есть."
+            exit 0
+          fi
+          name="${prefix}/$(date -u +%Y%m%d-%H%M%S)-${short}"
+          git tag "$name" "$sha"
+          git push origin "refs/tags/$name"
+          echo "Создан снимок $name" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,58 @@
+name: main-guard
+
+# Обнаружение и исправление нарушений в main, раз серверный запрет недоступен:
+#   * force-push: main возвращается на прежний коммит;
+#   * коммиты в обход PR: откатываются обратными коммитами, история не теряется;
+#   * прямой коммит с пометкой "Break-Glass: причина" остаётся, но заводит issue.
+# Подробности и ограничения: docs/process/workflow.md.
+#
+# Охрана запускается из ПРЕДЫДУЩЕЙ версии main: пуш, подменяющий саму охрану, судит старая охрана.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: main-guard
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: main guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # Токен нужен git для отката и снимков.
+          persist-credentials: true
+
+      - name: Pick guard source (previous main)
+        id: source
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/guard-src"
+          ref=""
+          if [ -n "${BEFORE_SHA//0/}" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            ref="$BEFORE_SHA"
+          else
+            ref="$(git tag -l 'backup/main/*' | sort | tail -n 1)"
+          fi
+          [ -n "$ref" ] || ref=HEAD
+          git worktree add --detach "$dir" "$ref"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Guard
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GUARD_DIR: ${{ steps.source.outputs.dir }}
+        run: python3 "$GUARD_DIR/tools/main-guard" --apply

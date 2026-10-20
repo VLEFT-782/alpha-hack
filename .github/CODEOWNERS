@@ -1,0 +1,9 @@
+# Замените @username на GitHub-логины участников.
+# Владелец автоматически добавляется ревьюером в PR, затрагивающие его папку.
+
+# /frontend/  @username
+# /backend/   @username
+# /ai/        @username
+# /data/      @username
+# /infra/     @username
+# /docs/      @username

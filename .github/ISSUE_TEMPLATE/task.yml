@@ -1,0 +1,48 @@
+name: Задача
+description: Задача для команды. Задача — это спецификация: без неё работа не начинается.
+title: "[Задача] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Нет спецификации — нет кода. Ворота слияния проверяют, что разделы «Цель», «Требования» и
+        «Критерии приёмки» заполнены, критерии оформлены списком, а требования есть в реестре `docs/requirements/`.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Цель
+      description: Что должно стать возможным, когда задача выполнена. Одно-два предложения.
+    validations:
+      required: true
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Требования
+      description: Идентификаторы требований из docs/requirements, по одному в строке.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Критерии приёмки
+      description: Список проверяемых пунктов вида «когда … тогда …». Каждый должен превращаться в тест.
+      placeholder: |
+        - Когда клиент заполнил форму, тогда заявка сохраняется
+        - Когда обязательное поле пустое, тогда показана ошибка
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Контекст и ссылки
+      description: Документы, решения, связанные задачи.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Вне рамок
+      description: Что намеренно не входит в задачу.
+  - type: textarea
+    id: tests
+    attributes:
+      label: План проверки
+      description: Как убедиться, что работает.
