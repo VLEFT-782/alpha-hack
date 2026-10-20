@@ -16,6 +16,7 @@ from . import policy as policy_module
 from .checks import requirements
 from .ghapi import Api, ApiError
 from .merge_gate import Decision, decide, extract_closing_issue_numbers, extract_issue_numbers
+from . import risk
 from .risk import overall  # noqa: F401  (экспорт для удобства тестов)
 
 
@@ -54,10 +55,28 @@ def gather_and_decide(api: Api, number: int, root: Path, pol: policy_module.Poli
         issues[issue_number] = None if issue.get("pull_request") else (issue.get("body") or "")
 
     known_ids = requirements.registry_ids(root, gitutil.worktree_files(root), pol)
+    actor = None
+    if pol.merge_maintainers and risk.overall(files, pol) == "high":
+        actor = label_actor(api, number, pol.merge_label)
     decision = decide(
-        pr=pr, reviews=reviews, check_runs=check_runs, files=files, issues=issues, known_ids=known_ids, policy=pol
+        pr=pr, reviews=reviews, check_runs=check_runs, files=files, issues=issues, known_ids=known_ids, policy=pol,
+        label_actor=actor,
     )
     return pr, decision
+
+
+def label_actor(api: Api, number: int, label: str) -> str | None:
+    """Логин того, кто последним поставил метку слияния. None, если определить не удалось.
+
+    После нового коммита метка снимается (reset_label), поэтому последняя постановка относится к
+    текущей версии PR.
+    """
+    events = api.paginate(f"/issues/{number}/events")
+    actor: str | None = None
+    for event in sorted(events, key=lambda e: (e.get("created_at") or "", e.get("id", 0))):
+        if event.get("event") == "labeled" and (event.get("label") or {}).get("name") == label:
+            actor = (event.get("actor") or {}).get("login")
+    return actor
 
 
 def reset_label(api: Api, number: int, pol: policy_module.Policy) -> bool:

@@ -9,6 +9,8 @@
   * одобрение бота не считается одобрением человека;
   * одобрение действует только для конкретного коммита (head);
   * автор не одобряет собственный PR;
+  * для высокого уровня риска метку слияния должен поставить мейнтейнер (если список задан): иначе
+    любой участник с правом записи изменил бы правила и слил без чужого взгляда;
   * изменение требований к воротам само проходит ворота старой версии
     (workflow исполняет код из main, а не из PR).
 """
@@ -162,6 +164,7 @@ def decide(
     issues: dict[int, str | None],
     known_ids: set[str],
     policy: Policy,
+    label_actor: str | None = None,
 ) -> Decision:
     tier = risk.overall(files, policy)
     required = policy.merge_approvals[tier]
@@ -191,8 +194,15 @@ def decide(
         reasons.append(
             f"нужно одобрений: {required} (от людей, не автора, на текущий коммит); есть: {len(approvers)}"
         )
-    if tier == "high" and policy.merge_maintainers and not (approvers & set(policy.merge_maintainers)):
-        reasons.append(f"для высокого уровня риска нужно одобрение мейнтейнера ({', '.join(policy.merge_maintainers)})")
+    if tier == "high" and policy.merge_maintainers:
+        maintainers = {login.lower() for login in policy.merge_maintainers}
+        if label_actor is None:
+            reasons.append("не удалось определить, кто поставил метку слияния: для высокого уровня риска это должен быть мейнтейнер")
+        elif label_actor.lower() not in maintainers:
+            reasons.append(
+                f"для высокого уровня риска метку «{policy.merge_label}» должен поставить мейнтейнер "
+                f"({', '.join(policy.merge_maintainers)}), а поставил {label_actor}"
+            )
 
     if tier in policy.merge_issue_tiers:
         numbers = extract_issue_numbers(pr.get("body"))

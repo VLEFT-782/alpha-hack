@@ -16,7 +16,7 @@ import dataclasses
 REAL_POLICY = policy_module.load()
 # Механизм одобрений проверяется на заданных числах, а не на текущих настройках команды:
 # число в policy.toml можно менять, не ломая тесты (то, что настроено в политике, проверяют тесты REAL_POLICY ниже).
-POLICY = dataclasses.replace(REAL_POLICY, merge_approvals={"low": 0, "medium": 1, "high": 2})
+POLICY = dataclasses.replace(REAL_POLICY, merge_approvals={"low": 0, "medium": 1, "high": 2}, merge_maintainers=())
 ID_PATTERN = POLICY.trace_id_pattern
 KNOWN = {"REQ-FUN-001", "REQ-FUN-002"}
 
@@ -220,9 +220,15 @@ class DecideTests(unittest.TestCase):
         self.assertFalse(decision.allowed)
 
     def test_team_settings_need_no_approval_even_for_protected_paths(self):
-        decision = decide(files=["tools/check"], reviews=[], policy=REAL_POLICY)
+        maintainer = REAL_POLICY.merge_maintainers[0] if REAL_POLICY.merge_maintainers else None
+        decision = decide(files=["tools/check"], reviews=[], policy=REAL_POLICY, label_actor=maintainer)
         self.assertTrue(decision.allowed, decision.summary())
         self.assertEqual((decision.tier, decision.required_approvals), ("high", 0))
+
+    def test_team_settings_protected_paths_need_the_label_of_a_maintainer(self):
+        self.assertTrue(REAL_POLICY.merge_maintainers, "список мейнтейнеров в policy.toml пуст: метку для закрытых путей ставит кто угодно")
+        decision = decide(files=["tools/check"], reviews=[], policy=REAL_POLICY, label_actor="stranger")
+        self.assertFalse(decision.allowed)
 
     def test_team_settings_still_require_label_checks_and_spec_for_protected_paths(self):
         files = ["tools/check"]
@@ -235,14 +241,38 @@ class DecideTests(unittest.TestCase):
         self.assertLessEqual(approvals["low"], approvals["medium"])
         self.assertLessEqual(approvals["medium"], approvals["high"])
 
-    def test_maintainer_approval_required_when_maintainers_configured(self):
+    def test_label_by_maintainer_required_for_high_when_maintainers_configured(self):
         import dataclasses
-        policy = dataclasses.replace(POLICY, merge_maintainers=("maint",))
+        policy = dataclasses.replace(POLICY, merge_approvals={"low": 0, "medium": 0, "high": 0}, merge_maintainers=("Maint",))
         files = ["tools/check"]
-        two = [review("alice"), review("bob", rid=2)]
-        self.assertFalse(decide(files=files, reviews=two, policy=policy).allowed)
-        with_maintainer = [review("alice"), review("maint", rid=2)]
-        self.assertTrue(decide(files=files, reviews=with_maintainer, policy=policy).allowed)
+        other = decide(files=files, reviews=[], policy=policy, label_actor="bob")
+        self.assertFalse(other.allowed)
+        self.assertTrue(any("должен поставить мейнтейнер" in r and "bob" in r for r in other.reasons), other.summary())
+        self.assertTrue(decide(files=files, reviews=[], policy=policy, label_actor="maint").allowed)  # регистр не важен
+
+    def test_unknown_label_actor_blocks_high_when_maintainers_configured(self):
+        import dataclasses
+        policy = dataclasses.replace(POLICY, merge_approvals={"low": 0, "medium": 0, "high": 0}, merge_maintainers=("maint",))
+        decision = decide(files=["tools/check"], reviews=[], policy=policy, label_actor=None)
+        self.assertFalse(decision.allowed)
+        self.assertTrue(any("не удалось определить" in r for r in decision.reasons), decision.summary())
+
+    def test_label_actor_does_not_matter_below_high(self):
+        import dataclasses
+        policy = dataclasses.replace(POLICY, merge_approvals={"low": 0, "medium": 0, "high": 0}, merge_maintainers=("maint",))
+        self.assertTrue(decide(files=["src/app.py"], reviews=[], policy=policy, label_actor="bob").allowed)
+
+    def test_maintainers_do_not_bring_back_approvals(self):
+        import dataclasses
+        policy = dataclasses.replace(POLICY, merge_approvals={"low": 0, "medium": 0, "high": 0}, merge_maintainers=("maint",))
+        decision = decide(files=["tools/check"], reviews=[], policy=policy, label_actor="maint")
+        self.assertTrue(decision.allowed, decision.summary())
+        self.assertEqual(decision.required_approvals, 0)
+
+    def test_empty_maintainers_let_anyone_label_high(self):
+        import dataclasses
+        policy = dataclasses.replace(POLICY, merge_approvals={"low": 0, "medium": 0, "high": 0}, merge_maintainers=())
+        self.assertTrue(decide(files=["tools/check"], reviews=[], policy=policy, label_actor="bob").allowed)
 
     def test_issue_link_required_for_medium(self):
         decision = decide(pr=pr(body="без ссылки"))
@@ -448,6 +478,33 @@ class ResetLabelTests(unittest.TestCase):
         self.assertTrue([p for m, p, _ in api.requests if m == "DELETE"])
 
 
+class LabelActorTests(unittest.TestCase):
+    def labeled(self, login, at, rid, name=None):
+        return {"id": rid, "event": "labeled", "created_at": at, "label": {"name": name or POLICY.merge_label}, "actor": {"login": login}}
+
+    def test_last_labeler_wins(self):
+        api = FakeApi({"/issues/7/events": [
+            self.labeled("bob", "2026-10-20T10:00:00Z", 1),
+            {"id": 2, "event": "unlabeled", "created_at": "2026-10-20T11:00:00Z", "label": {"name": POLICY.merge_label}, "actor": {"login": "bot"}},
+            self.labeled("maint", "2026-10-20T12:00:00Z", 3),
+        ]})
+        self.assertEqual(merge_gate_run.label_actor(api, 7, POLICY.merge_label), "maint")
+
+    def test_other_labels_are_ignored(self):
+        api = FakeApi({"/issues/7/events": [self.labeled("bob", "2026-10-20T10:00:00Z", 1, name="bug")]})
+        self.assertIsNone(merge_gate_run.label_actor(api, 7, POLICY.merge_label))
+
+    def test_no_events(self):
+        self.assertIsNone(merge_gate_run.label_actor(FakeApi({"/issues/7/events": []}), 7, POLICY.merge_label))
+
+    def test_events_out_of_order_use_time(self):
+        api = FakeApi({"/issues/7/events": [
+            self.labeled("maint", "2026-10-20T12:00:00Z", 9),
+            self.labeled("bob", "2026-10-20T10:00:00Z", 10),
+        ]})
+        self.assertEqual(merge_gate_run.label_actor(api, 7, POLICY.merge_label), "maint")
+
+
 class GatherTests(TempRepoCase):
     def setUp(self):
         super().setUp()
@@ -460,6 +517,10 @@ class GatherTests(TempRepoCase):
             "/pulls/7/files": [{"filename": "src/app.py"}],
             f"/commits/{HEAD}/check-runs": GREEN,
             "/issues/12": {"body": GOOD_ISSUE},
+            "/issues/7/events": [
+                {"id": 1, "event": "labeled", "created_at": "2026-10-20T10:00:00Z",
+                 "label": {"name": POLICY.merge_label}, "actor": {"login": "stranger"}},
+            ],
         }
         routes.update(extra)
         return routes
@@ -474,6 +535,19 @@ class GatherTests(TempRepoCase):
         api = FakeApi(self.routes(**{"/pulls/7/files": files}))
         _, decision = merge_gate_run.gather_and_decide(api, 7, self.repo, POLICY)
         self.assertEqual(decision.tier, "high")
+
+    def test_protected_path_needs_label_by_maintainer(self):
+        import dataclasses
+        policy = dataclasses.replace(POLICY, merge_approvals={"low": 0, "medium": 0, "high": 0}, merge_maintainers=("maint",))
+        files = {"/pulls/7/files": [{"filename": "policy.toml"}]}
+        _, decision = merge_gate_run.gather_and_decide(FakeApi(self.routes(**files)), 7, self.repo, policy)
+        self.assertFalse(decision.allowed)
+        self.assertTrue(any("должен поставить мейнтейнер" in r for r in decision.reasons), decision.summary())
+        by_maintainer = self.routes(**files, **{"/issues/7/events": [
+            {"id": 1, "event": "labeled", "created_at": "2026-10-20T10:00:00Z",
+             "label": {"name": policy.merge_label}, "actor": {"login": "maint"}}]})
+        _, decision = merge_gate_run.gather_and_decide(FakeApi(by_maintainer), 7, self.repo, policy)
+        self.assertTrue(decision.allowed, decision.summary())
 
     def test_unknown_requirement_in_issue_blocks(self):
         issue = {"body": GOOD_ISSUE.replace("REQ-FUN-001", "REQ-FUN-555")}
