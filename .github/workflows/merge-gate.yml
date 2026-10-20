@@ -31,7 +31,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      issues: read
+      issues: write   # закрыть задачи, связанные с слитым PR
       checks: read
       actions: write
     steps:

@@ -15,7 +15,7 @@ from . import gitutil
 from . import policy as policy_module
 from .checks import requirements
 from .ghapi import Api, ApiError
-from .merge_gate import Decision, decide, extract_issue_numbers
+from .merge_gate import Decision, decide, extract_closing_issue_numbers, extract_issue_numbers
 from .risk import overall  # noqa: F401  (экспорт для удобства тестов)
 
 
@@ -87,6 +87,25 @@ def reset_label(api: Api, number: int, pol: policy_module.Policy) -> bool:
     return True
 
 
+def close_linked_issues(api: Api, pr: dict) -> list[int]:
+    """Закрыть задачи, на которые PR ссылается словами Closes/Fixes/Resolves. Возвращает закрытые номера.
+
+    Встроенное закрытие GitHub на слияние ботом не сработало (задачи оставались открытыми), поэтому закрываем сами.
+    Ошибки не фатальны: PR уже слит, а закрыть задачу можно вручную.
+    """
+    closed: list[int] = []
+    for number in extract_closing_issue_numbers(pr.get("body")):
+        try:
+            issue = api.get(f"/issues/{number}")
+            if issue.get("pull_request") or issue.get("state") != "open":
+                continue
+            api.request("PATCH", f"/issues/{number}", {"state": "closed", "state_reason": "completed"})
+            closed.append(number)
+        except ApiError as exc:
+            _out(f"предупреждение: не удалось закрыть задачу #{number}: {exc}")
+    return closed
+
+
 def merge(api: Api, number: int, pr: dict, pol: policy_module.Policy) -> None:
     api.request(
         "PUT",
@@ -102,6 +121,9 @@ def merge(api: Api, number: int, pr: dict, pol: policy_module.Policy) -> None:
         api.request("POST", "/actions/workflows/ci.yml/dispatches", {"ref": pol.guard_default_branch})
     except ApiError as exc:
         _out(f"предупреждение: не удалось запустить CI на {pol.guard_default_branch}: {exc}")
+    closed = close_linked_issues(api, pr)
+    if closed:
+        _out("закрыты задачи: " + ", ".join(f"#{n}" for n in closed))
 
 
 def main(argv: list[str] | None = None) -> int:

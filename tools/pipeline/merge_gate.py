@@ -22,6 +22,8 @@ from .checks import attribution
 from .policy import Policy
 
 _ISSUE_LINK = re.compile(r"(?i)\b(?:closes|fixes|resolves|refs|relates to)\s+#(\d+)")
+# Закрываются только задачи с закрывающими словами; «Refs #N» лишь ссылка.
+_CLOSING_LINK = re.compile(r"(?i)\b(?:closes|closed|fixes|fixed|resolves|resolved)\s+#(\d+)")
 _HEADING = re.compile(r"^#{2,4}\s+(.+?)\s*$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
 _PLACEHOLDERS = {"_no response_", "_нет ответа_", "n/a", "-", "tbd"}
@@ -54,6 +56,10 @@ class Decision:
 
 def extract_issue_numbers(body: str | None) -> list[int]:
     return sorted({int(n) for n in _ISSUE_LINK.findall(body or "")})
+
+
+def extract_closing_issue_numbers(body: str | None) -> list[int]:
+    return sorted({int(n) for n in _CLOSING_LINK.findall(body or "")})
 
 
 def _sections(body: str) -> dict[str, str]:
