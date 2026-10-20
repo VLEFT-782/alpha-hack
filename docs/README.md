@@ -24,6 +24,7 @@
 | Любая | [AGENTS.md](../AGENTS.md), [конвейер](process/pipeline.md), текст задачи и перечисленные в ней требования из [requirements/](requirements/README.md) |
 | Смоделировать фичу | спецификация фичи в `features/<slug>/`, затронутые части [architecture/](architecture/README.md), её требования, соседние фичи с теми же `touches` |
 | Написать код | [нормы кода](standards/code.md), [Python](standards/python.md), [стек](decisions/0010-technology-stack.md), документы из `architecture/` по теме |
+| Личный кабинет, анкеты, данные о клиенте, доступ к компании, вход | [client-data-flow.md](architecture/client-data-flow.md) (анкеты, экраны доступа, сценарии), [client-facts.md](architecture/client-facts.md) (какие факты и откуда), [ADR-0014](decisions/0014-authentication.md) (вход), затем требования REQ-FUN-001…008 и REQ-QLT-011 |
 | Описать процесс или продукт, написать документ | [documentation.md](process/documentation.md), [видение](product/vision.md), нужные группы требований |
 | Оформить задачу или PR | [руководство для новичка](process/getting-started.md), шаги 1 и 5 |
 | Понять, почему выбрано так | [решения](decisions/0001-ai-and-environment-tooling.md): открыть нужный по названию файла, остальные не читать |
