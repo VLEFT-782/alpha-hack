@@ -357,6 +357,45 @@ class FakeApi:
         return value
 
 
+class CloseLinkedIssuesTests(unittest.TestCase):
+    """После слияния ботом закрываются задачи с «Closes #N»; ссылки «Refs #N» не закрываются."""
+
+    def test_only_closing_keywords_count(self):
+        body = "Closes #5, fixes #6, resolved #7. Refs #8, relates to #9"
+        self.assertEqual(merge_gate.extract_closing_issue_numbers(body), [5, 6, 7])
+        self.assertEqual(merge_gate.extract_closing_issue_numbers(None), [])
+
+    def test_open_issues_are_closed(self):
+        api = FakeApi({"/issues/5": {"state": "open", "body": "x"}})
+        self.assertEqual(merge_gate_run.close_linked_issues(api, {"body": "Closes #5"}), [5])
+        patch = [(p, payload) for m, p, payload in api.requests if m == "PATCH"]
+        self.assertEqual(patch, [("/issues/5", {"state": "closed", "state_reason": "completed"})])
+
+    def test_already_closed_and_pull_requests_are_left_alone(self):
+        api = FakeApi({"/issues/5": {"state": "closed"}, "/issues/6": {"state": "open", "pull_request": {"url": "x"}}})
+        self.assertEqual(merge_gate_run.close_linked_issues(api, {"body": "Closes #5 closes #6"}), [])
+        self.assertEqual(api.requests, [])
+
+    def test_refs_are_not_closed(self):
+        api = FakeApi({"/issues/8": {"state": "open"}})
+        self.assertEqual(merge_gate_run.close_linked_issues(api, {"body": "Refs #8"}), [])
+        self.assertEqual(api.requests, [])
+
+    def test_errors_are_not_fatal_and_other_issues_still_close(self):
+        api = FakeApi({
+            "/issues/5": ghapi.ApiError(403, "no"),
+            "/issues/6": {"state": "open"},
+        })
+        self.assertEqual(merge_gate_run.close_linked_issues(api, {"body": "Closes #5 Closes #6"}), [6])
+
+    def test_merge_closes_linked_issues_after_the_merge(self):
+        api = FakeApi({"/issues/12": {"state": "open"}})
+        merge_gate_run.merge(api, 7, pr(body="Closes #12"), POLICY)
+        methods = [(m, p) for m, p, _ in api.requests]
+        self.assertEqual(methods[0], ("PUT", "/pulls/7/merge"))
+        self.assertIn(("PATCH", "/issues/12"), methods)
+
+
 class ResetLabelTests(unittest.TestCase):
     """Новый коммит снимает метку слияния: она означала решение о прежней версии."""
 
@@ -458,7 +497,7 @@ class GatherTests(TempRepoCase):
 
     def test_merge_pins_head_sha_and_dispatches_ci(self):
         api = FakeApi({})
-        merge_gate_run.merge(api, 7, pr(), POLICY)
+        merge_gate_run.merge(api, 7, pr(body=""), POLICY)  # без «Closes #N»: закрытие задач проверяют свои тесты
         method, path, payload = api.requests[0]
         self.assertEqual((method, path), ("PUT", "/pulls/7/merge"))
         self.assertEqual(payload["sha"], HEAD)
@@ -468,7 +507,7 @@ class GatherTests(TempRepoCase):
 
     def test_failed_ci_dispatch_does_not_fail_merge(self):
         api = FakeApi({"POST /actions/workflows/ci.yml/dispatches": ghapi.ApiError(404, "no workflow")})
-        merge_gate_run.merge(api, 7, pr(), POLICY)  # не должно бросать
+        merge_gate_run.merge(api, 7, pr(body=""), POLICY)  # не должно бросать
 
 
 if __name__ == "__main__":
