@@ -18,7 +18,36 @@
       "Bash(git push --force *)",
       "Bash(git push -f *)",
       "Bash(git commit --no-verify *)",
-      "Bash(git reset --hard *)"
+      "Bash(git reset --hard *)",
+      "mcp__github__create_*",
+      "mcp__github__update_*",
+      "mcp__github__delete_*",
+      "mcp__github__merge_*",
+      "mcp__github__push_*",
+      "mcp__github__add_*",
+      "mcp__github__fork_*",
+      "mcp__github__run_*",
+      "mcp__github__rerun_*",
+      "mcp__github__cancel_*",
+      "mcp__github__assign_*",
+      "mcp__github__dismiss_*",
+      "mcp__github__request_*",
+      "mcp__github__remove_*",
+      "mcp__github__set_*",
+      "mcp__github__enable_*",
+      "mcp__github__disable_*",
+      "mcp__github__approve_*",
+      "mcp__github__close_*",
+      "mcp__github__reopen_*",
+      "mcp__github__edit_*",
+      "mcp__github__lock_*",
+      "mcp__github__unlock_*",
+      "mcp__github__transfer_*",
+      "mcp__github__archive_*",
+      "mcp__github__rename_*",
+      "mcp__github__write_*",
+      "mcp__github__submit_*",
+      "mcp__github__mark_*"
     ]
   },
   "hooks": {
@@ -28,7 +57,10 @@
           {
             "type": "command",
             "command": "python3",
-            "args": ["${CLAUDE_PROJECT_DIR}/tools/agent-hook", "session-start"],
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/tools/agent-hook",
+              "session-start"
+            ],
             "timeout": 15
           }
         ]
@@ -41,7 +73,10 @@
           {
             "type": "command",
             "command": "python3",
-            "args": ["${CLAUDE_PROJECT_DIR}/tools/agent-hook", "pre-bash"],
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/tools/agent-hook",
+              "pre-bash"
+            ],
             "timeout": 10
           }
         ]
@@ -52,7 +87,10 @@
           {
             "type": "command",
             "command": "python3",
-            "args": ["${CLAUDE_PROJECT_DIR}/tools/agent-hook", "pre-edit"],
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/tools/agent-hook",
+              "pre-edit"
+            ],
             "timeout": 10
           }
         ]
@@ -65,7 +103,10 @@
           {
             "type": "command",
             "command": "python3",
-            "args": ["${CLAUDE_PROJECT_DIR}/tools/agent-hook", "post-edit"],
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/tools/agent-hook",
+              "post-edit"
+            ],
             "timeout": 20
           }
         ]
@@ -77,7 +118,10 @@
           {
             "type": "command",
             "command": "python3",
-            "args": ["${CLAUDE_PROJECT_DIR}/tools/agent-hook", "stop"],
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/tools/agent-hook",
+              "stop"
+            ],
             "timeout": 120
           }
         ]

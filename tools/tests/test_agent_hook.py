@@ -381,6 +381,19 @@ class SettingsFileTests(unittest.TestCase):
             names.add(header["name"])
         self.assertEqual(names, {"architect", "implementer", "test-author", "reviewer", "docs-steward"})
 
+    def test_github_write_tools_are_denied_for_the_agent(self):
+        """Доступ агента к GitHub через MCP только на чтение: запись закрыта и правилами, не только флагом сервера."""
+        from _bootstrap import ROOT
+        settings_path = ROOT / ".claude" / "settings.json"
+        if not settings_path.is_file():
+            self.skipTest("settings.json ещё не на месте")
+        deny = set(json.loads(settings_path.read_text(encoding="utf-8"))["permissions"]["deny"])
+        for verb in ["create", "update", "delete", "merge", "push", "add", "run", "rerun", "cancel", "request"]:
+            with self.subTest(verb=verb):
+                self.assertIn(f"mcp__github__{verb}_*", deny)
+        # Чтение не запрещено: правила не должны закрывать get_*, list_*, search_*.
+        self.assertFalse({"mcp__github__*", "mcp__github", "mcp__*"} & deny)
+
     def test_reviewer_cannot_edit(self):
         from _bootstrap import ROOT
         from pipeline import frontmatter
