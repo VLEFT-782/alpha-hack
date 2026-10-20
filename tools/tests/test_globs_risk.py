@@ -49,7 +49,7 @@ class GlobTests(unittest.TestCase):
 
 class RiskTests(unittest.TestCase):
     def test_high_paths(self):
-        for path in ["policy.toml", "tools/check", ".githooks/pre-commit", ".github/workflows/ci.yml",
+        for path in ["policy.toml", "tools/check", ".githooks/pre-commit", ".github/workflows/ci.yml", ".mcp.json",
                      ".claude/settings.json", ".claude/agents/x.md", "AGENTS.md", "CLAUDE.md"]:
             with self.subTest(path=path):
                 self.assertEqual(risk.tier_of(path, POLICY), "high")
