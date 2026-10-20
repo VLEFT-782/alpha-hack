@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Единая точка входа проверок пайплайна. Подробности: tools/README.md."""
+import sys
+from pathlib import Path
+
+if sys.version_info < (3, 11):
+    sys.stderr.write(
+        "tools/check: нужен Python 3.11 или новее (для tomllib), найден "
+        f"{sys.version_info.major}.{sys.version_info.minor}. Проверка пропущена, её выполнит CI.\n"
+    )
+    sys.exit(3)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from pipeline.cli import main  # noqa: E402
+
+sys.exit(main())

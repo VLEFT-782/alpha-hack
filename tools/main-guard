@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""Охрана main: откат прямых пушей и перезаписи истории. Подробности: tools/README.md."""
+import sys
+from pathlib import Path
+
+if sys.version_info < (3, 11):
+    sys.stderr.write("tools/main-guard: нужен Python 3.11 или новее\n")
+    sys.exit(3)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from pipeline.guard_run import main  # noqa: E402
+
+sys.exit(main())

@@ -1,0 +1,191 @@
+# Политика пайплайна. Единый источник правил для git-хуков, локального запуска и CI.
+#
+# severity:
+#   "error" — блокирует (код выхода 1)
+#   "warn"  — только предупреждает. Так вводим новые правила: сначала warn, когда
+#             команда привыкла и проверка стабильна, поднимаем до error.
+#
+# Файл относится к закрытым путям: его изменение требует ревью тимлида.
+
+# --- Подписи ИИ -------------------------------------------------------------
+# Проверяются сообщения коммитов и текст PR, не содержимое файлов.
+# Человек в Co-authored-by разрешён, запрещены только подписи ИИ-инструментов.
+[attribution]
+severity = "error"
+patterns = [
+  '(?i)^\s*co-authored-by:.*(claude|anthropic|openai|chatgpt|copilot|gemini|codex|cursor|devin)',
+  '(?i)generated\s+(with|by)\b.*(claude|anthropic|openai|chatgpt|copilot|gemini|codex|cursor)',
+  '(?i)noreply@anthropic\.com',
+  '\U0001F916\s*generated',
+]
+
+# --- Сообщения коммитов -----------------------------------------------------
+[commit_message]
+severity = "warn"
+subject_pattern = '^(feat|fix|docs|chore|refactor|test|ci|build|perf|revert)(\([a-z0-9._/-]+\))?!?: \S.*'
+subject_max_length = 100
+skip_prefixes = ["Merge ", "Revert ", "fixup! ", "squash! ", "amend! "]
+
+# --- Имена веток ------------------------------------------------------------
+[branch]
+severity = "warn"
+pattern = '^(main|(feat|fix|docs|chore|refactor|test|ci)/[a-z0-9][a-z0-9._-]*)$'
+
+# --- Файлы ------------------------------------------------------------------
+[files]
+severity = "error"
+forbidden_names = [
+  ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.kdbx",
+  "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+]
+allowed_names = [".env.example", ".env.sample", ".env.template"]
+max_size_mb = 10
+
+# --- Секреты ----------------------------------------------------------------
+# Быстрый встроенный сканер для хуков. Авторитетный скан делает gitleaks в CI.
+# Значение найденного секрета никогда не выводится.
+[secrets]
+max_scan_bytes = 2000000
+# Строку с этой пометкой сканер пропускает. Использование ревьюится.
+waiver = "pipeline: allow-secret"
+# Для правил с allow_placeholders значения-заглушки не считаются секретом.
+placeholder_markers = [
+  "example", "changeme", "change-me", "your_", "your-", "<", "xxxx",
+  "placeholder", "dummy", "${", "{{", "***",
+]
+
+[[secrets.rules]]
+name = "private-key"
+severity = "error"
+pattern = '-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----'
+
+[[secrets.rules]]
+name = "aws-access-key"
+severity = "error"
+pattern = '\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{16}\b'
+
+[[secrets.rules]]
+name = "github-token"
+severity = "error"
+pattern = '\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b'
+
+[[secrets.rules]]
+name = "slack-token"
+severity = "error"
+pattern = '\bxox[abprs]-[A-Za-z0-9-]{10,}'
+
+[[secrets.rules]]
+name = "anthropic-key"
+severity = "error"
+pattern = '\bsk-ant-[A-Za-z0-9_-]{20,}'
+
+[[secrets.rules]]
+name = "openai-key"
+severity = "error"
+pattern = '\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}'
+
+[[secrets.rules]]
+name = "google-api-key"
+severity = "error"
+pattern = '\bAIza[0-9A-Za-z_-]{35}\b'
+
+# Общее правило даёт ложные срабатывания, поэтому только предупреждает.
+[[secrets.rules]]
+name = "generic-assignment"
+severity = "warn"
+allow_placeholders = true
+pattern = '''(?i)\b(?:api[_-]?key|secret|token|passw(?:or)?d|pwd)\b["']?\s*[:=]\s*["'][^"'\s]{12,}["']'''
+
+# --- Уровни риска по путям --------------------------------------------------
+# Уровень изменения = самый высокий уровень среди изменённых файлов.
+# Шаблоны путей считаются от корня репозитория: ** любая глубина, * внутри каталога.
+# Уровень определяет, сколько одобрений нужно для слияния (см. [merge.approvals])
+# и какие пути агенту запрещено править без разблокировки.
+[risk]
+default = "medium"
+
+[[risk.rules]]
+tier = "high"
+paths = [
+  "policy.toml", "tools/**", ".githooks/**", ".github/**", ".claude/**",
+  "AGENTS.md", "CLAUDE.md",
+]
+
+[[risk.rules]]
+tier = "low"
+paths = ["docs/journal/**"]
+
+# --- Слияние через бота -----------------------------------------------------
+# Серверная защита main на нашем тарифе GitHub не работает, поэтому единственный
+# разрешённый путь в main идёт через workflow merge-gate.
+[merge]
+method = "squash"
+label = "ready-to-merge"
+required_checks = ["pipeline", "workflow lint"]
+# GitHub-логины тимлидов. Если список не пуст, для high нужно одобрение хотя бы одного из них.
+leads = []
+# Для каких уровней PR обязан ссылаться на задачу с корректной спецификацией.
+issue_required_tiers = ["medium", "high"]
+
+[merge.approvals]
+low = 0
+medium = 1
+high = 2
+
+# --- Журналы только дополняются ---------------------------------------------
+# Существующие записи не переписываются и не удаляются. Исключение: строки,
+# подходящие под allowed_removed_lines (например, смена статуса решения).
+[append_only]
+severity = "error"
+paths = ["docs/decisions/**", "docs/journal/**"]
+allowed_removed_lines = ['^status:']
+
+# --- Документация -----------------------------------------------------------
+[docs]
+severity = "error"
+markdown_globs = ["README.md", "AGENTS.md", "CLAUDE.md", "tools/README.md", "docs/**/*.md"]
+
+[[docs.front_matter]]
+glob = "docs/decisions/*.md"
+required = ["type", "id", "date", "status"]
+
+[[docs.front_matter]]
+glob = "docs/journal/*.md"
+required = ["type", "date", "status"]
+
+# --- Трассировка требований -------------------------------------------------
+[traceability]
+severity = "error"
+requirements_glob = "docs/requirements/*.md"
+id_pattern = '\bREQ-[A-Z]{2,5}-\d{3}\b'
+# Тесты, которые считаются доказательством покрытия требования.
+test_globs = ["tests/**", "**/tests/**", "**/*_test.*", "**/*.test.*", "**/*.spec.*"]
+test_skip_globs = ["tools/**"]
+# Документы, где упоминание несуществующего требования считается ошибкой.
+reference_globs = ["docs/**/*.md"]
+reference_skip_globs = [
+  "docs/journal/**", "docs/decisions/**", "docs/process/**", "docs/requirements/README.md",
+]
+# Утверждённое обязательное (must) требование без теста считается ошибкой.
+approved_must_need_test = true
+
+# --- Охрана main ------------------------------------------------------------
+[guard]
+default_branch = "main"
+# Прямой пуш в main допускается только с этой пометкой в сообщении коммита
+# ("Break-Glass: причина"). Он не откатывается, но заводит issue для разбора.
+break_glass_trailer = "Break-Glass"
+snapshot_prefix = "backup/main"
+
+# --- Релиз ------------------------------------------------------------------
+[release]
+tag_prefix = "release/"
+# Релиз невозможен, пока не настроена проверка запуска «с нуля» (compose.yaml и tools/smoke).
+require_clean_room = true
+
+# --- Хуки ИИ-агентов --------------------------------------------------------
+[agent]
+# Переменная окружения, которую задаёт человек при запуске сессии, чтобы разрешить
+# правку закрытых путей. Агент не может выставить её сам.
+unlock_env = "PIPELINE_UNLOCK"
+audit_log = ".pipeline/audit.jsonl"

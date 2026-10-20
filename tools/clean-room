@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Проверка запуска «с нуля»: поднимает решение в Docker и прогоняет tools/smoke.
+
+Контракт проекта (создаётся на шаге выбора стека):
+  compose.yaml    поднимает ВСЕ компоненты одной командой, с healthcheck у сервисов
+  tools/smoke     исполняемый скрипт сквозной проверки; код выхода 0 = сценарий прошёл
+
+Пока контракт не выполнен, проверка падает: релиз без неё невозможен.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
+
+
+def main() -> int:
+    compose = next((ROOT / n for n in COMPOSE_FILES if (ROOT / n).is_file()), None)
+    smoke = ROOT / "tools" / "smoke"
+    if compose is None or not smoke.is_file():
+        sys.stderr.write("clean-room не настроен: нужны compose.yaml и tools/smoke (шаг I4, после выбора стека)\n")
+        return 1
+    base = ["docker", "compose", "-f", str(compose)]
+    try:
+        up = subprocess.run([*base, "up", "--build", "--wait", "--detach"], cwd=ROOT)
+        if up.returncode != 0:
+            sys.stderr.write("docker compose up не поднял решение\n")
+            return 1
+        return subprocess.run([str(smoke)], cwd=ROOT).returncode
+    finally:
+        subprocess.run([*base, "down", "--volumes", "--remove-orphans"], cwd=ROOT)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

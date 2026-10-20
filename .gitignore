@@ -1,0 +1,58 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+
+# Node
+node_modules/
+dist/
+build/
+.next/
+.nuxt/
+.vite/
+coverage/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Data / models / local DBs
+*.sqlite
+*.sqlite3
+*.db
+data/raw/
+data/private/
+*.pkl
+*.pt
+*.onnx
+*.gguf
+
+# Docker / logs
+*.log
+docker-compose.override.yml
+.claude/settings.local.json
+
+CLAUDE.local.md
+
+# Журнал решений хуков агентов (локально)
+.pipeline/

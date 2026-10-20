@@ -1,0 +1,11 @@
+#!/bin/sh
+# Быстрый локальный барьер. Обходится (--no-verify), поэтому авторитетом остаётся CI.
+root=$(git rev-parse --show-toplevel) || exit 1
+py=$(command -v python3 || command -v python) || {
+  echo "pipeline: python не найден, локальная проверка пропущена (её выполнит CI)" >&2
+  exit 0
+}
+"$py" "$root/tools/check" fast
+rc=$?
+[ "$rc" -eq 3 ] && exit 0 # неподдерживаемая версия Python, предупреждение уже выведено
+exit "$rc"

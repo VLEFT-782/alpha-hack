@@ -1,0 +1,11 @@
+#!/bin/sh
+# Проверка сообщения коммита (подписи ИИ запрещены). Обходится (--no-verify), авторитет — CI.
+root=$(git rev-parse --show-toplevel) || exit 1
+py=$(command -v python3 || command -v python) || {
+  echo "pipeline: python не найден, локальная проверка пропущена (её выполнит CI)" >&2
+  exit 0
+}
+"$py" "$root/tools/check" commit-msg "$1"
+rc=$?
+[ "$rc" -eq 3 ] && exit 0
+exit "$rc"
