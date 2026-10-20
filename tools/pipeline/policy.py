@@ -102,6 +102,19 @@ class Policy:
     # хуки агентов
     agent_unlock_env: str
     agent_audit_log: str
+    # раскладка каталогов (необязательный раздел [layout])
+    layout_severity: str = "error"
+    layout_allowed_roots: tuple[str, ...] = ()
+    layout_allowed_docs_dirs: tuple[str, ...] = ()
+    # спецификации фич (необязательный раздел [features])
+    features_severity: str = "error"
+    features_spec_glob: str = "docs/features/*/spec.md"
+    features_files_glob: str = "docs/features/**"
+    features_architecture_glob: str = "docs/architecture/*.md"
+    features_statuses: tuple[str, ...] = ("draft", "ready", "dropped")
+    features_touch_kinds: tuple[str, ...] = ("screen", "state", "entity", "api", "event")
+    features_slug_pattern: re.Pattern[str] = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+    features_max_image_kb: int = 1024
 
 
 def _section(data: dict, name: str) -> dict:
@@ -277,7 +290,40 @@ def from_dict(data: dict) -> Policy:
         release_require_clean_room=_need(release, "require_clean_room", (bool,), "release"),
         agent_unlock_env=_need(agent, "unlock_env", (str,), "agent"),
         agent_audit_log=_need(agent, "audit_log", (str,), "agent"),
+        **_layout_and_features(data),
     )
+
+
+def _layout_and_features(data: dict) -> dict:
+    """Разделы [layout] и [features] необязательны: без них проверки раскладки и фич выключены."""
+    result: dict = {}
+    layout = data.get("layout")
+    if layout is not None:
+        if not isinstance(layout, dict):
+            raise PolicyError("[layout] должен быть таблицей")
+        result.update(
+            layout_severity=_severity(layout, "layout"),
+            layout_allowed_roots=_strings(layout, "allowed_roots", "layout"),
+            layout_allowed_docs_dirs=_strings(layout, "allowed_docs_dirs", "layout"),
+        )
+    features = data.get("features")
+    if features is not None:
+        if not isinstance(features, dict):
+            raise PolicyError("[features] должен быть таблицей")
+        max_kb = _need(features, "max_image_kb", (int,), "features")
+        if max_kb <= 0:
+            raise PolicyError("[features]: max_image_kb должно быть положительным")
+        result.update(
+            features_severity=_severity(features, "features"),
+            features_spec_glob=_need(features, "spec_glob", (str,), "features"),
+            features_files_glob=_need(features, "files_glob", (str,), "features"),
+            features_architecture_glob=_need(features, "architecture_glob", (str,), "features"),
+            features_statuses=_strings(features, "statuses", "features"),
+            features_touch_kinds=_strings(features, "touch_kinds", "features"),
+            features_slug_pattern=_regex(features.get("slug_pattern"), "features"),
+            features_max_image_kb=max_kb,
+        )
+    return result
 
 
 def load(path: Path | str | None = None) -> Policy:

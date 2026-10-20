@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import gitutil, globs
 from . import policy as policy_module
-from .checks import append_only, attribution, branch, commit_format, files, requirements, secrets
+from .checks import append_only, attribution, branch, commit_format, features, files, requirements, secrets
 from .checks import docs as docs_checks
 from .findings import ERROR, WARN, Finding, count
 
@@ -68,6 +68,9 @@ def _docs_findings(root: Path, pol: policy_module.Policy, strict: bool = False) 
         if globs.match_any(path, pol.docs_markdown_globs)
     }
     findings = docs_checks.check_front_matter(texts, pol) + docs_checks.check_links(root, texts, pol)
+    if pol.layout_allowed_roots:
+        findings += features.check_layout(paths, pol)
+    findings += features.check(root, paths, texts, pol)
     req_findings, summary = requirements.check(root, paths, pol, strict=strict)
     return findings + req_findings, summary
 

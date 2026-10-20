@@ -368,6 +368,27 @@ def _only_status_changes(old: str, new: str) -> bool:
     return bool(differing) and all(a.startswith("status:") and b.startswith("status:") for a, b in differing)
 
 
+def _published(root: Path, relative: str, policy: policy_module.Policy, target: Path) -> bool:
+    """Есть ли файл в основной ветке: только такие записи неприкосновенны.
+
+    Черновик, которого в main ещё нет, автор правит свободно: опубликованную историю он не меняет,
+    а CI всё равно сравнивает диапазон PR с main. Если основная ветка недоступна (нет ни origin/main,
+    ни main), действует старое правило: существующий файл неприкосновенен.
+    """
+    branch = policy.guard_default_branch
+    for ref in (f"origin/{branch}", branch):
+        try:
+            gitutil.run(root, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
+        except gitutil.GitError:
+            continue
+        try:
+            gitutil.run(root, ["cat-file", "-e", f"{ref}:{relative}"])
+        except gitutil.GitError:
+            return False
+        return True
+    return target.exists()
+
+
 def analyze_edit(tool_name: str, tool_input: dict, *, root: Path, policy: policy_module.Policy, unlocked: bool) -> Violation | None:
     raw_path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not isinstance(raw_path, str) or not raw_path:
@@ -399,7 +420,7 @@ def analyze_edit(tool_name: str, tool_input: dict, *, root: Path, policy: policy
             unlockable=True,
         )
 
-    if globs.match_any(relative, policy.append_only_paths) and target.exists() and not unlocked:
+    if globs.match_any(relative, policy.append_only_paths) and target.exists() and not unlocked and _published(root, relative, policy, target):
         if tool_name == "Write":
             return Violation("append-only", f"{relative}: существующие записи не переписываются, добавляйте новые", unlockable=True)
         old, new = tool_input.get("old_string"), tool_input.get("new_string")
@@ -584,6 +605,12 @@ def handle(event: str, payload: dict, policy: policy_module.Policy, root: Path, 
     if event == "session-start":
         return 0, {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": session_context(root, policy, unlocked)}}, ""
 
+    if event == "prompt":
+        card = mode_card(root)
+        if card is None:
+            return 0, None, ""
+        return 0, {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": card}}, ""
+
     return 0, None, f"неизвестное событие хука: {event}"
 
 
@@ -614,14 +641,53 @@ def session_context(root: Path, policy: policy_module.Policy, unlocked: bool) ->
         lines.append(f"{policy.agent_unlock_env} включён человеком: закрытые пути разблокированы для этой сессии. Действуйте осторожно.")
     if os.environ.get(DISABLED_ENV):
         lines.append(f"ВНИМАНИЕ: {DISABLED_ENV} включён, хуки отключены.")
+    lines.append(
+        "НАЧАЛО СЕССИИ: до ответа на первое сообщение выполни протокол prompts/start.md "
+        "(tools/status, задачи и PR из GitHub, меню действий для участника простыми словами)."
+    )
+    card = mode_card(root)
+    if card:
+        lines.append(card)
     return "\n".join(lines)
+
+
+SESSION_FILE = ".pipeline/session.json"
+_MODES = ("modeling", "building", "syncing")
+_CARD_HEADING = "## Каждый ход"
+_CARD_LIMIT = 1500
+
+
+def mode_card(root: Path) -> str | None:
+    """Напоминание текущего режима для каждого хода и после сжатия контекста.
+
+    Режим записывает агент в .pipeline/session.json ({"mode": ..., "feature": ...}) при выборе действия.
+    Текст карточки берётся из раздела «Каждый ход» файла prompts/<режим>.md: у промпта один источник.
+    """
+    try:
+        data = json.loads((root / SESSION_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    mode = data.get("mode") if isinstance(data, dict) else None
+    if mode not in _MODES:
+        return None
+    try:
+        text = (root / "prompts" / f"{mode}.md").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    _, _, rest = text.partition(_CARD_HEADING)
+    card = rest.split("\n## ", 1)[0].strip()
+    if not card:
+        return None
+    feature = data.get("feature") or "не выбрана"
+    head = f"РЕЖИМ: {mode} (prompts/{mode}.md), фича: {feature}."
+    return (head + "\n" + card)[:_CARD_LIMIT]
 
 
 def main(argv: list[str] | None = None, stdin=None, stdout=None, stderr=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     stdin, stdout, stderr = stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr
     if not argv:
-        stderr.write("usage: tools/agent-hook <pre-bash|pre-edit|pre-mcp|post-edit|stop|session-start>\n")
+        stderr.write("usage: tools/agent-hook <pre-bash|pre-edit|pre-mcp|post-edit|stop|session-start|prompt>\n")
         return 2
     event = argv[0]
     if os.environ.get(DISABLED_ENV):

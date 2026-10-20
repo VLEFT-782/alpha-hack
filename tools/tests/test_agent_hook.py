@@ -1,6 +1,7 @@
 """Хуки ИИ-агентов: разбор команд, охрана путей, события, устойчивость."""
 import io
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -200,6 +201,8 @@ class AppendOnlyEditTests(TempRepoCase):
     def setUp(self):
         super().setUp()
         self.write("docs/decisions/0001-x.md", self.ADR)
+        self.git("add", "docs/decisions/0001-x.md")
+        self.commit("docs: решение")  # запись в основной ветке (main): неприкосновенна
 
     def edit(self, tool, **tool_input):
         tool_input["file_path"] = str(self.repo / "docs/decisions/0001-x.md")
@@ -217,11 +220,96 @@ class AppendOnlyEditTests(TempRepoCase):
     def test_status_change_allowed(self):
         self.assertIsNone(self.edit("Edit", old_string="status: proposed", new_string="status: accepted"))
 
+    def test_draft_not_yet_in_main_may_be_rewritten(self):
+        self.git("checkout", "-q", "-b", "docs/draft")
+        path = self.write("docs/decisions/0002-draft.md", self.ADR.replace("0001", "0002"))
+        violation = agent_hook.analyze_edit(
+            "Edit", {"file_path": str(path), "old_string": "Текст.", "new_string": "Другое."},
+            root=self.repo, policy=POLICY, unlocked=False)
+        self.assertIsNone(violation)
+
+    def test_committed_on_branch_but_not_in_main_may_be_rewritten(self):
+        self.git("checkout", "-q", "-b", "docs/draft")
+        path = self.write("docs/decisions/0002-draft.md", self.ADR.replace("0001", "0002"))
+        self.git("add", "docs/decisions/0002-draft.md")
+        self.commit("docs: черновик")
+        violation = agent_hook.analyze_edit("Write", {"file_path": str(path), "content": "новый"},
+                                            root=self.repo, policy=POLICY, unlocked=False)
+        self.assertIsNone(violation)
+
+    def test_entry_from_main_stays_protected_on_a_branch(self):
+        self.git("checkout", "-q", "-b", "docs/other")
+        self.assertEqual(self.edit("Write", content="новый текст").rule, "append-only")
+
+    def test_without_main_ref_existing_file_stays_protected(self):
+        self.git("branch", "-m", "main", "other")  # основной ветки нет: старое правило
+        self.assertEqual(self.edit("Write", content="новый текст").rule, "append-only")
+
     def test_new_entry_allowed(self):
         violation = agent_hook.analyze_edit(
             "Write", {"file_path": str(self.repo / "docs/decisions/0002-y.md"), "content": self.ADR.replace("0001", "0002")},
             root=self.repo, policy=POLICY, unlocked=False)
         self.assertIsNone(violation)
+
+
+class ModeCardTests(TempRepoCase):
+    PROMPT = "# Моделирование\n\nТекст.\n\n## Каждый ход\n\nОдин вопрос за раз.\n\n## Дальше\n\nНе в карточке.\n"
+
+    def setUp(self):
+        super().setUp()
+        self.write("prompts/modeling.md", self.PROMPT)
+
+    def session(self, data):
+        self.write(".pipeline/session.json", json.dumps(data))
+
+    def test_no_session_no_card(self):
+        self.assertIsNone(agent_hook.mode_card(self.repo))
+        self.assertEqual(agent_hook.handle("prompt", {}, POLICY, self.repo, env={}), (0, None, ""))
+
+    def test_card_from_prompt_section_only(self):
+        self.session({"mode": "modeling", "feature": "docs/features/x/spec.md"})
+        card = agent_hook.mode_card(self.repo)
+        self.assertIn("Один вопрос за раз", card)
+        self.assertIn("docs/features/x/spec.md", card)
+        self.assertNotIn("Не в карточке", card)
+
+    def test_prompt_event_returns_documented_shape(self):
+        self.session({"mode": "modeling"})
+        code, out, _ = agent_hook.handle("prompt", {}, POLICY, self.repo, env={})
+        self.assertEqual(code, 0)
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+        self.assertIn("РЕЖИМ: modeling", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_unknown_mode_or_broken_file_ignored(self):
+        self.session({"mode": "hack"})
+        self.assertIsNone(agent_hook.mode_card(self.repo))
+        self.write(".pipeline/session.json", "{не json")
+        self.assertIsNone(agent_hook.mode_card(self.repo))
+
+    def test_mode_without_prompt_file_ignored(self):
+        self.session({"mode": "building"})
+        self.assertIsNone(agent_hook.mode_card(self.repo))
+
+    def test_session_start_asks_for_start_protocol_and_restores_mode(self):
+        self.session({"mode": "modeling"})
+        text = agent_hook.session_context(self.repo, POLICY, unlocked=False)
+        self.assertIn("prompts/start.md", text)
+        self.assertIn("РЕЖИМ: modeling", text)
+
+
+class SettingsHooksTests(unittest.TestCase):
+    def test_guard_hooks_block_when_they_fail_to_run(self):
+        from test_cli import ROOT
+        settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        for group in settings["hooks"]["PreToolUse"]:
+            for hook in group["hooks"]:
+                self.assertEqual(hook.get("onFailure"), "block", group["matcher"])
+
+    def test_mode_card_hook_is_wired(self):
+        from test_cli import ROOT
+        settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        args = [hook["args"] for group in settings["hooks"]["UserPromptSubmit"] for hook in group["hooks"]]
+        self.assertIn(["${CLAUDE_PROJECT_DIR}/tools/agent-hook", "prompt"], args)
 
 
 class HandleTests(TempRepoCase):
@@ -458,7 +546,7 @@ class SettingsFileTests(unittest.TestCase):
             self.skipTest("settings.json ещё не на месте")
         settings = json.loads(settings_path.read_text(encoding="utf-8"))
         events = settings["hooks"]
-        self.assertEqual(set(events), {"SessionStart", "PreToolUse", "PostToolUse", "Stop"})
+        self.assertEqual(set(events), {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"})
         hook_events = set()
         for groups in events.values():
             for group in groups:
@@ -466,7 +554,7 @@ class SettingsFileTests(unittest.TestCase):
                     script = hook["args"][0].replace("${CLAUDE_PROJECT_DIR}", str(ROOT))
                     self.assertTrue((ROOT / script.removeprefix(str(ROOT)).lstrip("/")).is_file(), script)
                     hook_events.add(hook["args"][1])
-        self.assertEqual(hook_events, {"session-start", "pre-bash", "pre-edit", "pre-mcp", "post-edit", "stop"})
+        self.assertEqual(hook_events, {"session-start", "prompt", "pre-bash", "pre-edit", "pre-mcp", "post-edit", "stop"})
 
     def test_agent_roles_have_required_frontmatter(self):
         from _bootstrap import ROOT
@@ -484,7 +572,10 @@ class SettingsFileTests(unittest.TestCase):
             self.assertTrue(header["maxTurns"].isdigit(), path.name)
             self.assertTrue(body.strip(), path.name)
             names.add(header["name"])
-        self.assertEqual(names, {"architect", "implementer", "test-author", "reviewer", "docs-steward"})
+            role = re.search(r"`(prompts/roles/[\w-]+\.md)`", body)
+            self.assertIsNotNone(role, f"{path.name}: обёртка должна ссылаться на роль в prompts/roles/")
+            self.assertTrue((ROOT / role.group(1)).is_file(), f"{path.name}: нет файла {role.group(1)}")
+        self.assertEqual(names, {"implementer", "test-author", "reviewer", "consistency-checker"})
 
     def test_github_dangerous_tools_are_denied_and_allowed_writes_are_not(self):
         """Слияние, удаление, ревью, метки репозитория закрыты правилами; разрешённые записи ими не закрыты (их проверяет хук)."""

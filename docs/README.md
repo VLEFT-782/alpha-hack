@@ -10,7 +10,8 @@
 | [process/](process/workflow.md) | Как мы работаем, работа с ИИ, ритуал, риски | Как устроена работа команды |
 | [standards/](standards/code.md) | Нормы кода | Как пишем код, чтобы он оставался чистым |
 | [journal/](journal/2026-10-19.md) | Журнал по дням | Что решали и обсуждали |
-| `architecture/` | Архитектура, диаграмма состояний, модель данных, API | Как устроена система. Каталога пока нет: первые документы идут задачами «диаграмма состояний», «модель данных», «контракт API» (стек выбран: [ADR-0010](decisions/0010-technology-stack.md)) |
+| [architecture/](architecture/README.md) | Общие контракты: состояния, сущности, экраны, API, события | Как устроена система; фичи опираются на неё (стек: [ADR-0010](decisions/0010-technology-stack.md)) |
+| [features/](features/README.md) | Спецификации фич с макетами | Что делает каждая фича; вход для разработки |
 
 Условия кейса: [case-brief.pdf](../case-brief.pdf). Проверки пайплайна и автоматика: [tools/README.md](../tools/README.md).
 
@@ -20,7 +21,8 @@
 
 | Задача | Читать (в этом порядке) |
 |---|---|
-| Любая | [AGENTS.md](../AGENTS.md), текст задачи и перечисленные в ней требования из [requirements/](requirements/README.md) |
+| Любая | [AGENTS.md](../AGENTS.md), [конвейер](process/pipeline.md), текст задачи и перечисленные в ней требования из [requirements/](requirements/README.md) |
+| Смоделировать фичу | спецификация фичи в `features/<slug>/`, затронутые части [architecture/](architecture/README.md), её требования, соседние фичи с теми же `touches` |
 | Написать код | [нормы кода](standards/code.md), [Python](standards/python.md), [стек](decisions/0010-technology-stack.md), документы из `architecture/` по теме |
 | Описать процесс или продукт, написать документ | [documentation.md](process/documentation.md), [видение](product/vision.md), нужные группы требований |
 | Оформить задачу или PR | [руководство для новичка](process/getting-started.md), шаги 1 и 5 |
