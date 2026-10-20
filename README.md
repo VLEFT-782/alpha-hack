@@ -11,6 +11,7 @@
 3. Если вы здесь впервые, начните с [руководства для новичка](docs/process/getting-started.md): оно объясняет всё с нуля.
 4. Затем [нормы кода](docs/standards/code.md), [AGENTS.md](AGENTS.md) (правила, их читают и люди, и ИИ-агенты) и [docs/process/workflow.md](docs/process/workflow.md) (как устроен процесс и защита).
 5. Что где лежит в документации: [docs/README.md](docs/README.md).
+6. Если у вас подключён GitHub MCP, ИИ создаёт задачи и PR за вас: [доступ агента к GitHub](docs/process/ai-agents.md). Журнал изменений процесса: [docs/journal/changelog.md](docs/journal/changelog.md).
 
 ## Как внести изменение
 
