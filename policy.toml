@@ -109,6 +109,8 @@ tier = "high"
 paths = [
   "policy.toml", "tools/**", ".githooks/**", ".github/**", ".claude/**",
   "AGENTS.md", "CLAUDE.md",
+  # Промпты конвейера (режимы работы ИИ для любого инструмента): меняют поведение всех агентов.
+  "prompts/**",
   # Настройка внешних серверов инструментов ИИ: они исполняются с правами агента.
   ".mcp.json",
 ]
@@ -130,7 +132,7 @@ required_checks = ["pipeline", "workflow lint"]
 # (закрытые пути: пайплайн, политика, настройки агентов) должен поставить один из них; метка другого
 # человека такой PR не сливает. Одобрения при этом не нужны (ADR-0011). Пустой список: метку для high
 # может поставить любой участник.
-maintainers = ["Xx5830"]
+maintainers = ["Xx5830", "eag2007"]
 # Для каких уровней PR обязан ссылаться на задачу с корректной спецификацией.
 issue_required_tiers = ["medium", "high"]
 
@@ -185,6 +187,35 @@ test_required_groups = ["FUN"]
 # (тестов ещё нет), поднимаем до "error" когда они появятся. Релиз проверяет всегда строго:
 # `tools/check full --release`.
 missing_test_severity = "warn"
+
+# --- Раскладка каталогов ----------------------------------------------------
+# Новый каталог в корне или раздел docs/ появляется только записанным решением: так структура
+# не расползается, когда параллельно работают несколько людей и агентов. Каталоги фич создаются
+# внутри docs/features/ без решения.
+[layout]
+severity = "error"
+# Каталоги в корне (файлы в корне не проверяются). backend: код по стеку ADR-0010.
+allowed_roots = [".claude", ".github", ".githooks", "docs", "tools", "prompts", "backend"]
+allowed_docs_dirs = [
+  "product", "requirements", "decisions", "process", "standards", "journal",
+  "architecture", "features",
+]
+
+# --- Спецификации фич ---------------------------------------------------------
+# Фича = каталог docs/features/<slug>/ со spec.md и, при необходимости, design/ (скриншоты).
+# status: draft (моделируется), ready (вход для разработки), dropped (отказались, запись остаётся).
+# Прогресс разработки живёт в трекере, а не в шапке.
+[features]
+severity = "error"
+spec_glob = "docs/features/*/spec.md"
+files_glob = "docs/features/**"
+architecture_glob = "docs/architecture/*.md"
+statuses = ["draft", "ready", "dropped"]
+# Что фича может затрагивать в общей архитектуре: экран, состояние заявки, сущность, вызов API, событие.
+touch_kinds = ["screen", "state", "entity", "api", "event"]
+slug_pattern = '^[a-z0-9][a-z0-9-]*$'
+# Ориентир (гипотеза), чтобы скриншоты не раздували репозиторий.
+max_image_kb = 1024
 
 # --- Охрана main ------------------------------------------------------------
 [guard]
