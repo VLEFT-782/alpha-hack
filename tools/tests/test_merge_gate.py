@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -468,12 +469,16 @@ class ResetLabelTests(unittest.TestCase):
         original = merge_gate_run.Api
         merge_gate_run.Api = lambda token, repo: api
         self.addCleanup(setattr, merge_gate_run, "Api", original)
-        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r"}
+        # GITHUB_STEP_SUMMARY в CI указывает на настоящую сводку запуска: тест не должен писать в неё
+        summary = Path(tempfile.mkdtemp()) / "summary.md"
+        self.addCleanup(shutil.rmtree, summary.parent, True)
+        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "GITHUB_STEP_SUMMARY": str(summary)}
         saved = {key: os.environ.get(key) for key in env}
         os.environ.update(env)
         self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in saved.items()])
         code = merge_gate_run.main(["--pr", "7", "--reset-label"])
         self.assertEqual(code, 0)
+        self.assertIn("PR #7", summary.read_text(encoding="utf-8"))
         self.assertFalse([p for m, p, _ in api.requests if m == "PUT"], "сливать нельзя")
         self.assertTrue([p for m, p, _ in api.requests if m == "DELETE"])
 
