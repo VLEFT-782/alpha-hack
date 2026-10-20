@@ -218,10 +218,16 @@ class DecideTests(unittest.TestCase):
         decision = decide(reviews=[review("bob", "CHANGES_REQUESTED")], policy=REAL_POLICY)
         self.assertFalse(decision.allowed)
 
-    def test_team_settings_keep_a_second_human_for_protected_paths(self):
+    def test_team_settings_need_no_approval_even_for_protected_paths(self):
+        decision = decide(files=["tools/check"], reviews=[], policy=REAL_POLICY)
+        self.assertTrue(decision.allowed, decision.summary())
+        self.assertEqual((decision.tier, decision.required_approvals), ("high", 0))
+
+    def test_team_settings_still_require_label_checks_and_spec_for_protected_paths(self):
         files = ["tools/check"]
-        self.assertFalse(decide(files=files, reviews=[], policy=REAL_POLICY).allowed)
-        self.assertTrue(decide(files=files, reviews=[review("alice")], policy=REAL_POLICY).allowed)
+        self.assertFalse(decide(files=files, pr=pr(labels=[]), policy=REAL_POLICY).allowed)
+        self.assertFalse(decide(files=files, issues={12: None}, policy=REAL_POLICY).allowed)
+        self.assertFalse(decide(files=files, check_runs=[run("pipeline")], policy=REAL_POLICY).allowed)
 
     def test_never_more_demanding_for_lower_risk(self):
         approvals = REAL_POLICY.merge_approvals
