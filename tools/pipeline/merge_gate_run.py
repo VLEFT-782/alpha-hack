@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import urllib.parse
 from pathlib import Path
 
 from . import gitutil
@@ -59,6 +60,33 @@ def gather_and_decide(api: Api, number: int, root: Path, pol: policy_module.Poli
     return pr, decision
 
 
+def reset_label(api: Api, number: int, pol: policy_module.Policy) -> bool:
+    """Снять метку слияния после нового коммита в PR. Возвращает True, если метка была снята.
+
+    Метка означает решение человека «эта версия готова». Новый коммит это другая версия, которую
+    человек ещё не видел, поэтому метка снимается, и её нужно поставить заново. Без этого правка,
+    добавленная после метки (в том числе агентом), слилась бы без нового решения.
+    """
+    pr = api.get(f"/pulls/{number}")
+    if pol.merge_label not in {label.get("name") for label in pr.get("labels") or []}:
+        return False
+    try:
+        api.request("DELETE", f"/issues/{number}/labels/{urllib.parse.quote(pol.merge_label, safe='')}")
+    except ApiError as exc:
+        if exc.status != 404:  # метку уже сняли, это не ошибка
+            raise
+        return False
+    try:
+        api.request(
+            "POST",
+            f"/issues/{number}/comments",
+            {"body": f"В PR появились новые коммиты, поэтому метка «{pol.merge_label}» снята. Проверьте изменения и поставьте метку снова."},
+        )
+    except ApiError as exc:
+        _out(f"предупреждение: не удалось оставить комментарий о снятой метке: {exc}")
+    return True
+
+
 def merge(api: Api, number: int, pr: dict, pol: policy_module.Policy) -> None:
     api.request(
         "PUT",
@@ -80,12 +108,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tools/merge-gate", description=__doc__.split("\n\n")[0])
     parser.add_argument("--pr", type=int, required=True, help="номер PR")
     parser.add_argument("--dry-run", action="store_true", help="только решение, без слияния")
+    parser.add_argument("--reset-label", action="store_true", help="в PR новые коммиты: снять метку слияния и ничего не сливать")
     args = parser.parse_args(argv)
 
     try:
         pol = policy_module.load()
         root = gitutil.toplevel(Path.cwd())
         api = Api(os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", ""))
+        if args.reset_label:
+            removed = reset_label(api, args.pr, pol)
+            note = "метка слияния снята: в PR новые коммиты" if removed else "метки слияния не было, ничего не снимали"
+            _out(note)
+            _write_summary(f"### Ворота слияния для PR #{args.pr}\n\n{note}.")
+            return 0
         pr, decision = gather_and_decide(api, args.pr, root, pol)
         text = f"### Ворота слияния для PR #{args.pr}\n\n{decision.summary()}"
         _out(decision.summary())

@@ -1,5 +1,6 @@
 """Ворота слияния: решение, проверка спецификации, клиент API."""
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -354,6 +355,58 @@ class FakeApi:
         if isinstance(value, Exception):
             raise value
         return value
+
+
+class ResetLabelTests(unittest.TestCase):
+    """Новый коммит снимает метку слияния: она означала решение о прежней версии."""
+
+    def test_label_is_removed_and_author_is_told(self):
+        api = FakeApi({"/pulls/7": pr()})
+        self.assertTrue(merge_gate_run.reset_label(api, 7, POLICY))
+        methods = [(m, p) for m, p, _ in api.requests]
+        self.assertIn(("DELETE", f"/issues/7/labels/{POLICY.merge_label}"), methods)
+        comment = [payload for m, p, payload in api.requests if m == "POST" and p == "/issues/7/comments"]
+        self.assertEqual(len(comment), 1)
+        self.assertIn("снята", comment[0]["body"])
+
+    def test_nothing_to_do_without_the_label(self):
+        api = FakeApi({"/pulls/7": pr(labels=[{"name": "bug"}])})
+        self.assertFalse(merge_gate_run.reset_label(api, 7, POLICY))
+        self.assertEqual(api.requests, [])
+
+    def test_other_labels_are_left_alone(self):
+        api = FakeApi({"/pulls/7": pr(labels=[{"name": "bug"}, {"name": POLICY.merge_label}])})
+        merge_gate_run.reset_label(api, 7, POLICY)
+        deleted = [p for m, p, _ in api.requests if m == "DELETE"]
+        self.assertEqual(deleted, [f"/issues/7/labels/{POLICY.merge_label}"])
+
+    def test_already_removed_label_is_not_an_error(self):
+        api = FakeApi({"/pulls/7": pr(), f"DELETE /issues/7/labels/{POLICY.merge_label}": ghapi.ApiError(404, "gone")})
+        self.assertFalse(merge_gate_run.reset_label(api, 7, POLICY))
+        self.assertFalse([1 for m, _, _ in api.requests if m == "POST"], "комментарий не нужен, если снимать было нечего")
+
+    def test_other_api_errors_propagate(self):
+        api = FakeApi({"/pulls/7": pr(), f"DELETE /issues/7/labels/{POLICY.merge_label}": ghapi.ApiError(500, "boom")})
+        with self.assertRaises(ghapi.ApiError):
+            merge_gate_run.reset_label(api, 7, POLICY)
+
+    def test_failed_comment_does_not_undo_the_removal(self):
+        api = FakeApi({"/pulls/7": pr(), "POST /issues/7/comments": ghapi.ApiError(403, "no")})
+        self.assertTrue(merge_gate_run.reset_label(api, 7, POLICY))
+
+    def test_cli_flag_removes_label_and_never_merges(self):
+        api = FakeApi({"/pulls/7": pr()})
+        original = merge_gate_run.Api
+        merge_gate_run.Api = lambda token, repo: api
+        self.addCleanup(setattr, merge_gate_run, "Api", original)
+        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r"}
+        saved = {key: os.environ.get(key) for key in env}
+        os.environ.update(env)
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in saved.items()])
+        code = merge_gate_run.main(["--pr", "7", "--reset-label"])
+        self.assertEqual(code, 0)
+        self.assertFalse([p for m, p, _ in api.requests if m == "PUT"], "сливать нельзя")
+        self.assertTrue([p for m, p, _ in api.requests if m == "DELETE"])
 
 
 class GatherTests(TempRepoCase):
