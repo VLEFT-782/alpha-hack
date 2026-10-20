@@ -60,6 +60,16 @@ class FrontMatterCheckTests(unittest.TestCase):
         texts = {"docs/decisions/0007-a.md": self.GOOD_ADR, "docs/decisions/0007-b.md": self.GOOD_ADR}
         self.assertIn("adr-duplicate", rules(docs_checks.check_front_matter(texts, POLICY)))
 
+    def test_journal_file_name_and_date(self):
+        header = "---\ntype: journal\ndate: 2026-10-20\nstatus: draft\n---\n"
+        for name in ["2026-10-20.md", "2026-10-20-охрана-main.md", "2026-10-20-guard.md"]:
+            self.assertEqual(docs_checks.check_front_matter({f"docs/journal/{name}": header}, POLICY), [], name)
+        for name in ["notes.md", "20261020.md", "2026-10-20_x.md"]:
+            found = docs_checks.check_front_matter({f"docs/journal/{name}": header}, POLICY)
+            self.assertIn("journal-name", [f.rule for f in found], name)
+        found = docs_checks.check_front_matter({"docs/journal/2026-10-21-x.md": header}, POLICY)
+        self.assertIn("journal-date", [f.rule for f in found])
+
     def test_journal_needs_header(self):
         found = docs_checks.check_front_matter({"docs/journal/2026-10-20.md": "text\n"}, POLICY)
         self.assertIn("front-matter", rules(found))
@@ -177,10 +187,33 @@ class TraceabilityTests(unittest.TestCase):
         paths = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
         return requirements.check(self.root, paths, POLICY)
 
-    def test_approved_must_without_test_fails(self):
+    def test_approved_must_without_test_is_a_warning_by_default(self):
         findings, summary = self.run_check()
-        self.assertIn("req-no-test", rules(findings))
+        no_test = [f for f in findings if f.rule == "req-no-test"]
+        self.assertEqual(len(no_test), 1)
+        self.assertEqual(no_test[0].severity, "warn")
         self.assertEqual((summary.approved_must, summary.covered_must), (1, 0))
+
+    def test_release_mode_makes_missing_test_an_error(self):
+        paths = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
+        findings, _ = requirements.check(self.root, paths, POLICY, strict=True)
+        self.assertEqual([f.severity for f in findings if f.rule == "req-no-test"], ["error"])
+
+    def test_missing_tests_are_reported_in_one_finding(self):
+        many = "".join(
+            f"### REQ-FUN-{n:03d}: T{n}\nПриоритет: must\nСтатус: approved\nИсточник: команда\n\n" for n in range(1, 21)
+        )
+        self.write("docs/requirements/functional.md", many)
+        findings, summary = self.run_check()
+        self.assertEqual(len([f for f in findings if f.rule == "req-no-test"]), 1)
+        self.assertEqual(summary.approved_must, 20)
+
+    def test_groups_outside_test_required_are_not_demanded_a_test(self):
+        doc = REQ_DOC.replace("REQ-FUN-001", "REQ-DOC-001")
+        self.write("docs/requirements/functional.md", doc)
+        findings, summary = self.run_check()
+        self.assertEqual([f for f in findings if f.rule == "req-no-test"], [])
+        self.assertEqual(summary.approved_must, 0)
 
     def test_reference_in_test_covers_requirement(self):
         self.write("tests/test_apply.py", "# REQ-FUN-001\ndef test_apply():\n    pass\n")

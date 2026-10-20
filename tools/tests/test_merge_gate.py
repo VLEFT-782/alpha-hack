@@ -10,7 +10,12 @@ from pipeline import ghapi, gitutil, merge_gate, merge_gate_run, policy as polic
 
 from test_cli import GIT_ENV, TempRepoCase  # noqa: F401
 
-POLICY = policy_module.load()
+import dataclasses
+
+REAL_POLICY = policy_module.load()
+# Механизм одобрений проверяется на заданных числах, а не на текущих настройках команды:
+# число в policy.toml можно менять, не ломая тесты (то, что настроено в политике, проверяют тесты REAL_POLICY ниже).
+POLICY = dataclasses.replace(REAL_POLICY, merge_approvals={"low": 0, "medium": 1, "high": 2})
 ID_PATTERN = POLICY.trace_id_pattern
 KNOWN = {"REQ-FUN-001", "REQ-FUN-002"}
 
@@ -66,6 +71,22 @@ class SpecLintTests(unittest.TestCase):
 
     def test_good_spec(self):
         self.assertEqual(self.lint(GOOD_ISSUE), [])
+
+    def tech_issue(self, requirements):
+        return GOOD_ISSUE.replace("REQ-FUN-001", requirements)
+
+    def test_technical_task_with_a_reason_is_a_valid_spec(self):
+        for text in ["нет: настройка CI, не выводится из требований продукта", "Нет — рефакторинг без изменения поведения", "none: инфраструктура сборки"]:
+            self.assertEqual(self.lint(self.tech_issue(text)), [], text)
+
+    def test_technical_task_needs_a_real_reason(self):
+        for text in ["нет", "нет:", "нет: ок", "нет: тех. долг"]:
+            reasons = self.lint(self.tech_issue(text))
+            self.assertTrue(any("нет: причина" in r for r in reasons), (text, reasons))
+
+    def test_no_requirement_does_not_excuse_unknown_ids(self):
+        reasons = self.lint(self.tech_issue("нет: настройка CI, но REQ-FUN-999"))
+        self.assertTrue(any("REQ-FUN-999" in r for r in reasons), reasons)
 
     def test_empty_body(self):
         self.assertEqual(len(self.lint("")), 3)
@@ -188,14 +209,33 @@ class DecideTests(unittest.TestCase):
         self.assertTrue(decision.allowed, decision.summary())
         self.assertEqual(decision.tier, "low")
 
-    def test_lead_approval_required_when_leads_configured(self):
+    def test_team_settings_need_no_approval_for_ordinary_changes(self):
+        decision = decide(reviews=[], policy=REAL_POLICY)
+        self.assertTrue(decision.allowed, decision.summary())
+        self.assertEqual(decision.required_approvals, 0)
+
+    def test_team_settings_still_let_anyone_block_with_changes_requested(self):
+        decision = decide(reviews=[review("bob", "CHANGES_REQUESTED")], policy=REAL_POLICY)
+        self.assertFalse(decision.allowed)
+
+    def test_team_settings_keep_a_second_human_for_protected_paths(self):
+        files = ["tools/check"]
+        self.assertFalse(decide(files=files, reviews=[], policy=REAL_POLICY).allowed)
+        self.assertTrue(decide(files=files, reviews=[review("alice")], policy=REAL_POLICY).allowed)
+
+    def test_never_more_demanding_for_lower_risk(self):
+        approvals = REAL_POLICY.merge_approvals
+        self.assertLessEqual(approvals["low"], approvals["medium"])
+        self.assertLessEqual(approvals["medium"], approvals["high"])
+
+    def test_maintainer_approval_required_when_maintainers_configured(self):
         import dataclasses
-        policy = dataclasses.replace(POLICY, merge_leads=("lead",))
+        policy = dataclasses.replace(POLICY, merge_maintainers=("maint",))
         files = ["tools/check"]
         two = [review("alice"), review("bob", rid=2)]
         self.assertFalse(decide(files=files, reviews=two, policy=policy).allowed)
-        with_lead = [review("alice"), review("lead", rid=2)]
-        self.assertTrue(decide(files=files, reviews=with_lead, policy=policy).allowed)
+        with_maintainer = [review("alice"), review("maint", rid=2)]
+        self.assertTrue(decide(files=files, reviews=with_maintainer, policy=policy).allowed)
 
     def test_issue_link_required_for_medium(self):
         decision = decide(pr=pr(body="без ссылки"))

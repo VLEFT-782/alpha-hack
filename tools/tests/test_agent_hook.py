@@ -68,6 +68,8 @@ class CommandAnalysisTests(unittest.TestCase):
         ("git commit -m \"feat: x\n\n" + CLAUDE_TRAILER + "\"", "attribution"),
         ("git commit -F- <<'EOF'\nfeat: x\n\n" + CLAUDE_TRAILER + "\nEOF", "attribution"),
         ("gh pr create --title t --body '\U0001F916 Generated with Claude Code'", "attribution"),
+        ("git commit -m 'fix: x' -m 'Break-Glass: срочно'", "break-glass"),
+        ("git commit -F- <<'EOF'\nfix: x\n\nbreak-glass: срочно\nEOF", "break-glass"),
     ]
     ALLOWED = [
         "git status", "git log --oneline -5", "git diff HEAD", "git add -A", "git checkout -b feat/x",

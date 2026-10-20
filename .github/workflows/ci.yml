@@ -122,3 +122,33 @@ jobs:
 
       - name: actionlint
         run: actionlint
+
+  # Красный main нужно заметить сразу: проверки идут на голове PR, и два PR, зелёные по отдельности,
+  # могут сломать main вместе (например, одинаковый номер решения). Серверного запрета слияния нет,
+  # поэтому сигнал приходит постфактум и ведёт в одну задачу, а не в новую на каждый запуск.
+  alarm:
+    name: main alarm
+    needs: [pipeline, workflows]
+    if: ${{ always() && github.ref == 'refs/heads/main' && (needs.pipeline.result == 'failure' || needs.workflows.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="[ci] main красный"
+          body="Проверки на main не прошли на коммите ${SHA}. Запуск: ${RUN_URL}. Правило команды: красный main чиним первым, до новых слияний."
+          existing="$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+          else
+            gh issue create --repo "$REPO" --title "$title" --body "$body"
+          fi

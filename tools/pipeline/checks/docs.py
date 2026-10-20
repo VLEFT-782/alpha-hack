@@ -13,6 +13,8 @@ from ..policy import Policy
 ADR_GLOB = "docs/decisions/*.md"
 
 _ADR_NAME = re.compile(r"^(\d{4})-")
+JOURNAL_GLOB = "docs/journal/*.md"
+_JOURNAL_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:-[\w-]+)?\.md$")
 _LINK = re.compile(r"\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
@@ -36,7 +38,24 @@ def check_front_matter(texts: dict[str, str], policy: Policy) -> list[Finding]:
                 )
         if globs.match(path, ADR_GLOB):
             findings += _check_adr(path, texts[path], adr_ids, policy)
+        if globs.match(path, JOURNAL_GLOB):
+            findings += _check_journal(path, texts[path], policy)
     return findings
+
+
+def _check_journal(path: str, text: str, policy: Policy) -> list[Finding]:
+    """Запись журнала: имя ГГГГ-ММ-ДД[-тема].md, дата в имени совпадает с датой в шапке.
+
+    Одна запись на файл: общий файл дня создавал бы конфликты слияния у параллельных авторов.
+    """
+    name = PurePosixPath(path).name
+    match = _JOURNAL_NAME.match(name)
+    if not match:
+        return [Finding(policy.docs_severity, "journal-name", path, "имя записи журнала: ГГГГ-ММ-ДД.md или ГГГГ-ММ-ДД-тема.md")]
+    header, _ = frontmatter.parse(text)
+    if header and header.get("date") and str(header["date"]) != match.group(1):
+        return [Finding(policy.docs_severity, "journal-date", path, f"дата в шапке '{header['date']}' не совпадает с датой в имени файла ({match.group(1)})")]
+    return []
 
 
 def _check_adr(path: str, text: str, seen: dict[str, str], policy: Policy) -> list[Finding]:

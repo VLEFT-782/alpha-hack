@@ -60,7 +60,7 @@ def _rev_args(rev_range: str) -> list[str]:
     return [rev_range]
 
 
-def _docs_findings(root: Path, pol: policy_module.Policy) -> tuple[list[Finding], requirements.Summary]:
+def _docs_findings(root: Path, pol: policy_module.Policy, strict: bool = False) -> tuple[list[Finding], requirements.Summary]:
     paths = gitutil.worktree_files(root)
     texts = {
         path: Path(root / path).read_text(encoding="utf-8", errors="replace")
@@ -68,7 +68,7 @@ def _docs_findings(root: Path, pol: policy_module.Policy) -> tuple[list[Finding]
         if globs.match_any(path, pol.docs_markdown_globs)
     }
     findings = docs_checks.check_front_matter(texts, pol) + docs_checks.check_links(root, texts, pol)
-    req_findings, summary = requirements.check(root, paths, pol)
+    req_findings, summary = requirements.check(root, paths, pol, strict=strict)
     return findings + req_findings, summary
 
 
@@ -77,7 +77,7 @@ def _cmd_fast(args, pol, root):
 
 
 def _cmd_full(args, pol, root):
-    doc_findings, summary = _docs_findings(root, pol)
+    doc_findings, summary = _docs_findings(root, pol, strict=args.release)
     _out(f"требования: {summary.format()}")
     return _report(_scan_files(root, pol, staged=False) + doc_findings, "full")
 
@@ -124,9 +124,9 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("fast", help="проверить файлы в индексе (для pre-commit)").set_defaults(func=_cmd_fast)
-    sub.add_parser(
-        "full", help="проверить всю рабочую копию: файлы, секреты, документацию, требования (для CI)"
-    ).set_defaults(func=_cmd_full)
+    p = sub.add_parser("full", help="проверить всю рабочую копию: файлы, секреты, документацию, требования (для CI)")
+    p.add_argument("--release", action="store_true", help="строго: утверждённое обязательное требование без теста — ошибка")
+    p.set_defaults(func=_cmd_full)
     sub.add_parser("docs", help="только документация и трассировка требований").set_defaults(func=_cmd_docs)
 
     p = sub.add_parser("append-only", help="проверить, что журналы и решения в диапазоне только дополняются")

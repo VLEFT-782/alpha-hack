@@ -31,7 +31,6 @@ from .policy import Policy
 
 OK, BOOTSTRAP, REVERT, RESTORE, ALERT = "ok", "bootstrap", "revert", "restore", "alert"
 
-_PR_SUFFIX = re.compile(r"\(#\d+\)")
 _BOT_IDENTITY = ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
 
 
@@ -89,15 +88,20 @@ def evaluate(
     return Verdict(OK, f"все коммиты пришли через слияние PR{note}", [], glass)
 
 
-def merged_pr_lookup(api: Api, sleep: Callable[[float], None] = time.sleep) -> Callable[[str, str], bool]:
-    """Привязан ли коммит к слитому PR. API может отставать, поэтому для коммитов вида «… (#N)» повторяем."""
+def merged_pr_lookup(
+    api: Api, base: str, sleep: Callable[[float], None] = time.sleep, attempts: int = 3
+) -> Callable[[str], bool]:
+    """Привязан ли коммит к PR, слитому в ветку base.
 
-    def lookup(sha: str, message: str) -> bool:
-        subject = message.strip().splitlines()[0] if message.strip() else ""
-        attempts = 3 if _PR_SUFFIX.search(subject) else 1
+    API привязки отстаёт от слияния, а форму сообщения (squash, merge, rebase) мы не контролируем,
+    поэтому повторяем для любого непривязанного коммита: лишние секунды дешевле ложного отката.
+    Учитываются только PR в base: PR в другую ветку не делает коммит законным для main.
+    """
+
+    def lookup(sha: str) -> bool:
         for attempt in range(attempts):
             pulls = api.get(f"/commits/{sha}/pulls")
-            if any(pr.get("merged_at") for pr in pulls):
+            if any(pr.get("merged_at") and (pr.get("base") or {}).get("ref") == base for pr in pulls):
                 return True
             if attempt < attempts - 1:
                 sleep(5)
@@ -106,7 +110,7 @@ def merged_pr_lookup(api: Api, sleep: Callable[[float], None] = time.sleep) -> C
     return lookup
 
 
-def collect(root: Path, event: dict, lookup: Callable[[str, str], bool], policy: Policy) -> tuple[Verdict, str, str]:
+def collect(root: Path, event: dict, lookup: Callable[[str], bool], policy: Policy) -> tuple[Verdict, str, str]:
     before, after = event.get("before", ""), event.get("after", "")
     if before and set(before) == {"0"}:
         return evaluate(before=before, forced=False, before_known=True, descends=True, commits=[], policy=policy), before, after
@@ -122,7 +126,7 @@ def collect(root: Path, event: dict, lookup: Callable[[str, str], bool], policy:
     if known and descends and not event.get("forced"):
         for sha in gitutil.rev_list(root, [f"{before}..{after}"]):
             message = gitutil.commit_message(root, sha)
-            commits.append(CommitFact(sha, message, lookup(sha, message)))
+            commits.append(CommitFact(sha, message, lookup(sha)))
     verdict = evaluate(
         before=before,
         forced=bool(event.get("forced")),
@@ -154,6 +158,22 @@ def snapshot(root: Path, sha: str, policy: Policy, push: bool, now: dt.datetime,
     log.append(f"снимок: {name}")
 
 
+def _manual_fix(verdict: Verdict, before: str, after: str, who: str, branch: str, policy: Policy) -> str:
+    """Текст issue для режима alert: что случилось и какой командой это исправить."""
+    head = f"{verdict.reason}.\n\nПуш: {before[:8]}..{after[:8]} ({who}). Охрана работает в режиме «{policy.guard_mode}» ([guard].mode в policy.toml), поэтому {branch} не изменялся."
+    if verdict.action == RESTORE:
+        fix = (
+            f"Вернуть {branch} на прежний коммит (испорченный сначала сохраните тегом):\n\n"
+            f"```\ngit tag {policy.guard_snapshot_prefix}/pre-restore-{after[:7]} {after}\n"
+            f"git push origin refs/tags/{policy.guard_snapshot_prefix}/pre-restore-{after[:7]}\n"
+            f"git push --force-with-lease={branch}:{after} origin {before}:{branch}\n```"
+        )
+    else:
+        shas = " ".join(reversed(verdict.commits))
+        fix = f"Откатить коммиты обратными (или оформить их как PR):\n\n```\ngit revert --no-edit {shas}\n```"
+    return f"{head}\n\n{fix}"
+
+
 def apply(
     root: Path,
     verdict: Verdict,
@@ -180,13 +200,20 @@ def apply(
             log,
         )
 
-    if verdict.action in (OK, BOOTSTRAP):
+    if verdict.action == BOOTSTRAP:
+        # Снимок на каждое слияние давал бы сотни тегов. Регулярные снимки делает workflow snapshot раз в сутки,
+        # а возврат после force-push опирается на прежний коммит из события, а не на снимок.
         snapshot(root, after, policy, push, now, log)
     elif verdict.action == ALERT:
         _issue(api, f"[main-guard] Требуется ручная проверка {branch}", f"{verdict.reason}\n\nПуш: {before}..{after} ({who}).", log)
+    elif verdict.action in (RESTORE, REVERT) and policy.guard_mode != "enforce":
+        _issue(api, f"[main-guard] Нарушение в {branch}: нужно исправить вручную", _manual_fix(verdict, before, after, who, branch, policy), log)
     elif verdict.action == RESTORE:
-        gitutil.run(root, ["tag", f"{policy.guard_snapshot_prefix}/pre-restore-{now:%Y%m%d-%H%M%S}-{after[:7]}", after])
+        pre_restore = f"{policy.guard_snapshot_prefix}/pre-restore-{now:%Y%m%d-%H%M%S}-{after[:7]}"
+        gitutil.run(root, ["tag", pre_restore, after])
         if push:
+            # Сначала сохраняем испорченный коммит на сервере: без этого он остался бы только на runner'е.
+            gitutil.run(root, ["push", "origin", f"refs/tags/{pre_restore}"])
             gitutil.run(
                 root,
                 ["push", f"--force-with-lease=refs/heads/{branch}:{after}", "origin", f"{before}:refs/heads/{branch}"],
@@ -236,7 +263,7 @@ def run(
     actor = (event.get("pusher") or {}).get("name", "")
     before, after = event.get("before", ""), event.get("after", "")
     try:
-        lookup = merged_pr_lookup(api, sleep) if api is not None else (lambda sha, message: False)
+        lookup = merged_pr_lookup(api, policy.guard_default_branch, sleep) if api is not None else (lambda sha: False)
         verdict, before, after = collect(root, event, lookup, policy)
     except (ApiError, gitutil.GitError) as exc:
         verdict = Verdict(ALERT, f"не удалось проверить пуш: {exc}")

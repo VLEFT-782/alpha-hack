@@ -123,9 +123,12 @@ class PolicySectionTests(unittest.TestCase):
         self.assert_rejected(lambda d: d["traceability"].__setitem__("id_pattern", "(bad"))
 
     def test_wrong_types_rejected(self):
-        self.assert_rejected(lambda d: d["traceability"].__setitem__("approved_must_need_test", "yes"))
+        self.assert_rejected(lambda d: d["traceability"].__setitem__("test_required_groups", "FUN"))
         self.assert_rejected(lambda d: d["release"].__setitem__("require_clean_room", 1))
         self.assert_rejected(lambda d: d["merge"].__setitem__("required_checks", "pipeline"))
+
+    def test_unknown_missing_test_severity_rejected(self):
+        self.assert_rejected(lambda d: d["traceability"].__setitem__("missing_test_severity", "fatal"))
 
     def test_front_matter_rules_validated(self):
         self.assert_rejected(lambda d: d["docs"]["front_matter"][0].pop("glob"))

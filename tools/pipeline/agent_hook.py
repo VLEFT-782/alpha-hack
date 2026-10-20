@@ -340,6 +340,11 @@ def attribution_in_text(command: str, commands: list[tuple[list[str], str]], pol
             creates_text = True
     if creates_text and attribution.check_text(command, "command", policy):
         return Violation("attribution", "в сообщении коммита или описании PR подписи и атрибуция ИИ запрещены")
+    if creates_text and re.search(rf"(?i){re.escape(policy.guard_break_glass)}\s*:", command):
+        return Violation(
+            "break-glass",
+            f"пометка «{policy.guard_break_glass}» отключает откат прямого коммита в main и предназначена для человека в аварии; агент её не ставит",
+        )
     return None
 
 
@@ -503,11 +508,12 @@ def session_context(root: Path, policy: policy_module.Policy, unlocked: bool) ->
         hooks_ok = gitutil.run(root, ["config", "--local", "--get", "core.hooksPath"]).strip() == ".githooks"
     except gitutil.GitError:
         pass
+    closed = [path for rule in policy.risk_rules if rule.tier == "high" for path in rule.paths]
     lines = [
         f"Ветка: {branch}.",
         "Правила проекта: AGENTS.md. Нет спецификации — не пишите код, сообщите, чего не хватает.",
         "Подписи и атрибуция ИИ в коммитах и PR запрещены (хук отклонит).",
-        "Закрытые пути (высокий риск): policy.toml, tools/, .githooks/, .github/, .claude/, AGENTS.md, CLAUDE.md. Правит их только человек.",
+        "Закрытые пути (высокий уровень риска в policy.toml): " + ", ".join(closed) + ". Правит их только человек.",
         "Журналы docs/journal и docs/decisions только дополняются.",
         "Проверка репозитория: python3 tools/check full.",
     ]

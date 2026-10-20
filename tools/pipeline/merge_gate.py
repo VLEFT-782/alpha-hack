@@ -25,6 +25,10 @@ _ISSUE_LINK = re.compile(r"(?i)\b(?:closes|fixes|resolves|refs|relates to)\s+#(\
 _HEADING = re.compile(r"^#{2,4}\s+(.+?)\s*$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
 _PLACEHOLDERS = {"_no response_", "_нет ответа_", "n/a", "-", "tbd"}
+# Техническая задача (пайплайн, инфраструктура, рефакторинг) не выводится из требования продукта.
+# Это допустимо, но явно и с причиной: «нет: причина». Голое «нет» не принимается.
+_NO_REQUIREMENT = re.compile(r"(?is)^\W*(?:нет|none)\b\s*[:—–-]\s*(?P<why>\S.*)$")
+MIN_REASON_LENGTH = 15
 
 REQUIRED_SECTIONS = ("Цель", "Критерии приёмки", "Требования")
 _MEANINGFUL_REVIEW_STATES = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
@@ -85,8 +89,14 @@ def spec_lint(body: str | None, known_ids: set[str], id_pattern: re.Pattern[str]
     requirements = sections.get("требования", "")
     if _meaningful(requirements):
         ids = {m.group(0) for m in id_pattern.finditer(requirements)}
-        if not ids:
-            reasons.append("в разделе «Требования» нет идентификаторов требований (REQ-...)")
+        no_requirement = _NO_REQUIREMENT.match(requirements)
+        if not ids and no_requirement and len(no_requirement.group("why").strip()) >= MIN_REASON_LENGTH:
+            pass  # техническая задача с объяснённой причиной
+        elif not ids:
+            reasons.append(
+                "в разделе «Требования» нет идентификаторов (REQ-...); для технической задачи напишите «нет: причина» (не короче "
+                f"{MIN_REASON_LENGTH} символов)"
+            )
         else:
             unknown = sorted(ids - known_ids)
             if unknown:
@@ -175,8 +185,8 @@ def decide(
         reasons.append(
             f"нужно одобрений: {required} (от людей, не автора, на текущий коммит); есть: {len(approvers)}"
         )
-    if tier == "high" and policy.merge_leads and not (approvers & set(policy.merge_leads)):
-        reasons.append(f"для высокого уровня риска нужно одобрение тимлида ({', '.join(policy.merge_leads)})")
+    if tier == "high" and policy.merge_maintainers and not (approvers & set(policy.merge_maintainers)):
+        reasons.append(f"для высокого уровня риска нужно одобрение мейнтейнера ({', '.join(policy.merge_maintainers)})")
 
     if tier in policy.merge_issue_tiers:
         numbers = extract_issue_numbers(pr.get("body"))

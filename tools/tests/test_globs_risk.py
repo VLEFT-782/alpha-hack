@@ -56,9 +56,15 @@ class RiskTests(unittest.TestCase):
 
     def test_low_paths(self):
         self.assertEqual(risk.tier_of("docs/journal/2026-10-20.md", POLICY), "low")
+        for path in ["docs/product/vision.md", "README.md", "docs/README.md"]:
+            self.assertEqual(risk.tier_of(path, POLICY), "low", path)
+
+    def test_normative_docs_stay_medium(self):
+        for path in ["docs/requirements/functional.md", "docs/decisions/0004-x.md", "docs/process/workflow.md"]:
+            self.assertEqual(risk.tier_of(path, POLICY), "medium", path)
 
     def test_default_is_medium(self):
-        for path in ["src/app.py", "docs/product/vision.md", "docs/decisions/0001-x.md"]:
+        for path in ["src/app.py", "docs/requirements/quality.md", "docs/decisions/0001-x.md"]:
             with self.subTest(path=path):
                 self.assertEqual(risk.tier_of(path, POLICY), "medium")
 

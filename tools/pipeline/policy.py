@@ -70,7 +70,7 @@ class Policy:
     merge_method: str
     merge_label: str
     merge_required_checks: tuple[str, ...]
-    merge_leads: tuple[str, ...]
+    merge_maintainers: tuple[str, ...]
     merge_issue_tiers: tuple[str, ...]
     merge_approvals: dict[str, int]
     # журналы только дополняются
@@ -89,11 +89,13 @@ class Policy:
     trace_test_skip_globs: tuple[str, ...]
     trace_reference_globs: tuple[str, ...]
     trace_reference_skip_globs: tuple[str, ...]
-    trace_approved_must_need_test: bool
+    trace_test_required_groups: tuple[str, ...]
+    trace_missing_test_severity: str
     # охрана main
     guard_default_branch: str
     guard_break_glass: str
     guard_snapshot_prefix: str
+    guard_mode: str
     # релиз
     release_tag_prefix: str
     release_require_clean_room: bool
@@ -124,6 +126,13 @@ def _severity(section: dict, where: str) -> str:
     value = _need(section, "severity", (str,), where)
     if value not in SEVERITIES:
         raise PolicyError(f"[{where}]: severity должно быть одним из {SEVERITIES}, получено '{value}'")
+    return value
+
+
+def _choice(section: dict, key: str, allowed: tuple[str, ...], where: str) -> str:
+    value = _need(section, key, (str,), where)
+    if value not in allowed:
+        raise PolicyError(f"[{where}]: '{key}' должно быть одним из {allowed}, получено '{value}'")
     return value
 
 
@@ -240,7 +249,7 @@ def from_dict(data: dict) -> Policy:
         merge_method=_need(merge, "method", (str,), "merge"),
         merge_label=_need(merge, "label", (str,), "merge"),
         merge_required_checks=_strings(merge, "required_checks", "merge"),
-        merge_leads=_strings(merge, "leads", "merge"),
+        merge_maintainers=_strings(merge, "maintainers", "merge"),
         merge_issue_tiers=issue_tiers,
         merge_approvals=approvals,
         append_only_severity=_severity(append_only, "append_only"),
@@ -258,10 +267,12 @@ def from_dict(data: dict) -> Policy:
         trace_test_skip_globs=_strings(trace, "test_skip_globs", "traceability"),
         trace_reference_globs=_strings(trace, "reference_globs", "traceability"),
         trace_reference_skip_globs=_strings(trace, "reference_skip_globs", "traceability"),
-        trace_approved_must_need_test=_need(trace, "approved_must_need_test", (bool,), "traceability"),
+        trace_test_required_groups=_strings(trace, "test_required_groups", "traceability"),
+        trace_missing_test_severity=_choice(trace, "missing_test_severity", SEVERITIES, "traceability"),
         guard_default_branch=_need(guard, "default_branch", (str,), "guard"),
         guard_break_glass=_need(guard, "break_glass_trailer", (str,), "guard"),
         guard_snapshot_prefix=_need(guard, "snapshot_prefix", (str,), "guard"),
+        guard_mode=_choice(guard, "mode", ("alert", "enforce"), "guard"),
         release_tag_prefix=_need(release, "tag_prefix", (str,), "release"),
         release_require_clean_room=_need(release, "require_clean_room", (bool,), "release"),
         agent_unlock_env=_need(agent, "unlock_env", (str,), "agent"),

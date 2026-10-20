@@ -46,15 +46,21 @@ class Requirement:
 class Summary:
     total: int = 0
     by_status: dict[str, int] = field(default_factory=dict)
-    approved_must: int = 0
+    approved_must: int = 0  # утверждённые обязательные требования групп, которые проверяются тестами
     covered_must: int = 0
 
     def format(self) -> str:
         statuses = ", ".join(f"{k}: {v}" for k, v in sorted(self.by_status.items())) or "нет"
         return (
-            f"требований {self.total} ({statuses}); обязательных утверждённых {self.approved_must}, "
-            f"из них с тестом {self.covered_must}"
+            f"требований {self.total} ({statuses}); утверждённых обязательных, проверяемых тестом: "
+            f"{self.approved_must}, из них с тестом {self.covered_must}"
         )
+
+
+def group_of(req_id: str) -> str:
+    """REQ-FUN-001 → FUN."""
+    parts = req_id.split("-")
+    return parts[1] if len(parts) > 1 else ""
 
 
 def parse(text: str, path: str, policy: Policy) -> tuple[list[Requirement], list[Finding]]:
@@ -126,7 +132,8 @@ def _read(root: Path, path: str) -> str:
         return ""
 
 
-def check(root: Path, paths: list[str], policy: Policy) -> tuple[list[Finding], Summary]:
+def check(root: Path, paths: list[str], policy: Policy, strict: bool = False) -> tuple[list[Finding], Summary]:
+    """strict (релиз) поднимает отсутствие теста до ошибки независимо от политики."""
     findings: list[Finding] = []
     registry: dict[str, Requirement] = {}
     requirement_files = [p for p in paths if globs.match(p, policy.trace_requirements_glob)]
@@ -166,16 +173,27 @@ def check(root: Path, paths: list[str], policy: Policy) -> tuple[list[Finding], 
                 )
 
     summary = Summary(total=len(registry))
+    uncovered: list[Requirement] = []
     for req in registry.values():
         summary.by_status[req.status or "?"] = summary.by_status.get(req.status or "?", 0) + 1
-        if req.status == "approved" and req.priority == "must":
+        if req.status == "approved" and req.priority == "must" and group_of(req.id) in policy.trace_test_required_groups:
             summary.approved_must += 1
             if req.id in test_refs:
                 summary.covered_must += 1
-            elif policy.trace_approved_must_need_test:
-                findings.append(
-                    Finding(policy.trace_severity, "req-no-test", f"{req.path}:{req.line}", f"{req.id} утверждено как обязательное, но на него нет ссылки ни в одном тесте")
-                )
+            else:
+                uncovered.append(req)
+    if uncovered:
+        # Одна запись на всех: по строке на требование заглушила бы вывод каждого запуска.
+        shown = ", ".join(r.id for r in uncovered[:8]) + (f" и ещё {len(uncovered) - 8}" if len(uncovered) > 8 else "")
+        severity = "error" if strict else policy.trace_missing_test_severity
+        findings.append(
+            Finding(
+                severity,
+                "req-no-test",
+                f"{uncovered[0].path}:{uncovered[0].line}",
+                f"{len(uncovered)} утверждённых обязательных требований без ссылки в тесте: {shown}",
+            )
+        )
     return findings, summary
 
 

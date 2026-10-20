@@ -2,7 +2,8 @@ name: release
 
 # Версия для жюри. Запускается вручную: Actions → release → Run workflow, имя например "deadline".
 # Тег release/<имя> ставится на коммит main, на котором реально прошли все обязательные проверки
-# и проверка запуска «с нуля». Существующий тег не перезаписывается.
+# и проверка запуска «с нуля»; утверждённое обязательное требование без теста тут всегда ошибка.
+# Существующий тег не перезаписывается.
 # Пока не настроены compose.yaml и tools/smoke (шаг выбора стека), релиз невозможен намеренно.
 
 on:
@@ -43,7 +44,7 @@ jobs:
       - name: Self-tests and repository checks
         run: |
           python3 -m unittest discover -s tools/tests
-          python3 tools/check full
+          python3 tools/check full --release
 
       - name: Clean-room run
         run: python3 tools/clean-room
