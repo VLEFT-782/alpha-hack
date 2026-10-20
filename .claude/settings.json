@@ -19,12 +19,10 @@
       "Bash(git push -f *)",
       "Bash(git commit --no-verify *)",
       "Bash(git reset --hard *)",
-      "mcp__github__create_*",
       "mcp__github__update_*",
       "mcp__github__delete_*",
       "mcp__github__merge_*",
       "mcp__github__push_*",
-      "mcp__github__add_*",
       "mcp__github__fork_*",
       "mcp__github__run_*",
       "mcp__github__rerun_*",
@@ -47,7 +45,17 @@
       "mcp__github__rename_*",
       "mcp__github__write_*",
       "mcp__github__submit_*",
-      "mcp__github__mark_*"
+      "mcp__github__mark_*",
+      "mcp__github__create_branch",
+      "mcp__github__create_repository",
+      "mcp__github__create_or_update_file",
+      "mcp__github__add_comment_to_pending_review",
+      "mcp__github__add_reply_to_pull_request_comment",
+      "mcp__github__pull_request_review_write",
+      "mcp__github__sub_issue_write",
+      "mcp__github__label_write",
+      "mcp__github__issue_dependency_write",
+      "mcp__github__projects_write"
     ]
   },
   "hooks": {
@@ -90,6 +98,20 @@
             "args": [
               "${CLAUDE_PROJECT_DIR}/tools/agent-hook",
               "pre-edit"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__github__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/tools/agent-hook",
+              "pre-mcp"
             ],
             "timeout": 10
           }
