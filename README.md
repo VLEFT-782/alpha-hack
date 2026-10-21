@@ -4,7 +4,46 @@
 
 [![ci](https://github.com/VLEFT-782/alpha-hack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VLEFT-782/alpha-hack/actions/workflows/ci.yml)
 
-Статус считает машина, а не ведёт человек: значок выше показывает, проходят ли проверки на `main`; клик ведёт на запуски, а на странице каждого запуска внизу сводка (требования, фичи и их открытые вопросы). Локально то же даёт `python3 tools/status`. Структура кода и запуск решения будут описаны после появления каркаса (стек: [ADR-0010](docs/decisions/0010-technology-stack.md)).
+Статус считает машина, а не ведёт человек: значок выше показывает, проходят ли проверки на `main`; клик ведёт на запуски, а на странице каждого запуска внизу сводка (требования, фичи и их открытые вопросы). Локально то же даёт `python3 tools/status`. Серверный каркас находится в `backend/` (стек: [ADR-0010](docs/decisions/0010-technology-stack.md)).
+
+## Сервер: текущий объём и запуск
+
+Реализованы FastAPI, подключение PostgreSQL и диагностика. Авторизация, заявки, скоринг, поддержка и моки внешних источников пока не реализованы. Это инфраструктурный этап, ещё не сквозной банковский прототип.
+
+Нужны Docker Engine с доступом к сокету и Docker Compose v2. Запуск из корня:
+
+```bash
+docker compose up --build -d
+curl --fail http://localhost:8000/health
+curl --fail http://localhost:8000/ready
+curl --fail http://localhost:8000/openapi.json
+```
+
+`/health` возвращает `{"status":"ok"}`; `/ready` проверяет PostgreSQL и возвращает `{"status":"ready"}` либо HTTP 503 с `{"status":"unavailable"}`. Спецификация API доступна в [контракте](docs/architecture/api.md) и [OpenAPI](docs/architecture/openapi.json). Веб-страницы и Swagger UI с CDN пока отсутствуют.
+
+Compose поднимает `server` и `db`. База хранит данные в именованном томе, её порт не открыт на хосте. Порт сервера доступен только на localhost. `docker compose down` останавливает сервисы и сохраняет том. Бизнес-таблиц и миграций на этом этапе ещё нет.
+
+Конфигурация: [пример окружения](.env.example). `APP_PORT` меняет порт HTTP (по умолчанию 8000). `POSTGRES_PASSWORD` задаёт пароль локальной базы (по умолчанию синтетический `example-local-password`); для Compose используйте URL-безопасное значение. Для самостоятельного запуска сервера задайте `DATABASE_URL` в формате `postgresql+psycopg://user:password@host:5432/database`, со специальными символами пароля в URL-кодировке. Изменение пароля в окружении не меняет пароль уже инициализированного тома PostgreSQL.
+
+Для разработки нужны Python 3.12 и uv 0.13.4. Из `backend/`:
+
+```bash
+uv sync --locked
+uv run uvicorn app.api.application:build_app --factory --app-dir src
+```
+
+Для второго запуска предварительно задайте `DATABASE_URL` к доступной PostgreSQL; `.env` при запуске напрямую не читается. Самостоятельный сервер не требует Docker, база нужна для успешного `/ready`.
+
+Проверки из `backend/`:
+
+```bash
+uv run ruff format --check .
+uv run ruff check .
+uv run mypy src tests
+uv run pytest
+```
+
+CI пайплайна пока не запускает эти команды автоматически. Зависимости закреплены в `backend/uv.lock`, сторонние компоненты перечислены в [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 
 ## Первые 10 минут
 
