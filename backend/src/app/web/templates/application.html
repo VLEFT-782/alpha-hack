@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Заявка · Альфа Шанс{% endblock %}
+{% block content %}
+{% set a = card.application %}
+<section class="card">
+  <p class="small"><a href="/companies/{{ card.company.id }}">← {{ card.title }}</a></p>
+  <h1>Заявка принята</h1>
+  <p><span class="badge warn">В обработке</span></p>
+  <p>Мы рассматриваем заявку. Ожидайте решения: статус появится здесь.</p>
+  <dl class="facts">
+    <dt>Продукт</dt><dd>{{ a.product_code }}</dd>
+    <dt>Сумма</dt><dd>{{ a.amount|money }}</dd>
+    <dt>Срок</dt><dd>{{ a.term.value }} мес.</dd>
+    <dt>Ставка</dt><dd>{{ a.annual_rate|percent }} годовых</dd>
+    <dt>Платёж</dt><dd>{{ a.monthly_payment|money }} в месяц</dd>
+    <dt>Оценка риска</dt><dd>{{ a.risk_points }} из 100</dd>
+  </dl>
+</section>
+<section class="card">
+  <h2>Данные, на которых сделан расчёт</h2>
+  <p class="muted small">Снимок сохранён вместе с заявкой: последующие изменения данных его не затрагивают.</p>
+  <dl class="facts">
+    {% for entry in a.snapshot %}
+      <dt>{{ fact_title(entry.code) }}</dt><dd>{{ fact_value(entry.code, entry.value) }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endblock %}

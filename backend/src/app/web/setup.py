@@ -1,0 +1,41 @@
+from fastapi import FastAPI, Request, Response, status
+from fastapi.exceptions import HTTPException
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.web import auth_routes, company_routes, offer_routes
+from app.web.deps import LoginRequired, WebDeps
+from app.web.render import STATIC_DIR, page_context, render
+
+HX_REQUEST = "HX-Request"
+ERROR_TITLES = {
+    status.HTTP_403_FORBIDDEN: "Страница устарела",
+    status.HTTP_404_NOT_FOUND: "Не найдено",
+}
+
+
+def _login_required(request: Request, _error: Exception) -> Response:
+    if request.headers.get(HX_REQUEST):
+        return Response(status_code=status.HTTP_200_OK, headers={"HX-Redirect": "/login"})
+    return RedirectResponse("/login", status_code=status.HTTP_303_SEE_OTHER)
+
+
+def _http_error(request: Request, error: Exception) -> Response:
+    if not isinstance(error, HTTPException):
+        raise error
+    deps = request.app.state.web
+    title = ERROR_TITLES.get(error.status_code, "Что-то пошло не так")
+    context = page_context(None, title=title, message=str(error.detail))
+    page: HTMLResponse = render(deps, request, "error.html", context, error.status_code)
+    return page
+
+
+def mount_web(app: FastAPI, deps: WebDeps) -> None:
+    """Подключает страницы кабинета к приложению."""
+    app.state.web = deps
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.include_router(auth_routes.router)
+    app.include_router(company_routes.router)
+    app.include_router(offer_routes.router)
+    app.add_exception_handler(LoginRequired, _login_required)
+    app.add_exception_handler(HTTPException, _http_error)

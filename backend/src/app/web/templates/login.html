@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Вход · Альфа Шанс{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Вход в кабинет</h1>
+  <p class="muted">Подберите кредит для бизнеса и отслеживайте заявку в одном месте.</p>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/login">
+    <input type="hidden" name="form_token" value="{{ form_token }}">
+    <div class="field">
+      <label for="email">Электронная почта</label>
+      <input id="email" name="email" type="email" value="{{ email }}" autocomplete="username" required>
+    </div>
+    <div class="field">
+      <label for="password">Пароль</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <div class="actions">
+      <button type="submit">Войти</button>
+      <a class="button secondary" href="/register">Зарегистрироваться</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,140 @@
+from typing import Annotated, assert_never
+
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from app.application.accounts import (
+    EmailTaken,
+    LoggedIn,
+    LoginFailed,
+    LoginLocked,
+    Registered,
+    login,
+    logout,
+    open_session,
+    register_user,
+)
+from app.web.deps import (
+    COOKIE_NAME,
+    Auth,
+    Deps,
+    check_csrf,
+    check_form_token,
+)
+from app.web.forms import (
+    CsrfForm,
+    FieldError,
+    LoginForm,
+    RegistrationForm,
+    csrf_form,
+    login_form,
+    parse_login_email,
+    parse_registration,
+    registration_form,
+)
+from app.web.render import page_context, render, set_form_token_cookie, set_session_cookie
+
+router = APIRouter()
+LOGIN_ERROR = "Неверный адрес или пароль"
+LOCKED_ERROR = "Слишком много неудачных попыток. Подождите 15 минут и попробуйте снова."
+TAKEN_ERROR = "Этот адрес уже зарегистрирован. Войдите в кабинет."
+SEE_OTHER = status.HTTP_303_SEE_OTHER
+
+
+def _page(
+    deps: Deps,
+    request: Request,
+    template: str,
+    values: dict[str, object],
+    status_code: int = status.HTTP_200_OK,
+) -> HTMLResponse:
+    token = deps.rt.ids.new_token()
+    response = render(
+        deps, request, template, page_context(None, form_token=token, **values), status_code
+    )
+    set_form_token_cookie(response, deps, token)
+    return response
+
+
+@router.get("/", include_in_schema=False)
+def index(request: Request) -> RedirectResponse:
+    target = "/cabinet" if request.cookies.get(COOKIE_NAME) else "/login"
+    return RedirectResponse(target, status_code=SEE_OTHER)
+
+
+@router.get("/login", include_in_schema=False)
+def login_page(request: Request, deps: Deps) -> HTMLResponse:
+    return _page(deps, request, "login.html", {"error": None, "email": ""})
+
+
+@router.post("/login", include_in_schema=False)
+def login_submit(
+    request: Request,
+    deps: Deps,
+    form: Annotated[LoginForm, Depends(login_form)],
+) -> Response:
+    check_form_token(request, form.token)
+    try:
+        email = parse_login_email(form)
+    except FieldError:
+        return _page(deps, request, "login.html", {"error": LOGIN_ERROR, "email": form.email}, 400)
+    result = login(deps.rt, email, form.password)
+    match result:
+        case LoggedIn():
+            response = RedirectResponse("/cabinet", status_code=SEE_OTHER)
+            set_session_cookie(response, deps, result.token)
+            return response
+        case LoginLocked():
+            error = LOCKED_ERROR
+        case LoginFailed():
+            error = LOGIN_ERROR
+        case _:
+            assert_never(result)
+    return _page(deps, request, "login.html", {"error": error, "email": form.email}, 400)
+
+
+@router.get("/register", include_in_schema=False)
+def register_page(request: Request, deps: Deps) -> HTMLResponse:
+    return _page(deps, request, "register.html", {"error": None, "error_field": "", "form": None})
+
+
+@router.post("/register", include_in_schema=False)
+def register_submit(
+    request: Request,
+    deps: Deps,
+    form: Annotated[RegistrationForm, Depends(registration_form)],
+) -> Response:
+    check_form_token(request, form.token)
+    try:
+        data = parse_registration(form)
+    except FieldError as error:
+        values = {"error": error.message, "error_field": error.field, "form": form}
+        return _page(deps, request, "register.html", values, 400)
+    result = register_user(deps.rt, data)
+    match result:
+        case EmailTaken():
+            values = {"error": TAKEN_ERROR, "error_field": "email", "form": form}
+            return _page(deps, request, "register.html", values, 400)
+        case Registered():
+            session = open_session(deps.rt, result.user)
+            response = RedirectResponse("/cabinet", status_code=SEE_OTHER)
+            set_session_cookie(response, deps, session.token)
+            return response
+        case _:
+            assert_never(result)
+
+
+@router.post("/logout", include_in_schema=False)
+def logout_submit(
+    request: Request,
+    deps: Deps,
+    auth: Auth,
+    form: Annotated[CsrfForm, Depends(csrf_form)],
+) -> RedirectResponse:
+    check_csrf(auth, form.csrf)
+    token = request.cookies.get(COOKIE_NAME)
+    if token:
+        logout(deps.rt, token)
+    response = RedirectResponse("/login", status_code=SEE_OTHER)
+    response.delete_cookie(COOKIE_NAME)
+    return response

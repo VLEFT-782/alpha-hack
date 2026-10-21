@@ -45,6 +45,7 @@ from app.ports.services import (
 LLC_INN = parse_inn(with_checksum("770812345"))
 ENTREPRENEUR_INN = parse_inn(with_checksum("7708123456"))
 PASSWORD = "example-password-1234"  # noqa: S105 — синтетический пароль теста
+WRONG_PASSWORD = "example-wrong-pass-1"  # noqa: S105 — синтетический пароль теста
 HEAD_NAME = "Иванова Анна Сергеевна"
 
 

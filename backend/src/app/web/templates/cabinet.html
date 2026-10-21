@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Кабинет · Альфа Шанс{% endblock %}
+{% block content %}
+<section>
+  <h1>Мои компании</h1>
+  <p class="muted">Добавьте компанию по ИНН: данные подтянутся из реестра, вводить их заново не нужно.</p>
+</section>
+{% for item in companies %}
+<section class="card">
+  <h2><a href="/companies/{{ item.company.id }}">{{ item.title }}</a></h2>
+  <p class="muted small">ИНН {{ item.company.inn.value }}</p>
+  {% if item.stop %}
+    <span class="badge bad">{{ item.stop }}</span>
+  {% elif item.can_submit %}
+    <span class="badge ok">Готово к подаче заявки</span>
+  {% else %}
+    <span class="badge warn">Нужно шагов: {{ item.blockers_count }}</span>
+  {% endif %}
+  <div class="actions">
+    <a class="button secondary" href="/companies/{{ item.company.id }}">Открыть</a>
+  </div>
+</section>
+{% else %}
+<section class="card">
+  <p>Компаний пока нет.</p>
+</section>
+{% endfor %}
+<div class="actions">
+  <a class="button" href="/companies/new">Добавить компанию</a>
+</div>
+{% endblock %}

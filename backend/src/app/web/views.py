@@ -1,0 +1,182 @@
+from decimal import Decimal
+from uuid import UUID
+
+from app.application.dossier import Dossier
+from app.domain.base import value_object
+from app.domain.facts import FactCode
+from app.logic.readiness import ConsentState, SourceState
+from app.logic.snapshot import Snapshot
+from app.web.labels import (
+    HISTORY_LABELS,
+    STATUS_LABELS,
+    date_text,
+    money_text,
+    role_label,
+    tax_label,
+)
+
+LOADING_STATES = frozenset({SourceState.LOADING, SourceState.RETRYING, SourceState.NOT_REQUESTED})
+YES = "yes"
+NO = "no"
+
+
+@value_object
+class RegistryCard:
+    name: str
+    status_label: str
+    registered: str
+    okved: str
+    city: str
+    head_name: str
+
+
+@value_object
+class BureauSummary:
+    history_label: str
+    score: int | None
+    delinquencies: int | None
+    payments: str | None
+    balance: str | None
+
+
+@value_object
+class DetailsValues:
+    role: str
+    city: str
+    employees: str
+    tax_system: str
+    role_text: str
+    tax_text: str
+
+
+@value_object
+class FinanceValues:
+    revenue: str
+    previous: str
+    tax_debt: str
+    has_loans: str
+    payments: str
+    balance: str
+
+
+@value_object
+class CompanyView:
+    company_id: UUID
+    inn: str
+    title: str
+    registry: RegistryCard | None
+    confirmed: bool
+    details: DetailsValues
+    details_filled: bool
+    finance: FinanceValues
+    finance_filled: bool
+    consent: ConsentState
+    bureau: BureauSummary | None
+    blockers: tuple[str, ...]
+    notices: tuple[str, ...]
+    stop: str | None
+    registry_loading: bool
+    bureau_loading: bool
+    offers_available: bool
+    can_submit: bool
+
+    @property
+    def polling(self) -> bool:
+        return self.stop is None and (self.registry_loading or self.bureau_loading)
+
+
+def _plain(raw: str | None) -> str:
+    if raw is None:
+        return ""
+    amount = Decimal(raw)
+    return str(int(amount)) if amount == amount.to_integral_value() else str(amount)
+
+
+def _registry_card(snapshot: Snapshot) -> RegistryCard | None:
+    name = snapshot.find_text(FactCode.LEGAL_NAME)
+    status = snapshot.find_text(FactCode.REGISTRY_STATUS)
+    registered = snapshot.find_text(FactCode.REGISTRATION_DATE)
+    if name is None or status is None or registered is None:
+        return None
+    return RegistryCard(
+        name=name,
+        status_label=STATUS_LABELS.get(status, status),
+        registered=date_text(registered),
+        okved=snapshot.find_text(FactCode.MAIN_OKVED) or "",
+        city=snapshot.find_text(FactCode.LEGAL_ADDRESS_CITY) or "",
+        head_name=snapshot.find_text(FactCode.REGISTRY_HEAD_NAME) or "",
+    )
+
+
+def _bureau_summary(snapshot: Snapshot) -> BureauSummary | None:
+    history = snapshot.find_text(FactCode.BUREAU_HISTORY)
+    if history is None:
+        return None
+    payments = snapshot.find_text(FactCode.BUREAU_MONTHLY_PAYMENTS)
+    balance = snapshot.find_text(FactCode.BUREAU_DEBT_BALANCE)
+    return BureauSummary(
+        history_label=HISTORY_LABELS.get(history, history),
+        score=snapshot.find_int(FactCode.BUREAU_SCORE),
+        delinquencies=snapshot.find_int(FactCode.BUREAU_DELINQUENCIES_12M),
+        payments=money_text(payments) if payments is not None else None,
+        balance=money_text(balance) if balance is not None else None,
+    )
+
+
+def _details_values(snapshot: Snapshot, registry: RegistryCard | None) -> DetailsValues:
+    role = snapshot.find_text(FactCode.CLIENT_ROLE) or ""
+    employees = snapshot.find_int(FactCode.EMPLOYEES_COUNT)
+    tax = snapshot.find_text(FactCode.TAX_SYSTEM) or ""
+    city = snapshot.find_text(FactCode.OPERATING_CITY) or (registry.city if registry else "")
+    return DetailsValues(
+        role=role,
+        city=city,
+        employees="" if employees is None else str(employees),
+        tax_system=tax,
+        role_text=role_label(role) if role else "",
+        tax_text=tax_label(tax) if tax else "",
+    )
+
+
+def _finance_values(snapshot: Snapshot) -> FinanceValues:
+    tax_debt = snapshot.find_bool(FactCode.HAS_TAX_DEBT)
+    declared = snapshot.find_text(FactCode.DECLARED_MONTHLY_PAYMENTS)
+    payments = _plain(declared) if declared is not None else ""
+    has_loans = NO if declared is not None and Decimal(declared) == 0 else YES
+    return FinanceValues(
+        revenue=_plain(snapshot.find_text(FactCode.REVENUE_12M)),
+        previous=_plain(snapshot.find_text(FactCode.REVENUE_PREVIOUS_12M)),
+        tax_debt="" if tax_debt is None else (YES if tax_debt else NO),
+        has_loans="" if declared is None else has_loans,
+        payments=payments,
+        balance=_plain(snapshot.find_text(FactCode.DECLARED_DEBT_BALANCE)),
+    )
+
+
+def build_company_view(dossier: Dossier) -> CompanyView:
+    snapshot = dossier.snapshot
+    readiness = dossier.readiness
+    registry = _registry_card(snapshot)
+    consent_given = dossier.consent is ConsentState.GIVEN
+    return CompanyView(
+        company_id=dossier.company.id,
+        inn=dossier.company.inn.value,
+        title=registry.name if registry else f"Компания, ИНН {dossier.company.inn.value}",
+        registry=registry,
+        confirmed=snapshot.find_bool(FactCode.COMPANY_CONFIRMED) is True,
+        details=_details_values(snapshot, registry),
+        details_filled=snapshot.find(FactCode.CLIENT_ROLE) is not None,
+        finance=_finance_values(snapshot),
+        finance_filled=snapshot.find(FactCode.REVENUE_12M) is not None,
+        consent=dossier.consent,
+        bureau=_bureau_summary(snapshot),
+        blockers=tuple(blocker.message for blocker in readiness.blockers),
+        notices=readiness.notices,
+        stop=readiness.stop.message if readiness.stop else None,
+        registry_loading=registry is None and dossier.registry in LOADING_STATES,
+        bureau_loading=consent_given
+        and snapshot.find(FactCode.BUREAU_HISTORY) is None
+        and dossier.bureau in LOADING_STATES,
+        offers_available=readiness.offers_available,
+        can_submit=readiness.can_submit,
+    )

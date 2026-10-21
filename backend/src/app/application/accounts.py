@@ -1,12 +1,12 @@
 import hashlib
 from dataclasses import field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.application.runtime import Runtime
 from app.domain.base import require, value_object
 from app.domain.dossier import Consent, ConsentKind, SessionRecord, User
 from app.domain.identity import Email, PersonName, Phone
-from app.ports.repositories import DuplicateError
+from app.ports.repositories import DuplicateError, Repositories
 
 MIN_PASSWORD_LENGTH = 10
 MAX_PASSWORD_LENGTH = 128
@@ -122,16 +122,28 @@ def login(rt: Runtime, email: Email, password: str) -> LoginResult:
             repos.attempts.record_failure(email, now)
             return LoginFailed()
         repos.attempts.clear(email)
-        token = rt.ids.new_token()
-        repos.sessions.add(
-            SessionRecord(
-                token_hash=hash_token(token),
-                user_id=user.id,
-                csrf_token=rt.ids.new_token(),
-                created_at=now,
-                expires_at=now + SESSION_TTL,
-            )
+        token = _open_session(rt, repos, user, now)
+    return LoggedIn(token=token, user=user)
+
+
+def _open_session(rt: Runtime, repos: Repositories, user: User, now: datetime) -> str:
+    token = rt.ids.new_token()
+    repos.sessions.add(
+        SessionRecord(
+            token_hash=hash_token(token),
+            user_id=user.id,
+            csrf_token=rt.ids.new_token(),
+            created_at=now,
+            expires_at=now + SESSION_TTL,
         )
+    )
+    return token
+
+
+def open_session(rt: Runtime, user: User) -> LoggedIn:
+    """Сессия для только что зарегистрированного пользователя: пароль он уже ввёл."""
+    with rt.storage.transaction() as repos:
+        token = _open_session(rt, repos, user, rt.clock.now())
     return LoggedIn(token=token, user=user)
 
 

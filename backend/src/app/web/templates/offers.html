@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Подбор продукта · Альфа Шанс{% endblock %}
+{% block content %}
+<section>
+  <p class="small"><a href="/companies/{{ view.company_id }}">← {{ view.title }}</a></p>
+  <h1>Подбор продукта</h1>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+</section>
+
+<section class="card">
+  <form id="need" hx-get="/companies/{{ view.company_id }}/offers/list" hx-trigger="input changed delay:200ms, change" hx-target="#offers-list" hx-swap="innerHTML">
+    <div class="field">
+      <label for="amount">Сумма</label>
+      <input id="amount" name="amount" type="range" min="{{ bounds.min_amount.amount|int }}" max="{{ bounds.max_amount.amount|int }}" step="{{ bounds.amount_step.amount|int }}" value="{{ need.amount.amount|int }}">
+    </div>
+    <div class="field">
+      <label for="term">Срок, месяцев</label>
+      <input id="term" name="term" type="range" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ need.term.value }}">
+    </div>
+  </form>
+</section>
+
+<div id="offers-list" style="display: grid; gap: 16px;">
+  {% include "_offers_list.html" %}
+</div>
+{% endblock %}

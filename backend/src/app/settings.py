@@ -31,3 +31,34 @@ def parse_database_settings(raw: str | None) -> DatabaseSettings:
 
 def load_database_settings() -> DatabaseSettings:
     return parse_database_settings(os.environ.get("DATABASE_URL"))
+
+
+DEFAULT_REGISTRY_URL = "http://mocks:8001"
+DEFAULT_BUREAU_URL = "http://mocks:8001"
+TRUE_VALUES = frozenset({"1", "true", "yes"})
+
+
+@value_object
+class AppSettings:
+    database: DatabaseSettings
+    registry_url: str
+    bureau_url: str
+    cookie_secure: bool
+    worker_enabled: bool
+    seed_demo: bool
+
+
+def _flag(name: str, *, default: bool) -> bool:
+    raw = os.environ.get(name)
+    return default if raw is None else raw.strip().lower() in TRUE_VALUES
+
+
+def load_app_settings() -> AppSettings:
+    return AppSettings(
+        database=load_database_settings(),
+        registry_url=os.environ.get("REGISTRY_URL", DEFAULT_REGISTRY_URL),
+        bureau_url=os.environ.get("BUREAU_URL", DEFAULT_BUREAU_URL),
+        cookie_secure=_flag("COOKIE_SECURE", default=False),
+        worker_enabled=_flag("WORKER_ENABLED", default=True),
+        seed_demo=_flag("SEED_DEMO", default=False),
+    )
