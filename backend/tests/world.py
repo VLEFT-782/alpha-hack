@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from fakes import FakeBureau, FakeClock, FakeHasher, FakeIds, FakeRegistry, FakeStorage
+from fakes import FakeBureau, FakeClock, FakeHasher, FakeIds, FakeRegistry, FakeStorage, Tables
 
 from app.application.accounts import Password, Registered, RegistrationData, register_user
 from app.application.company_steps import (
@@ -34,6 +34,7 @@ from app.domain.identity import (
     with_checksum,
 )
 from app.domain.money import Money
+from app.ports.repositories import Storage
 from app.ports.services import (
     BureauFound,
     BureauRecord,
@@ -43,7 +44,7 @@ from app.ports.services import (
 
 LLC_INN = parse_inn(with_checksum("770812345"))
 ENTREPRENEUR_INN = parse_inn(with_checksum("7708123456"))
-PASSWORD = "correct-horse-battery"  # noqa: S105 — синтетический пароль теста
+PASSWORD = "example-password-1234"  # noqa: S105 — синтетический пароль теста
 HEAD_NAME = "Иванова Анна Сергеевна"
 
 
@@ -75,8 +76,13 @@ def good_bureau() -> BureauFound:
 
 
 class World:
-    def __init__(self) -> None:
-        self.storage = FakeStorage()
+    def __init__(self, storage: Storage | None = None) -> None:
+        if storage is None:
+            self._fake: FakeStorage | None = FakeStorage()
+            self.storage: Storage = self._fake
+        else:
+            self._fake = None
+            self.storage = storage
         self.clock = FakeClock()
         self.ids = FakeIds()
         self.registry = FakeRegistry()
@@ -97,6 +103,13 @@ class World:
         )
         self.registry.replies[LLC_INN.value] = llc_record()
         self.bureau.replies[LLC_INN.value] = good_bureau()
+
+    @property
+    def tables(self) -> Tables:
+        """Таблицы заглушки; доступны, только если мир собран без настоящего хранилища."""
+        if self._fake is None:
+            raise AttributeError("Мир собран на настоящем хранилище")
+        return self._fake.tables
 
     def register(self, email: str = "anna@example.ru") -> User:
         data = RegistrationData(

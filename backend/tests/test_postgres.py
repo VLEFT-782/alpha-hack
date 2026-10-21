@@ -1,0 +1,151 @@
+"""Проверка хранилища на настоящей PostgreSQL: те же сценарии, что на заглушке."""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import Engine, text
+from world import LLC_INN, PASSWORD, World
+
+from app.application.accounts import (
+    EmailTaken,
+    Password,
+    Registered,
+    RegistrationData,
+    register_user,
+)
+from app.application.applications import (
+    ApplicationCreated,
+    ApplicationExists,
+    SubmissionRequest,
+    submit_application,
+)
+from app.application.company_steps import CompanyOpened, CompanyTaken, start_company
+from app.application.dossier import Dossier, load_dossier
+from app.domain.credit import NeedRequest
+from app.domain.dossier import Company
+from app.domain.facts import FactCode
+from app.domain.identity import parse_email, parse_person_name, parse_phone
+from app.domain.money import Money, TermMonths
+from app.ports.repositories import DuplicateError
+from app.storage.postgres import PostgresStorage
+
+NEED = NeedRequest(amount=Money(amount=Decimal(1_000_000)), term=TermMonths(value=24))
+
+
+def pg_world(engine: Engine) -> World:
+    return World(storage=PostgresStorage(engine))
+
+
+def test_migrations_create_all_tables(postgres_engine: Engine) -> None:
+    with postgres_engine.connect() as connection:
+        names = {
+            row[0]
+            for row in connection.execute(
+                text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+            )
+        }
+    expected = {"users", "sessions", "companies", "memberships", "facts", "consents"}
+    assert expected <= names
+    assert {"source_requests", "source_responses", "applications"} <= names
+
+
+def test_duplicate_email_is_detected_by_the_database(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    storage = PostgresStorage(postgres_engine)
+    with pytest.raises(DuplicateError), storage.transaction() as repos:
+        repos.users.add(user)
+
+
+def _add_company_then_fail(world: World, company: Company, message: str) -> None:
+    with world.storage.transaction() as repos:
+        repos.companies.add(company)
+        raise RuntimeError(message)
+
+
+def test_failed_transaction_is_rolled_back(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    company = Company(id=world.ids.new_id(), inn=LLC_INN, created_at=world.clock.now())
+    message = "сбой"
+    with pytest.raises(RuntimeError, match=message):
+        _add_company_then_fail(world, company, message)
+    with world.storage.transaction() as repos:
+        assert repos.companies.find_by_inn(LLC_INN) is None
+
+
+def test_registration_and_duplicate_email(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    assert user.email.value == "anna@example.ru"
+    again = register_user(world.rt, _registration())
+    assert isinstance(again, EmailTaken)
+
+
+def _registration() -> RegistrationData:
+    return RegistrationData(
+        email=parse_email("anna@example.ru"),
+        password=Password(value=PASSWORD),
+        name=parse_person_name("Иванова", "Анна", "Сергеевна"),
+        phone=parse_phone("+79000000000"),
+    )
+
+
+def test_second_user_cannot_take_a_registered_company(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    first = world.register()
+    second = world.register("boris@example.ru")
+    assert isinstance(start_company(world.rt, first, LLC_INN), CompanyOpened)
+    assert isinstance(start_company(world.rt, second, LLC_INN), CompanyTaken)
+
+
+def test_full_client_path_on_postgres(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    company_id = world.onboard(user)
+    dossier = load_dossier(world.rt, user, company_id)
+    assert isinstance(dossier, Dossier)
+    assert dossier.readiness.can_submit
+    assert dossier.snapshot.find_int(FactCode.BUREAU_SCORE) == 780
+    submission = SubmissionRequest(
+        company_id=company_id, product_code="working-capital", need=NEED, request_key="k-1"
+    )
+    first = submit_application(world.rt, user, submission)
+    second = submit_application(world.rt, user, submission)
+    assert isinstance(first, ApplicationCreated)
+    assert isinstance(second, ApplicationExists)
+    assert second.application.id == first.application.id
+    assert first.application.snapshot
+
+
+def test_retry_after_outage_on_postgres(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    company_id = world.company_for(user)
+    world.registry.unavailable = True
+    world.run_worker()
+    world.registry.unavailable = False
+    world.clock.advance(timedelta(minutes=2))
+    assert world.run_worker() == 1
+    dossier = load_dossier(world.rt, user, company_id)
+    assert isinstance(dossier, Dossier)
+    assert dossier.snapshot.find(FactCode.LEGAL_NAME) is not None
+
+
+def test_claimed_request_is_not_given_twice(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    world.company_for(user)
+    now = world.clock.now()
+    with world.storage.transaction() as repos:
+        first = repos.requests.claim_due(now, now + timedelta(seconds=30), 10)
+    with world.storage.transaction() as repos:
+        second = repos.requests.claim_due(now, now + timedelta(seconds=30), 10)
+    assert len(first) == 1
+    assert second == ()
+
+
+def test_registration_result_type(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    result = register_user(world.rt, _registration())
+    assert isinstance(result, Registered)

@@ -78,14 +78,14 @@ def test_registration_stores_hash_and_personal_data_consent() -> None:
     result = register_user(world.rt, registration())
     assert isinstance(result, Registered)
     assert result.user.password_hash != PASSWORD
-    assert len(world.storage.tables.consents) == 1
+    assert len(world.tables.consents) == 1
 
 
 def test_duplicate_email_is_refused() -> None:
     world = World()
     register_user(world.rt, registration())
     assert isinstance(register_user(world.rt, registration()), EmailTaken)
-    assert len(world.storage.tables.users) == 1
+    assert len(world.tables.users) == 1
 
 
 def test_short_password_cannot_be_created() -> None:
@@ -101,7 +101,7 @@ def test_login_opens_a_session_that_can_be_found() -> None:
     auth = find_auth(world.rt, result.token)
     assert auth is not None
     assert auth.user.email.value == "anna@example.ru"
-    assert result.token not in {s.token_hash for s in world.storage.tables.sessions}
+    assert result.token not in {s.token_hash for s in world.tables.sessions}
 
 
 def test_wrong_password_and_unknown_user_are_indistinguishable() -> None:
@@ -138,7 +138,7 @@ def test_expired_session_is_rejected_and_removed() -> None:
     assert isinstance(result, LoggedIn)
     world.clock.advance(SESSION_TTL + timedelta(seconds=1))
     assert find_auth(world.rt, result.token) is None
-    assert world.storage.tables.sessions == []
+    assert world.tables.sessions == []
 
 
 def test_logout_closes_the_session() -> None:
@@ -158,7 +158,7 @@ def test_starting_a_company_queues_a_registry_request() -> None:
     user = world.register()
     opened = start_company(world.rt, user, LLC_INN)
     assert isinstance(opened, CompanyOpened)
-    request = world.storage.tables.requests[0]
+    request = world.tables.requests[0]
     assert request.source is SourceKind.REGISTRY
     assert request.status is RequestStatus.PENDING
 
@@ -381,7 +381,7 @@ def test_resubmission_with_same_key_returns_existing_application() -> None:
     assert isinstance(first, ApplicationCreated)
     assert isinstance(second, ApplicationExists)
     assert second.application.id == first.application.id
-    assert len(world.storage.tables.applications) == 1
+    assert len(world.tables.applications) == 1
 
 
 def test_submission_is_refused_while_dossier_is_incomplete() -> None:
@@ -391,7 +391,7 @@ def test_submission_is_refused_while_dossier_is_incomplete() -> None:
     world.run_worker()
     result = submit_application(world.rt, user, _submission(world, company_id))
     assert isinstance(result, SubmissionRefused)
-    assert world.storage.tables.applications == []
+    assert world.tables.applications == []
 
 
 def test_unsuitable_product_is_refused_with_reasons() -> None:
