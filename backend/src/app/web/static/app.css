@@ -270,3 +270,8 @@ summary { cursor: pointer; font-weight: 600; }
   dl.facts { grid-template-columns: 1fr; }
   dl.facts dd { margin-bottom: 6px; }
 }
+
+nav.menu { margin-left: auto; }
+header.top .who { display: inline-flex; gap: 8px; align-items: center; white-space: nowrap; }
+header.top .who button { padding: 6px 12px; }
+#review-queue, #support-queue { display: grid; gap: 16px; }

@@ -56,8 +56,8 @@
       <div class="grid-2">
         <div class="field">
           <label for="amount">Сумма для других условий, ₽</label>
-          <input id="amount" name="amount" type="text" inputmode="numeric" value="{% if card.suggestion %}{{ card.suggestion.amount|int }}{% endif %}">
-          {% if card.suggestion %}<p class="hint">Подсказка: при этой сумме платёж не больше 30% выручки на том же сроке.</p>{% endif %}
+          <input id="amount" name="amount" type="text" inputmode="numeric" value="{% if card.suggestion and card.suggestion.amount < a.amount.amount %}{{ card.suggestion.amount|int }}{% endif %}">
+          {% if card.suggestion and card.suggestion.amount < a.amount.amount %}<p class="hint">Подсказка: до {{ card.suggestion|money }} правила одобрили бы заявку автоматически (лимит продукта, платёж не больше 30% выручки).</p>{% endif %}
         </div>
         <div class="field">
           <label for="term">Срок, месяцев</label>

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Альфа Шанс{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
 </head>
@@ -17,16 +18,16 @@
           <a href="/cabinet">Кабинет</a>
           <a href="/support">Поддержка</a>
         {% elif user.role.value == 'credit_officer' %}
-          <span class="badge muted">Кредитный специалист</span>
+          <span class="badge muted">Специалист</span>
           <a href="/bank/applications">Заявки</a>
           <a href="/bank/audit">Журнал</a>
         {% else %}
-          <span class="badge muted">Поддержка банка</span>
+          <span class="badge muted">Поддержка</span>
           <a href="/bank/support">Обращения</a>
           <a href="/bank/audit">Журнал</a>
         {% endif %}
       </nav>
-      <span>
+      <span class="who">
         <span class="muted">{{ user.name.full }}</span>
         <form method="post" action="/logout">
           <input type="hidden" name="csrf" value="{{ csrf }}">

@@ -118,7 +118,7 @@ CLIENT_STATUS = MappingProxyType(
         _S.IN_PROCESSING: StatusLabel(
             title="В обработке",
             tone="warn",
-            next_step="Рассчитываем вероятность одобрения. Страница обновится сама.",
+            next_step="Ожидайте решения: страница обновится сама.",
         ),
         _S.MANUAL_REVIEW: StatusLabel(
             title="В обработке",
@@ -221,3 +221,12 @@ TOPIC_LABELS = MappingProxyType(
 def datetime_text(moment: datetime) -> str:
     """Время для показа: по Москве, без секунд."""
     return moment.astimezone(MOSCOW).strftime("%d.%m.%Y %H:%M")
+
+
+KILOBYTE = 1024
+
+
+def size_text(size: int) -> str:
+    if size < KILOBYTE:
+        return f"{size} Б"
+    return f"{size / KILOBYTE:.1f} КБ".replace(".", ",")

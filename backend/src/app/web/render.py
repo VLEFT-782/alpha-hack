@@ -21,6 +21,7 @@ from app.web.labels import (
     fact_value_text,
     money_text,
     role_label,
+    size_text,
     tax_label,
 )
 
@@ -37,6 +38,7 @@ def make_templates() -> Jinja2Templates:
     templates.env.filters["role"] = role_label
     templates.env.filters["tax"] = tax_label
     templates.env.filters["datetime_ru"] = datetime_text
+    templates.env.filters["size"] = size_text
     templates.env.globals["audit_labels"] = AUDIT_LABELS
     templates.env.globals["bank_status"] = BANK_STATUS
     templates.env.globals["client_status"] = CLIENT_STATUS

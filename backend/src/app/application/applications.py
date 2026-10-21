@@ -17,6 +17,7 @@ from app.domain.credit import (
     Unsuitable,
 )
 from app.domain.dossier import MembershipRole, User
+from app.logic.formatting import format_money
 from app.ports.repositories import DuplicateError
 
 NOT_ALLOWED_NOW = "Подать заявку сейчас нельзя"
@@ -153,7 +154,7 @@ def _create(
             repos.applications.add(application)
             summary = (
                 f"Заявка подана: {verdict_title(approved)}, "
-                f"{application.amount.text()} ₽ на {application.term.value} мес."
+                f"{format_money(application.amount)} на {application.term.value} мес."
             )
             draft = AuditDraft(
                 action=AuditAction.APPLICATION_SUBMITTED,
