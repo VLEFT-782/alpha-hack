@@ -1,0 +1,153 @@
+import hashlib
+from dataclasses import field
+from datetime import timedelta
+
+from app.application.runtime import Runtime
+from app.domain.base import require, value_object
+from app.domain.dossier import Consent, ConsentKind, SessionRecord, User
+from app.domain.identity import Email, PersonName, Phone
+from app.ports.repositories import DuplicateError
+
+MIN_PASSWORD_LENGTH = 10
+MAX_PASSWORD_LENGTH = 128
+SESSION_TTL = timedelta(hours=12)
+LOCKOUT_WINDOW = timedelta(minutes=15)
+MAX_FAILED_LOGINS = 5
+PERSONAL_DATA_CONSENT_VERSION = "2026-10-21"
+
+
+@value_object
+class Password:
+    value: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        require(
+            MIN_PASSWORD_LENGTH <= len(self.value) <= MAX_PASSWORD_LENGTH,
+            f"Пароль от {MIN_PASSWORD_LENGTH} до {MAX_PASSWORD_LENGTH} символов",
+        )
+
+
+@value_object
+class RegistrationData:
+    email: Email
+    password: Password
+    name: PersonName
+    phone: Phone
+
+
+@value_object
+class Registered:
+    user: User
+
+
+@value_object
+class EmailTaken:
+    """Адрес уже занят."""
+
+
+type RegistrationResult = Registered | EmailTaken
+
+
+@value_object
+class LoggedIn:
+    token: str
+    user: User
+
+
+@value_object
+class LoginFailed:
+    """Неверная пара «адрес и пароль»; не сообщаем, что именно неверно."""
+
+
+@value_object
+class LoginLocked:
+    """Слишком много неудачных попыток: вход временно закрыт."""
+
+
+type LoginResult = LoggedIn | LoginFailed | LoginLocked
+
+
+@value_object
+class AuthContext:
+    user: User
+    session: SessionRecord
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def register_user(rt: Runtime, data: RegistrationData) -> RegistrationResult:
+    now = rt.clock.now()
+    user = User(
+        id=rt.ids.new_id(),
+        email=data.email,
+        name=data.name,
+        phone=data.phone,
+        password_hash=rt.hasher.hash(data.password.value),
+        created_at=now,
+    )
+    consent = Consent(
+        id=rt.ids.new_id(),
+        user_id=user.id,
+        company_id=None,
+        kind=ConsentKind.PERSONAL_DATA,
+        text_version=PERSONAL_DATA_CONSENT_VERSION,
+        given=True,
+        decided_at=now,
+    )
+    try:
+        with rt.storage.transaction() as repos:
+            if repos.users.find_by_email(data.email) is not None:
+                return EmailTaken()
+            repos.users.add(user)
+            repos.consents.add(consent)
+    except DuplicateError:
+        return EmailTaken()
+    return Registered(user=user)
+
+
+def login(rt: Runtime, email: Email, password: str) -> LoginResult:
+    now = rt.clock.now()
+    with rt.storage.transaction() as repos:
+        failures = repos.attempts.count_failures_since(email, now - LOCKOUT_WINDOW)
+        if failures >= MAX_FAILED_LOGINS:
+            return LoginLocked()
+        user = repos.users.find_by_email(email)
+        if user is None:
+            rt.hasher.hash(password)  # то же время ответа, что и при неверном пароле
+            repos.attempts.record_failure(email, now)
+            return LoginFailed()
+        if not rt.hasher.verify(password, user.password_hash):
+            repos.attempts.record_failure(email, now)
+            return LoginFailed()
+        repos.attempts.clear(email)
+        token = rt.ids.new_token()
+        repos.sessions.add(
+            SessionRecord(
+                token_hash=hash_token(token),
+                user_id=user.id,
+                csrf_token=rt.ids.new_token(),
+                created_at=now,
+                expires_at=now + SESSION_TTL,
+            )
+        )
+    return LoggedIn(token=token, user=user)
+
+
+def find_auth(rt: Runtime, token: str) -> AuthContext | None:
+    now = rt.clock.now()
+    with rt.storage.transaction() as repos:
+        session = repos.sessions.find_by_token_hash(hash_token(token))
+        if session is None:
+            return None
+        if session.expires_at <= now:
+            repos.sessions.delete(session.token_hash)
+            return None
+        user = repos.users.find_by_id(session.user_id)
+    return AuthContext(user=user, session=session) if user is not None else None
+
+
+def logout(rt: Runtime, token: str) -> None:
+    with rt.storage.transaction() as repos:
+        repos.sessions.delete(hash_token(token))
