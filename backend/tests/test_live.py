@@ -4,10 +4,12 @@
 Сервер должен работать с моками источников и демо-пользователем (SEED_DEMO=1).
 """
 
+import json
 import os
 import re
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -79,7 +81,7 @@ def test_static_files_are_served(client: httpx.Client) -> None:
 
 def test_happy_path_ends_with_an_application(client: httpx.Client) -> None:
     page = open_company(client, scenario_inn("Обычное ООО"))
-    wait_for(client, page, "Да, это моя компания")
+    wait_for(client, page, "Основной ОКВЭД")
     post(client, f"{page}/confirm", page)
     details = {"role": "director", "city": "Казань", "employees": "12", "tax_system": "osno"}
     post(client, f"{page}/details", page, **details)
@@ -106,7 +108,13 @@ def test_happy_path_ends_with_an_application(client: httpx.Client) -> None:
         },
     )
     assert created.status_code == SEE_OTHER
-    assert "В обработке" in client.get(created.headers["location"]).text
+    application = created.headers["location"]
+    assert "В обработке" in client.get(application).text
+    wait_for(client, application, "Перейти к оформлению")
+    contract = f"{application}/contract"
+    signed = post(client, f"{application}/sign", contract, agree="on")
+    assert signed.status_code == SEE_OTHER
+    wait_for(client, application, "Кредит выдан")
 
 
 def test_liquidated_company_stops_the_path(client: httpx.Client) -> None:
@@ -124,3 +132,67 @@ def test_unknown_company_is_not_found(client: httpx.Client) -> None:
 
     page = open_company(client, with_checksum("123456780"))
     wait_for(client, page, "не найдена в реестре")
+
+
+COLLECTION = Path(__file__).resolve().parents[2] / "docs/architecture/postman_collection.json"
+VARIABLE = re.compile(r"\{\{([$\w]+)\}\}")
+WAIT_MS = re.compile(r"setTimeout\(function \(\) \{\}, (\d+)\)")
+EXPECT_CODE = re.compile(r"to\.have\.status\((\d+)\)")
+EXPECT_STATUS = re.compile(r'json\(\)\.status\)\.to\.eql\("(\w+)"\)')
+SAVE = re.compile(r'collectionVariables\.set\("(\w+)", pm\.response\.json\(\)\.(\w+)\)')
+type Item = dict[str, object]
+
+
+def _fill(text: str, values: dict[str, str]) -> str:
+    return VARIABLE.sub(
+        lambda m: uuid4().hex if m.group(1) == "$guid" else values[m.group(1)], text
+    )
+
+
+def _scripts(item: Item, listen: str) -> str:
+    events = item.get("event", [])
+    assert isinstance(events, list)
+    return "\n".join(
+        "\n".join(event["script"]["exec"]) for event in events if event["listen"] == listen
+    )
+
+
+def _run(session: httpx.Client, item: Item, values: dict[str, str]) -> None:
+    request = item["request"]
+    assert isinstance(request, dict)
+    for found in WAIT_MS.finditer(_scripts(item, "prerequest")):
+        time.sleep(int(found.group(1)) / 1000)
+    headers = {h["key"]: _fill(h["value"], values) for h in request["header"]}
+    body = request.get("body")
+    content = _fill(body["raw"], values) if isinstance(body, dict) else None
+    url = _fill(request["url"]["raw"], values)
+    response = session.request(request["method"], url, headers=headers, content=content)
+    tests = _scripts(item, "test")
+    name = item["name"]
+    for code in EXPECT_CODE.findall(tests):
+        assert response.status_code == int(code), f"{name}: {response.status_code} {response.text}"
+    for expected in EXPECT_STATUS.findall(tests):
+        assert response.json()["status"] == expected, f"{name}: {response.text}"
+    for variable, field in SAVE.findall(tests):
+        values[variable] = str(response.json()[field])
+
+
+def _walk(items: list[Item]) -> list[Item]:
+    flat: list[Item] = []
+    for item in items:
+        children = item.get("item")
+        flat.extend(_walk(children) if isinstance(children, list) else [item])
+    return flat
+
+
+def test_request_collection_passes_against_server() -> None:
+    # REQ-DOC-004: коллекция проходит целиком на запущенном сервере.
+    base = os.environ.get(BASE_URL_VARIABLE)
+    if not base:
+        pytest.skip(f"{BASE_URL_VARIABLE} не задана: проверка запущенного сервера пропущена")
+    collection = json.loads(COLLECTION.read_text())
+    values = {v["key"]: v["value"] for v in collection["variable"]}
+    values["baseUrl"] = base.rstrip("/")
+    with httpx.Client(timeout=15) as session:
+        for item in _walk(collection["item"]):
+            _run(session, item, values)

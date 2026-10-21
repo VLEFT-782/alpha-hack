@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
@@ -16,6 +16,7 @@ from app.web.deps import LoginRequired, WebDeps, WrongSection
 from app.web.render import STATIC_DIR, page_context, render
 
 HX_REQUEST = "HX-Request"
+API_PREFIX = "/api/"
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -44,6 +45,8 @@ def _wrong_section(request: Request, error: Exception) -> Response:
 def _http_error(request: Request, error: Exception) -> Response:
     if not isinstance(error, HTTPException):
         raise error
+    if request.url.path.startswith(API_PREFIX):
+        return JSONResponse({"detail": error.detail}, error.status_code, headers=error.headers)
     deps = request.app.state.web
     title = ERROR_TITLES.get(error.status_code, "Что-то пошло не так")
     context = page_context(None, title=title, message=str(error.detail))
