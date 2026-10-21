@@ -111,9 +111,7 @@ def decline_offer(
 
 
 @router.get("/applications/{application_id}/contract", include_in_schema=False)
-def contract_page(
-    request: Request, deps: Deps, auth: ClientAuth, application_id: UUID
-) -> Response:
+def contract_page(request: Request, deps: Deps, auth: ClientAuth, application_id: UUID) -> Response:
     card = _card(deps, auth, application_id)
     if card.application.status is not ApplicationStatus.APPROVED:
         return RedirectResponse(f"/applications/{application_id}", status_code=SEE_OTHER)
