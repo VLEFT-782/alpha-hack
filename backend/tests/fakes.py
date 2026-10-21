@@ -2,10 +2,12 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from app.domain.credit import Application
+from app.domain.audit import AuditEvent
+from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import (
     Company,
     Consent,
@@ -17,7 +19,8 @@ from app.domain.dossier import (
     User,
 )
 from app.domain.facts import Fact, SourceKind
-from app.domain.identity import Email, Inn
+from app.domain.identity import Email, Inn, PersonName
+from app.domain.support import Attachment, Message, Ticket, TicketStatus
 from app.ports.repositories import DuplicateError, Repositories
 from app.ports.services import (
     BureauReply,
@@ -38,6 +41,10 @@ class Tables:
         self.requests: list[SourceRequest] = []
         self.responses: list[SourceResponse] = []
         self.applications: list[Application] = []
+        self.audit: list[AuditEvent] = []
+        self.tickets: list[Ticket] = []
+        self.messages: list[Message] = []
+        self.attachments: list[Attachment] = []
 
     def clone(self) -> "Tables":
         other = Tables()
@@ -55,6 +62,10 @@ class Tables:
         self.requests = list(saved.requests)
         self.responses = list(saved.responses)
         self.applications = list(saved.applications)
+        self.audit = list(saved.audit)
+        self.tickets = list(saved.tickets)
+        self.messages = list(saved.messages)
+        self.attachments = list(saved.attachments)
 
 
 class FakeUsers:
@@ -71,6 +82,11 @@ class FakeUsers:
 
     def find_by_id(self, user_id: UUID) -> User | None:
         return next((user for user in self._tables.users if user.id == user_id), None)
+
+    def update_name(self, user_id: UUID, name: PersonName) -> None:
+        self._tables.users = [
+            replace(user, name=name) if user.id == user_id else user for user in self._tables.users
+        ]
 
 
 class FakeSessions:
@@ -135,6 +151,9 @@ class FakeCompanies:
 
     def list_memberships(self, user_id: UUID) -> tuple[Membership, ...]:
         return tuple(m for m in self._tables.memberships if m.user_id == user_id)
+
+    def list_members(self, company_id: UUID) -> tuple[Membership, ...]:
+        return tuple(m for m in self._tables.memberships if m.company_id == company_id)
 
 
 class FakeFacts:
@@ -252,6 +271,95 @@ class FakeApplications:
     def list_for_company(self, company_id: UUID) -> tuple[Application, ...]:
         return tuple(a for a in self._tables.applications if a.company_id == company_id)
 
+    def save(self, application: Application, expected_version: int) -> bool:
+        current = self.find_by_id(application.id)
+        if current is None or current.version != expected_version:
+            return False
+        self._tables.applications = [
+            application if a.id == application.id else a for a in self._tables.applications
+        ]
+        return True
+
+    def list_by_status(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        found = [a for a in self._tables.applications if a.status in statuses]
+        return tuple(sorted(found, key=lambda a: a.created_at)[:limit])
+
+    def claim_due(
+        self, status: ApplicationStatus, updated_before: datetime, limit: int
+    ) -> tuple[Application, ...]:
+        found = [
+            a
+            for a in self._tables.applications
+            if a.status is status and a.updated_at <= updated_before
+        ]
+        return tuple(sorted(found, key=lambda a: a.updated_at)[:limit])
+
+
+class FakeAudit:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def add(self, event: AuditEvent) -> None:
+        self._tables.audit.append(event)
+
+    def list_for_application(self, application_id: UUID) -> tuple[AuditEvent, ...]:
+        return tuple(e for e in self._tables.audit if e.application_id == application_id)
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[AuditEvent, ...]:
+        return tuple(e for e in self._tables.audit if e.ticket_id == ticket_id)
+
+    def list_recent(self, limit: int) -> tuple[AuditEvent, ...]:
+        return tuple(reversed(self._tables.audit))[:limit]
+
+
+class FakeTickets:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def add(self, ticket: Ticket) -> None:
+        self._tables.tickets.append(ticket)
+
+    def save(self, ticket: Ticket, expected_version: int) -> bool:
+        current = self.find_by_id(ticket.id)
+        if current is None or current.version != expected_version:
+            return False
+        self._tables.tickets = [ticket if t.id == ticket.id else t for t in self._tables.tickets]
+        return True
+
+    def find_by_id(self, ticket_id: UUID) -> Ticket | None:
+        return next((t for t in self._tables.tickets if t.id == ticket_id), None)
+
+    def list_for_user(self, user_id: UUID) -> tuple[Ticket, ...]:
+        return tuple(t for t in self._tables.tickets if t.user_id == user_id)
+
+    def list_open(self) -> tuple[Ticket, ...]:
+        found = [t for t in self._tables.tickets if t.status is TicketStatus.OPEN]
+        return tuple(sorted(found, key=lambda t: t.created_at))
+
+
+class FakeMessages:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def add(self, message: Message) -> None:
+        self._tables.messages.append(message)
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[Message, ...]:
+        return tuple(m for m in self._tables.messages if m.ticket_id == ticket_id)
+
+
+class FakeAttachments:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def add(self, attachment: Attachment) -> None:
+        self._tables.attachments.append(attachment)
+
+    def find_by_id(self, attachment_id: UUID) -> Attachment | None:
+        return next((a for a in self._tables.attachments if a.id == attachment_id), None)
+
 
 class FakeStorage:
     def __init__(self) -> None:
@@ -266,6 +374,10 @@ class FakeStorage:
             requests=FakeRequests(self.tables),
             responses=FakeResponses(self.tables),
             applications=FakeApplications(self.tables),
+            audit=FakeAudit(self.tables),
+            tickets=FakeTickets(self.tables),
+            messages=FakeMessages(self.tables),
+            attachments=FakeAttachments(self.tables),
         )
 
     @contextmanager

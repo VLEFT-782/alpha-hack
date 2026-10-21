@@ -1,0 +1,287 @@
+"""Рабочее место кредитного специалиста: очередь ручного рассмотрения и решение (REQ-FUN-017)."""
+
+from collections.abc import Callable
+from dataclasses import replace
+from decimal import Decimal
+from enum import StrEnum
+from uuid import UUID
+
+from app.application.audit import AuditDraft, actor_of
+from app.application.lifecycle import (
+    CHANGED_ELSEWHERE,
+    Change,
+    Moved,
+    advance,
+    commit,
+    terms_text,
+)
+from app.application.results import Forbidden, NoAccess, Refused
+from app.application.runtime import Runtime
+from app.domain.audit import AuditAction, AuditEvent
+from app.domain.base import require, value_object
+from app.domain.credit import Application, ApplicationStatus, Product
+from app.domain.dossier import Company, User, UserRole
+from app.domain.facts import FactCode
+from app.domain.money import Money, TermMonths
+from app.logic.decision import (
+    APPROVED_NOTE,
+    AutoDecision,
+    decide,
+    decision_input,
+    suggest_amount,
+    terms_for,
+)
+from app.ports.repositories import Repositories
+
+QUEUE_LIMIT = 200
+MAX_NOTE_LENGTH = 1000
+ALL_STATUSES = tuple(ApplicationStatus)
+SYSTEM_LABEL = "Система"
+
+
+class OfficerOutcome(StrEnum):
+    APPROVE = "approve"
+    REJECT = "reject"
+    COUNTER = "counter"
+
+
+@value_object
+class OfficerDecision:
+    outcome: OfficerOutcome
+    note: str
+    amount: Money | None = None
+    term: TermMonths | None = None
+
+    def __post_init__(self) -> None:
+        require(len(self.note) <= MAX_NOTE_LENGTH, "Комментарий не длиннее 1000 знаков")
+        require(
+            self.outcome is OfficerOutcome.APPROVE or bool(self.note.strip()),
+            "Для отказа и других условий нужно объяснение для клиента",
+        )
+        require(
+            self.outcome is not OfficerOutcome.COUNTER
+            or (self.amount is not None and self.term is not None),
+            "Для других условий укажите сумму и срок",
+        )
+
+
+@value_object
+class QueueItem:
+    application: Application
+    title: str
+    inn: str
+    assignee_name: str | None
+
+
+@value_object
+class ReviewQueue:
+    waiting: tuple[QueueItem, ...]
+    mine: tuple[QueueItem, ...]
+    recent: tuple[QueueItem, ...]
+
+
+@value_object
+class HistoryLine:
+    event: AuditEvent
+    actor_label: str
+
+
+@value_object
+class BankCard:
+    application: Application
+    company: Company
+    title: str
+    client: User | None
+    product: Product | None
+    assignee_name: str | None
+    history: tuple[HistoryLine, ...]
+    decision: AutoDecision | None
+    monthly_revenue: Decimal
+    suggestion: Money | None
+
+    @property
+    def can_decide(self) -> bool:
+        return self.application.status is ApplicationStatus.MANUAL_REVIEW
+
+
+def _is_officer(user: User) -> bool:
+    return user.role is UserRole.CREDIT_OFFICER
+
+
+def company_title(application: Application, company: Company | None) -> str:
+    name = next((e.value for e in application.snapshot if e.code is FactCode.LEGAL_NAME), None)
+    if name is not None:
+        return str(name)
+    return f"Компания, ИНН {company.inn.value}" if company else "Компания"
+
+
+def _user_label(repos: Repositories, user_id: UUID | None) -> str | None:
+    if user_id is None:
+        return None
+    user = repos.users.find_by_id(user_id)
+    return user.name.full if user else None
+
+
+def _item(repos: Repositories, application: Application) -> QueueItem:
+    company = repos.companies.find_by_id(application.company_id)
+    return QueueItem(
+        application=application,
+        title=company_title(application, company),
+        inn=company.inn.value if company else "",
+        assignee_name=_user_label(repos, application.assignee_id),
+    )
+
+
+def review_queue(rt: Runtime, officer: User) -> ReviewQueue | Forbidden:
+    """Очередь: заявки на ручном рассмотрении от старых к новым; мои; последние по всем статусам."""
+    if not _is_officer(officer):
+        return Forbidden()
+    with rt.storage.transaction() as repos:
+        manual = repos.applications.list_by_status((ApplicationStatus.MANUAL_REVIEW,), QUEUE_LIMIT)
+        everything = repos.applications.list_by_status(ALL_STATUSES, QUEUE_LIMIT)
+        waiting = tuple(_item(repos, a) for a in manual if a.assignee_id is None)
+        mine = tuple(_item(repos, a) for a in manual if a.assignee_id == officer.id)
+        recent = tuple(
+            _item(repos, a) for a in sorted(everything, key=lambda a: a.updated_at, reverse=True)
+        )
+    return ReviewQueue(waiting=waiting, mine=mine, recent=recent)
+
+
+def _history(repos: Repositories, events: tuple[AuditEvent, ...]) -> tuple[HistoryLine, ...]:
+    return tuple(
+        HistoryLine(event=event, actor_label=_user_label(repos, event.actor_id) or SYSTEM_LABEL)
+        for event in events
+    )
+
+
+def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCard | NoAccess:
+    company = repos.companies.find_by_id(application.company_id)
+    if company is None:
+        return NoAccess()
+    product = next((p for p in rt.products if p.code == application.product_code), None)
+    data = decision_input(application, product) if product else None
+    decision = decide(data) if data else None
+    revenue = data.monthly_revenue if data else Decimal(0)
+    suggestion = (
+        suggest_amount(product, application.terms, revenue) if product and revenue > 0 else None
+    )
+    return BankCard(
+        application=application,
+        company=company,
+        title=company_title(application, company),
+        client=repos.users.find_by_id(application.created_by),
+        product=product,
+        assignee_name=_user_label(repos, application.assignee_id),
+        history=_history(repos, repos.audit.list_for_application(application.id)),
+        decision=decision,
+        monthly_revenue=revenue,
+        suggestion=suggestion,
+    )
+
+
+def get_bank_card(
+    rt: Runtime, officer: User, application_id: UUID
+) -> BankCard | NoAccess | Forbidden:
+    if not _is_officer(officer):
+        return Forbidden()
+    with rt.storage.transaction() as repos:
+        application = repos.applications.find_by_id(application_id)
+        if application is None:
+            return NoAccess()
+        return _card(rt, repos, application)
+
+
+type ReviewResult = Moved | Refused | NoAccess | Forbidden
+type ChangeBuilder = Callable[[Application], Change | Refused]
+
+
+def _apply(rt: Runtime, officer: User, application_id: UUID, build: ChangeBuilder) -> ReviewResult:
+    """Общий порядок действий специалиста: роль, заявка, проверка, сохранение с версией."""
+    if not _is_officer(officer):
+        return Forbidden()
+    with rt.storage.transaction() as repos:
+        application = repos.applications.find_by_id(application_id)
+        change = build(application) if application else NoAccess()
+        if isinstance(change, Change) and not commit(repos, rt.ids, actor_of(officer), change):
+            change = Refused(reason=CHANGED_ELSEWHERE)
+    return Moved(application=change.after) if isinstance(change, Change) else change
+
+
+def _assignment(rt: Runtime, officer: User, *, take: bool) -> ChangeBuilder:
+    def build(application: Application) -> Change | Refused:
+        if application.status is not ApplicationStatus.MANUAL_REVIEW:
+            return Refused(reason="Заявка уже не на ручном рассмотрении")
+        if application.assignee_id != (None if take else officer.id):
+            busy = "Заявку уже взял другой специалист" if take else "Заявка закреплена не за вами"
+            return Refused(reason=busy)
+        after = replace(
+            advance(application, rt.clock.now()), assignee_id=officer.id if take else None
+        )
+        action = AuditAction.REVIEW_TAKEN if take else AuditAction.REVIEW_RELEASED
+        summary = "Специалист взял заявку" if take else "Специалист вернул заявку в очередь"
+        audit = AuditDraft(action=action, summary=summary)
+        return Change(before=application, after=after, audit=audit)
+
+    return build
+
+
+def take_application(rt: Runtime, officer: User, application_id: UUID) -> ReviewResult:
+    return _apply(rt, officer, application_id, _assignment(rt, officer, take=True))
+
+
+def release_application(rt: Runtime, officer: User, application_id: UUID) -> ReviewResult:
+    return _apply(rt, officer, application_id, _assignment(rt, officer, take=False))
+
+
+def _decided(rt: Runtime, application: Application, decision: OfficerDecision) -> Change | Refused:
+    note = decision.note.strip()
+    reason = note or None
+    base = advance(application, rt.clock.now())
+    if decision.outcome is OfficerOutcome.APPROVE:
+        after = replace(base, status=ApplicationStatus.APPROVED, client_note=note or APPROVED_NOTE)
+        audit = AuditDraft(
+            action=AuditAction.APPROVED, summary="Специалист одобрил заявку", reason=reason
+        )
+        return Change(before=application, after=after, audit=audit)
+    if decision.outcome is OfficerOutcome.REJECT:
+        after = replace(base, status=ApplicationStatus.REJECTED, client_note=note)
+        audit = AuditDraft(action=AuditAction.REJECTED, summary="Специалист отказал", reason=reason)
+        return Change(before=application, after=after, audit=audit)
+    return _counter(rt, application, decision, base)
+
+
+def _counter(
+    rt: Runtime, application: Application, decision: OfficerDecision, base: Application
+) -> Change | Refused:
+    product = next((p for p in rt.products if p.code == application.product_code), None)
+    if product is None or decision.amount is None or decision.term is None:
+        return Refused(reason="Для других условий нужен продукт из каталога, сумма и срок")
+    if not product.fits(decision.amount, decision.term):
+        return Refused(reason="Сумма или срок вне пределов продукта")
+    offer = terms_for(product, application.risk_points, decision.amount, decision.term)
+    if offer.amount == application.amount and offer.term == application.term:
+        return Refused(reason="Другие условия должны отличаться от запрошенных")
+    after = replace(
+        base, status=ApplicationStatus.COUNTER_OFFER, offer=offer, client_note=decision.note.strip()
+    )
+    audit = AuditDraft(
+        action=AuditAction.COUNTER_OFFERED,
+        summary=f"Специалист предложил другие условия: {terms_text(offer)}",
+        reason=decision.note.strip(),
+    )
+    return Change(before=application, after=after, audit=audit)
+
+
+def decide_application(
+    rt: Runtime, officer: User, application_id: UUID, decision: OfficerDecision
+) -> ReviewResult:
+    """Ручное решение: одобрить, отказать или предложить другие условия. Повтор не дублирует."""
+
+    def build(application: Application) -> Change | Refused:
+        if application.status is not ApplicationStatus.MANUAL_REVIEW:
+            return Refused(reason="Решение по заявке уже принято")
+        if application.assignee_id != officer.id:
+            return Refused(reason="Сначала возьмите заявку в работу")
+        return _decided(rt, application, decision)
+
+    return _apply(rt, officer, application_id, build)

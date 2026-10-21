@@ -42,6 +42,7 @@ def parse_product(raw: Mapping[str, object]) -> Product:
         max_term=TermMonths(value=_number(raw, "max_term_months")),
         base_rate=_decimal(raw, "base_rate"),
         min_score=_number(raw, "min_score"),
+        auto_approve_limit=Money(amount=_decimal(raw, "auto_approve_limit")),
     )
 
 

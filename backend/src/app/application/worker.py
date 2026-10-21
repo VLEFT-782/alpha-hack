@@ -1,6 +1,7 @@
 import logging
 import threading
 
+from app.application.lifecycle import process_applications
 from app.application.runtime import WorkerRuntime
 from app.application.sources import process_due_requests
 
@@ -10,7 +11,8 @@ logger = logging.getLogger(__name__)
 
 
 class BackgroundWorker:
-    """Фоновая загрузка из реестра и БКИ: берёт готовые запросы из очереди в базе раз в секунду."""
+    """Фоновая работа раз в секунду: запросы к реестру и БКИ из очереди в базе, решения по новым
+    заявкам и выдача по подписанным."""
 
     def __init__(
         self, runtime: WorkerRuntime, interval_seconds: float = POLL_INTERVAL_SECONDS
@@ -28,7 +30,7 @@ class BackgroundWorker:
         self._thread.join(timeout=STOP_TIMEOUT_SECONDS)
 
     def run_once(self) -> int:
-        return process_due_requests(self._runtime)
+        return process_due_requests(self._runtime) + process_applications(self._runtime)
 
     def _run(self) -> None:
         while not self._stop.wait(self._interval):

@@ -6,6 +6,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Numeric,
     String,
@@ -28,6 +29,7 @@ users = Table(
     Column("phone", String(16), nullable=False),
     Column("password_hash", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("role", String(16), nullable=False, server_default="client"),
 )
 
 sessions = Table(
@@ -134,9 +136,80 @@ applications = Table(
     Column("annual_rate", Numeric(7, 4), nullable=False),
     Column("monthly_payment", Numeric(18, 2), nullable=False),
     Column("risk_points", Integer, nullable=False),
+    Column("risk_reasons", JSONB, nullable=False, server_default="[]"),
     Column("snapshot", JSONB, nullable=False),
     Column("status", String(32), nullable=False),
     Column("request_key", String(64), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("version", Integer, nullable=False, server_default="1"),
+    Column("probability", Integer, nullable=True),
+    Column("client_note", Text, nullable=True),
+    Column("assignee_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=True),
+    Column("offer_amount", Numeric(18, 2), nullable=True),
+    Column("offer_term_months", Integer, nullable=True),
+    Column("offer_rate", Numeric(7, 4), nullable=True),
+    Column("offer_payment", Numeric(18, 2), nullable=True),
     UniqueConstraint("company_id", "request_key", name="uq_applications_company_key"),
+    Index("ix_applications_status_updated", "status", "updated_at"),
+)
+
+audit_events = Table(
+    "audit_events",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("at", DateTime(timezone=True), nullable=False),
+    Column("actor_kind", String(16), nullable=False),
+    Column("actor_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=True),
+    Column("action", String(32), nullable=False),
+    Column("summary", String(500), nullable=False),
+    Column("reason", Text, nullable=True),
+    Column("application_id", UUID(as_uuid=True), ForeignKey("applications.id"), nullable=True),
+    Column("company_id", UUID(as_uuid=True), ForeignKey("companies.id"), nullable=True),
+    Column("ticket_id", UUID(as_uuid=True), ForeignKey("support_tickets.id"), nullable=True),
+    Column("subject_user_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=True),
+    Index("ix_audit_events_application", "application_id", "at"),
+    Index("ix_audit_events_ticket", "ticket_id", "at"),
+    Index("ix_audit_events_at", "at"),
+)
+
+support_tickets = Table(
+    "support_tickets",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    Column("topic", String(32), nullable=False),
+    Column("subject", String(120), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("assignee_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=True),
+    Column("version", Integer, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Index("ix_support_tickets_status_created", "status", "created_at"),
+    Index("ix_support_tickets_user", "user_id", "created_at"),
+)
+
+attachments = Table(
+    "attachments",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("ticket_id", UUID(as_uuid=True), ForeignKey("support_tickets.id"), nullable=False),
+    Column("uploaded_by", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    Column("filename", String(120), nullable=False),
+    Column("content_type", String(64), nullable=False),
+    Column("content", LargeBinary, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+support_messages = Table(
+    "support_messages",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("ticket_id", UUID(as_uuid=True), ForeignKey("support_tickets.id"), nullable=False),
+    Column("author_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    Column("author_kind", String(16), nullable=False),
+    Column("text", Text, nullable=False),
+    Column("attachment_id", UUID(as_uuid=True), ForeignKey("attachments.id"), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("ix_support_messages_ticket", "ticket_id", "created_at"),
 )

@@ -6,11 +6,23 @@ from typing import NoReturn
 from uuid import UUID
 
 from psycopg.errors import UniqueViolation
-from sqlalchemy import Connection, Engine, RowMapping, delete, func, insert, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Engine,
+    RowMapping,
+    delete,
+    func,
+    insert,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 
+from app.domain.audit import AuditAction, AuditEvent
 from app.domain.base import InvariantError
-from app.domain.credit import Application, ApplicationStatus, SnapshotEntry
+from app.domain.credit import Application, ApplicationStatus, SnapshotEntry, Terms
 from app.domain.dossier import (
     Company,
     Consent,
@@ -23,10 +35,20 @@ from app.domain.dossier import (
     SourceRequest,
     SourceResponse,
     User,
+    UserRole,
 )
 from app.domain.facts import Fact, FactCode, FactValue, SourceKind, Trust
 from app.domain.identity import Email, Inn, PersonName, Phone
+from app.domain.lifecycle import ActorKind
 from app.domain.money import Money, TermMonths
+from app.domain.support import (
+    Attachment,
+    AuthorKind,
+    Message,
+    Ticket,
+    TicketStatus,
+    TicketTopic,
+)
 from app.ports.repositories import DuplicateError, Repositories
 from app.storage import tables
 
@@ -49,6 +71,7 @@ def _user(row: RowMapping) -> User:
         phone=Phone(value=row["phone"]),
         password_hash=row["password_hash"],
         created_at=row["created_at"],
+        role=UserRole(row["role"]),
     )
 
 
@@ -68,10 +91,22 @@ class PgUsers:
                     phone=user.phone.value,
                     password_hash=user.password_hash,
                     created_at=user.created_at,
+                    role=user.role.value,
                 )
             )
         except IntegrityError as error:
             _duplicate_or_raise(error)
+
+    def update_name(self, user_id: UUID, name: PersonName) -> None:
+        self._connection.execute(
+            update(tables.users)
+            .where(tables.users.c.id == user_id)
+            .values(
+                last_name=name.last_name,
+                first_name=name.first_name,
+                patronymic=name.patronymic,
+            )
+        )
 
     def find_by_email(self, email: Email) -> User | None:
         row = (
@@ -233,6 +268,14 @@ class PgCompanies:
         rows = self._connection.execute(
             select(tables.memberships)
             .where(tables.memberships.c.user_id == user_id)
+            .order_by(tables.memberships.c.created_at)
+        ).mappings()
+        return tuple(_membership(row) for row in rows)
+
+    def list_members(self, company_id: UUID) -> tuple[Membership, ...]:
+        rows = self._connection.execute(
+            select(tables.memberships)
+            .where(tables.memberships.c.company_id == company_id)
             .order_by(tables.memberships.c.created_at)
         ).mappings()
         return tuple(_membership(row) for row in rows)
@@ -490,6 +533,27 @@ def _snapshot_entries(raw: list[dict[str, object]]) -> tuple[SnapshotEntry, ...]
     )
 
 
+def _optional_money(raw: Decimal | None) -> Money | None:
+    return Money(amount=Decimal(raw)) if raw is not None else None
+
+
+def _offer(row: RowMapping) -> Terms | None:
+    amount = _optional_money(row["offer_amount"])
+    payment = _optional_money(row["offer_payment"])
+    if amount is None or payment is None:
+        return None
+    return Terms(
+        amount=amount,
+        term=TermMonths(value=row["offer_term_months"]),
+        annual_rate=Decimal(row["offer_rate"]),
+        monthly_payment=payment,
+    )
+
+
+def _reasons(raw: list[object]) -> tuple[str, ...]:
+    return tuple(str(item) for item in raw)
+
+
 def _application(row: RowMapping) -> Application:
     return Application(
         id=row["id"],
@@ -501,11 +565,41 @@ def _application(row: RowMapping) -> Application:
         annual_rate=Decimal(row["annual_rate"]),
         monthly_payment=Money(amount=Decimal(row["monthly_payment"])),
         risk_points=row["risk_points"],
+        risk_reasons=_reasons(row["risk_reasons"]),
         snapshot=_snapshot_entries(row["snapshot"]),
         status=ApplicationStatus(row["status"]),
         request_key=row["request_key"],
         created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        version=row["version"],
+        probability=row["probability"],
+        client_note=row["client_note"],
+        assignee_id=row["assignee_id"],
+        offer=_offer(row),
     )
+
+
+def _application_values(application: Application) -> dict[str, object]:
+    offer = application.offer
+    return {
+        "product_code": application.product_code,
+        "amount": application.amount.amount,
+        "term_months": application.term.value,
+        "annual_rate": application.annual_rate,
+        "monthly_payment": application.monthly_payment.amount,
+        "risk_points": application.risk_points,
+        "risk_reasons": list(application.risk_reasons),
+        "status": application.status.value,
+        "updated_at": application.updated_at,
+        "version": application.version,
+        "probability": application.probability,
+        "client_note": application.client_note,
+        "assignee_id": application.assignee_id,
+        "offer_amount": offer.amount.amount if offer else None,
+        "offer_term_months": offer.term.value if offer else None,
+        "offer_rate": offer.annual_rate if offer else None,
+        "offer_payment": offer.monthly_payment.amount if offer else None,
+    }
 
 
 class PgApplications:
@@ -519,16 +613,10 @@ class PgApplications:
                     id=application.id,
                     company_id=application.company_id,
                     created_by=application.created_by,
-                    product_code=application.product_code,
-                    amount=application.amount.amount,
-                    term_months=application.term.value,
-                    annual_rate=application.annual_rate,
-                    monthly_payment=application.monthly_payment.amount,
-                    risk_points=application.risk_points,
                     snapshot=_snapshot_json(application.snapshot),
-                    status=application.status.value,
                     request_key=application.request_key,
                     created_at=application.created_at,
+                    **_application_values(application),
                 )
             )
         except IntegrityError as error:
@@ -564,6 +652,250 @@ class PgApplications:
         ).mappings()
         return tuple(_application(row) for row in rows)
 
+    def save(self, application: Application, expected_version: int) -> bool:
+        result = self._connection.execute(
+            update(tables.applications)
+            .where(tables.applications.c.id == application.id)
+            .where(tables.applications.c.version == expected_version)
+            .values(**_application_values(application))
+        )
+        return result.rowcount == 1
+
+    def list_by_status(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        rows = self._connection.execute(
+            select(tables.applications)
+            .where(tables.applications.c.status.in_([status.value for status in statuses]))
+            .order_by(tables.applications.c.created_at)
+            .limit(limit)
+        ).mappings()
+        return tuple(_application(row) for row in rows)
+
+    def claim_due(
+        self, status: ApplicationStatus, updated_before: datetime, limit: int
+    ) -> tuple[Application, ...]:
+        rows = (
+            self._connection.execute(
+                select(tables.applications)
+                .where(tables.applications.c.status == status.value)
+                .where(tables.applications.c.updated_at <= updated_before)
+                .order_by(tables.applications.c.updated_at)
+                .limit(limit)
+                .with_for_update(skip_locked=True)
+            )
+            .mappings()
+            .all()
+        )
+        return tuple(_application(row) for row in rows)
+
+
+def _audit(row: RowMapping) -> AuditEvent:
+    return AuditEvent(
+        id=row["id"],
+        at=row["at"],
+        actor_kind=ActorKind(row["actor_kind"]),
+        actor_id=row["actor_id"],
+        action=AuditAction(row["action"]),
+        summary=row["summary"],
+        reason=row["reason"],
+        application_id=row["application_id"],
+        company_id=row["company_id"],
+        ticket_id=row["ticket_id"],
+        subject_user_id=row["subject_user_id"],
+    )
+
+
+class PgAudit:
+    """Журнал аудита только дополняется."""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def add(self, event: AuditEvent) -> None:
+        self._connection.execute(
+            insert(tables.audit_events).values(
+                id=event.id,
+                at=event.at,
+                actor_kind=event.actor_kind.value,
+                actor_id=event.actor_id,
+                action=event.action.value,
+                summary=event.summary,
+                reason=event.reason,
+                application_id=event.application_id,
+                company_id=event.company_id,
+                ticket_id=event.ticket_id,
+                subject_user_id=event.subject_user_id,
+            )
+        )
+
+    def _list(self, condition: ColumnElement[bool], limit: int | None) -> tuple[AuditEvent, ...]:
+        statement = select(tables.audit_events).where(condition)
+        if limit is None:
+            statement = statement.order_by(tables.audit_events.c.at, tables.audit_events.c.id)
+        else:
+            statement = statement.order_by(tables.audit_events.c.at.desc()).limit(limit)
+        return tuple(_audit(row) for row in self._connection.execute(statement).mappings())
+
+    def list_for_application(self, application_id: UUID) -> tuple[AuditEvent, ...]:
+        return self._list(tables.audit_events.c.application_id == application_id, None)
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[AuditEvent, ...]:
+        return self._list(tables.audit_events.c.ticket_id == ticket_id, None)
+
+    def list_recent(self, limit: int) -> tuple[AuditEvent, ...]:
+        return self._list(true(), limit)
+
+
+def _ticket(row: RowMapping) -> Ticket:
+    return Ticket(
+        id=row["id"],
+        user_id=row["user_id"],
+        topic=TicketTopic(row["topic"]),
+        subject=row["subject"],
+        status=TicketStatus(row["status"]),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        version=row["version"],
+        assignee_id=row["assignee_id"],
+    )
+
+
+class PgTickets:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def add(self, ticket: Ticket) -> None:
+        self._connection.execute(
+            insert(tables.support_tickets).values(
+                id=ticket.id,
+                user_id=ticket.user_id,
+                topic=ticket.topic.value,
+                subject=ticket.subject,
+                status=ticket.status.value,
+                assignee_id=ticket.assignee_id,
+                version=ticket.version,
+                created_at=ticket.created_at,
+                updated_at=ticket.updated_at,
+            )
+        )
+
+    def save(self, ticket: Ticket, expected_version: int) -> bool:
+        result = self._connection.execute(
+            update(tables.support_tickets)
+            .where(tables.support_tickets.c.id == ticket.id)
+            .where(tables.support_tickets.c.version == expected_version)
+            .values(
+                status=ticket.status.value,
+                assignee_id=ticket.assignee_id,
+                version=ticket.version,
+                updated_at=ticket.updated_at,
+            )
+        )
+        return result.rowcount == 1
+
+    def find_by_id(self, ticket_id: UUID) -> Ticket | None:
+        row = (
+            self._connection.execute(
+                select(tables.support_tickets).where(tables.support_tickets.c.id == ticket_id)
+            )
+            .mappings()
+            .first()
+        )
+        return _ticket(row) if row is not None else None
+
+    def list_for_user(self, user_id: UUID) -> tuple[Ticket, ...]:
+        rows = self._connection.execute(
+            select(tables.support_tickets)
+            .where(tables.support_tickets.c.user_id == user_id)
+            .order_by(tables.support_tickets.c.created_at.desc())
+        ).mappings()
+        return tuple(_ticket(row) for row in rows)
+
+    def list_open(self) -> tuple[Ticket, ...]:
+        rows = self._connection.execute(
+            select(tables.support_tickets)
+            .where(tables.support_tickets.c.status == TicketStatus.OPEN.value)
+            .order_by(tables.support_tickets.c.created_at)
+        ).mappings()
+        return tuple(_ticket(row) for row in rows)
+
+
+def _message(row: RowMapping) -> Message:
+    return Message(
+        id=row["id"],
+        ticket_id=row["ticket_id"],
+        author_id=row["author_id"],
+        author_kind=AuthorKind(row["author_kind"]),
+        text=row["text"],
+        created_at=row["created_at"],
+        attachment_id=row["attachment_id"],
+    )
+
+
+class PgMessages:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def add(self, message: Message) -> None:
+        self._connection.execute(
+            insert(tables.support_messages).values(
+                id=message.id,
+                ticket_id=message.ticket_id,
+                author_id=message.author_id,
+                author_kind=message.author_kind.value,
+                text=message.text,
+                attachment_id=message.attachment_id,
+                created_at=message.created_at,
+            )
+        )
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[Message, ...]:
+        rows = self._connection.execute(
+            select(tables.support_messages)
+            .where(tables.support_messages.c.ticket_id == ticket_id)
+            .order_by(tables.support_messages.c.created_at, tables.support_messages.c.id)
+        ).mappings()
+        return tuple(_message(row) for row in rows)
+
+
+class PgAttachments:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def add(self, attachment: Attachment) -> None:
+        self._connection.execute(
+            insert(tables.attachments).values(
+                id=attachment.id,
+                ticket_id=attachment.ticket_id,
+                uploaded_by=attachment.uploaded_by,
+                filename=attachment.filename,
+                content_type=attachment.content_type,
+                content=attachment.content,
+                created_at=attachment.created_at,
+            )
+        )
+
+    def find_by_id(self, attachment_id: UUID) -> Attachment | None:
+        row = (
+            self._connection.execute(
+                select(tables.attachments).where(tables.attachments.c.id == attachment_id)
+            )
+            .mappings()
+            .first()
+        )
+        if row is None:
+            return None
+        return Attachment(
+            id=row["id"],
+            ticket_id=row["ticket_id"],
+            uploaded_by=row["uploaded_by"],
+            filename=row["filename"],
+            content_type=row["content_type"],
+            content=bytes(row["content"]),
+            created_at=row["created_at"],
+        )
+
 
 def repositories_for(connection: Connection) -> Repositories:
     return Repositories(
@@ -576,6 +908,10 @@ def repositories_for(connection: Connection) -> Repositories:
         requests=PgRequests(connection),
         responses=PgResponses(connection),
         applications=PgApplications(connection),
+        audit=PgAudit(connection),
+        tickets=PgTickets(connection),
+        messages=PgMessages(connection),
+        attachments=PgAttachments(connection),
     )
 
 

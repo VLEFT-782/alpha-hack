@@ -1,0 +1,261 @@
+"""Движение заявки по состояниям: решение в фоне, действия клиента, выдача средств.
+
+Состояния и переходы: docs/architecture/state-machine.md. Каждый переход проверяется по таблице
+переходов, сохраняется только если заявку никто не изменил (версия), и записывается в аудит.
+"""
+
+from dataclasses import replace
+from datetime import datetime, timedelta
+from types import MappingProxyType
+from uuid import UUID
+
+from app.application.audit import SYSTEM, Actor, AuditDraft, actor_of, write_audit
+from app.application.common import find_active_membership
+from app.application.results import NoAccess, Refused
+from app.application.runtime import Runtime, WorkerRuntime
+from app.domain.audit import AuditAction
+from app.domain.base import require, value_object
+from app.domain.credit import Application, ApplicationStatus, Product, Terms
+from app.domain.dossier import MembershipRole, User
+from app.domain.lifecycle import can_move
+from app.logic.decision import (
+    APPROVED_NOTE,
+    AutoDecision,
+    AutoOutcome,
+    decide,
+    decision_input,
+)
+from app.logic.formatting import format_money, format_percent
+from app.ports.repositories import Repositories
+from app.ports.services import IdSource
+
+DECISION_DELAY = timedelta(seconds=3)
+DISBURSEMENT_DELAY = timedelta(seconds=5)
+BATCH_SIZE = 10
+CHANGED_ELSEWHERE = "Заявку только что изменили. Обновите страницу."
+WITHDRAWN_NOTE = "Вы отозвали заявку. Можно подать новую."
+DECLINED_OFFER_NOTE = "Вы отказались от предложенных условий. Можно подать новую заявку."
+SIGNED_NOTE = "Договор подписан. Перечисляем средства на расчётный счёт компании."
+DISBURSED_NOTE = "Средства перечислены на расчётный счёт компании. Кредит выдан."
+NO_PRODUCT_REASON = "Продукта нет в каталоге: нужно решение специалиста"
+OUTCOME_STATUS = MappingProxyType(
+    {
+        AutoOutcome.APPROVE: ApplicationStatus.APPROVED,
+        AutoOutcome.REJECT: ApplicationStatus.REJECTED,
+        AutoOutcome.MANUAL: ApplicationStatus.MANUAL_REVIEW,
+    }
+)
+OUTCOME_TEXT = MappingProxyType(
+    {
+        AutoOutcome.APPROVE: "одобрено автоматически",
+        AutoOutcome.REJECT: "отказ автоматически",
+        AutoOutcome.MANUAL: "передано специалисту",
+    }
+)
+
+
+@value_object
+class Moved:
+    application: Application
+
+
+type MoveResult = Moved | Refused | NoAccess
+
+
+@value_object
+class Change:
+    """Переход заявки: было, стало и запись для журнала."""
+
+    before: Application
+    after: Application
+    audit: AuditDraft
+
+    def __post_init__(self) -> None:
+        require(self.before.id == self.after.id, "Переход меняет одну и ту же заявку")
+        require(self.after.version == self.before.version + 1, "Каждое изменение повышает версию")
+
+
+def advance(application: Application, now: datetime) -> Application:
+    """Следующая версия заявки; остальные поля меняет вызывающий через `replace`."""
+    return replace(application, version=application.version + 1, updated_at=now)
+
+
+def terms_text(terms: Terms) -> str:
+    return (
+        f"{format_money(terms.amount)} на {terms.term.value} мес., "
+        f"ставка {format_percent(terms.annual_rate)}, "
+        f"платёж {format_money(terms.monthly_payment)} в месяц"
+    )
+
+
+def commit(repos: Repositories, ids: IdSource, actor: Actor, change: Change) -> bool:
+    """Сохраняет переход, если он разрешён этому исполнителю и заявку никто не опередил."""
+    before, after = change.before, change.after
+    moved = after.status is not before.status
+    if moved and not can_move(before.status, after.status, actor.kind):
+        return False
+    if not repos.applications.save(after, before.version):
+        return False
+    audit = replace(change.audit, application_id=after.id, company_id=after.company_id)
+    write_audit(repos, ids, after.updated_at, actor, audit)
+    return True
+
+
+def _find_product(products: tuple[Product, ...], code: str) -> Product | None:
+    return next((product for product in products if product.code == code), None)
+
+
+def _auto_decision(application: Application, product: Product | None) -> AutoDecision:
+    if product is None:
+        return AutoDecision(
+            outcome=AutoOutcome.MANUAL,
+            probability=None,
+            client_note="Ожидайте решения.",
+            bank_reasons=(NO_PRODUCT_REASON,),
+        )
+    return decide(decision_input(application, product))
+
+
+def _decide(rt: WorkerRuntime, repos: Repositories, application: Application) -> bool:
+    decision = _auto_decision(application, _find_product(rt.products, application.product_code))
+    after = replace(
+        advance(application, rt.clock.now()),
+        status=OUTCOME_STATUS[decision.outcome],
+        probability=decision.probability,
+        client_note=decision.client_note,
+    )
+    chance = "не рассчитана" if decision.probability is None else f"{decision.probability}%"
+    summary = (
+        f"Автоматическое решение: {OUTCOME_TEXT[decision.outcome]}. "
+        f"Оценка риска {application.risk_points}, вероятность одобрения {chance}"
+    )
+    audit = AuditDraft(
+        action=AuditAction.AUTO_DECISION,
+        summary=summary,
+        reason="; ".join(decision.bank_reasons),
+    )
+    return commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
+
+
+def _disburse(rt: WorkerRuntime, repos: Repositories, application: Application) -> bool:
+    after = replace(
+        advance(application, rt.clock.now()),
+        status=ApplicationStatus.DISBURSED,
+        client_note=DISBURSED_NOTE,
+    )
+    summary = f"Средства перечислены (смоделировано): {format_money(application.amount)}"
+    audit = AuditDraft(action=AuditAction.DISBURSED, summary=summary)
+    return commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
+
+
+def process_applications(rt: WorkerRuntime) -> int:
+    """Фоновый шаг: решение по новым заявкам и выдача по подписанным. Возвращает число переходов."""
+    now = rt.clock.now()
+    with rt.storage.transaction() as repos:
+        due = repos.applications.claim_due(
+            ApplicationStatus.IN_PROCESSING, now - DECISION_DELAY, BATCH_SIZE
+        )
+        decided = sum(1 for application in due if _decide(rt, repos, application))
+    with rt.storage.transaction() as repos:
+        signed = repos.applications.claim_due(
+            ApplicationStatus.SIGNED, now - DISBURSEMENT_DELAY, BATCH_SIZE
+        )
+        paid = sum(1 for application in signed if _disburse(rt, repos, application))
+    return decided + paid
+
+
+@value_object
+class ClientMove:
+    """Действие клиента над заявкой: в какое состояние и что записать."""
+
+    target: ApplicationStatus
+    action: AuditAction
+    summary: str
+    note: str
+    take_offer: bool = False
+
+
+def _owned(repos: Repositories, user: User, application_id: UUID) -> Application | None:
+    application = repos.applications.find_by_id(application_id)
+    if application is None:
+        return None
+    membership = find_active_membership(repos, user.id, application.company_id)
+    if membership is None or membership.role is not MembershipRole.OWNER:
+        return None
+    return application
+
+
+def _client_after(application: Application, move: ClientMove, now: datetime) -> Application:
+    base = advance(application, now)
+    if move.take_offer and application.offer is not None:
+        offer = application.offer
+        base = replace(
+            base,
+            amount=offer.amount,
+            term=offer.term,
+            annual_rate=offer.annual_rate,
+            monthly_payment=offer.monthly_payment,
+        )
+    return replace(base, status=move.target, client_note=move.note, offer=None, assignee_id=None)
+
+
+def _client_move(rt: Runtime, user: User, application_id: UUID, move: ClientMove) -> MoveResult:
+    with rt.storage.transaction() as repos:
+        application = _owned(repos, user, application_id)
+        if application is None:
+            return NoAccess()
+        actor = actor_of(user)
+        if not can_move(application.status, move.target, actor.kind):
+            return Refused(reason="Сейчас это действие недоступно")
+        after = _client_after(application, move, rt.clock.now())
+        audit = AuditDraft(action=move.action, summary=move.summary)
+        if not commit(repos, rt.ids, actor, Change(before=application, after=after, audit=audit)):
+            return Refused(reason=CHANGED_ELSEWHERE)
+    return Moved(application=after)
+
+
+def withdraw_application(rt: Runtime, user: User, application_id: UUID) -> MoveResult:
+    move = ClientMove(
+        target=ApplicationStatus.WITHDRAWN,
+        action=AuditAction.WITHDRAWN,
+        summary="Клиент отозвал заявку",
+        note=WITHDRAWN_NOTE,
+    )
+    return _client_move(rt, user, application_id, move)
+
+
+def decline_counter_offer(rt: Runtime, user: User, application_id: UUID) -> MoveResult:
+    move = ClientMove(
+        target=ApplicationStatus.WITHDRAWN,
+        action=AuditAction.WITHDRAWN,
+        summary="Клиент отказался от предложенных банком условий",
+        note=DECLINED_OFFER_NOTE,
+    )
+    return _client_move(rt, user, application_id, move)
+
+
+def accept_counter_offer(rt: Runtime, user: User, application_id: UUID) -> MoveResult:
+    with rt.storage.transaction() as repos:
+        application = _owned(repos, user, application_id)
+    if application is None:
+        return NoAccess()
+    if application.offer is None:
+        return Refused(reason="Банк не предлагал других условий")
+    move = ClientMove(
+        target=ApplicationStatus.APPROVED,
+        action=AuditAction.COUNTER_ACCEPTED,
+        summary=f"Клиент принял условия банка: {terms_text(application.offer)}",
+        note=APPROVED_NOTE,
+        take_offer=True,
+    )
+    return _client_move(rt, user, application_id, move)
+
+
+def sign_contract(rt: Runtime, user: User, application_id: UUID) -> MoveResult:
+    move = ClientMove(
+        target=ApplicationStatus.SIGNED,
+        action=AuditAction.SIGNED,
+        summary="Договор подписан простой электронной подписью (смоделировано)",
+        note=SIGNED_NOTE,
+    )
+    return _client_move(rt, user, application_id, move)

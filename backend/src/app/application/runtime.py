@@ -24,3 +24,4 @@ class WorkerRuntime:
     bureau: BureauSource
     clock: Clock
     ids: IdSource
+    products: tuple[Product, ...] = ()

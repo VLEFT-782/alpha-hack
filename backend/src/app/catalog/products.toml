@@ -1,5 +1,6 @@
 # Каталог кредитных продуктов. Новый продукт добавляется блоком [[products]] без правки кода (REQ-QLT-019).
 # Суммы в рублях строкой, ставка в процентах годовых, min_score это порог оценки риска 0–100.
+# auto_approve_limit: до этой суммы заявку можно одобрить автоматически, выше решает специалист.
 # Цифры вымышленные, для демонстрации.
 
 [[products]]
@@ -12,6 +13,7 @@ min_term_months = 3
 max_term_months = 36
 base_rate = "16.5"
 min_score = 40
+auto_approve_limit = "3000000"
 
 [[products]]
 code = "investment"
@@ -23,6 +25,7 @@ min_term_months = 12
 max_term_months = 84
 base_rate = "14.5"
 min_score = 55
+auto_approve_limit = "5000000"
 
 [[products]]
 code = "overdraft"
@@ -34,3 +37,4 @@ min_term_months = 1
 max_term_months = 12
 base_rate = "19.0"
 min_score = 30
+auto_approve_limit = "1000000"

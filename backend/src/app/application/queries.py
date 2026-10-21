@@ -62,3 +62,30 @@ def get_application(rt: Runtime, user: User, application_id: UUID) -> Applicatio
         f"Компания, ИНН {company.inn.value}",
     )
     return ApplicationCard(application=application, company=company, title=str(name))
+
+
+@value_object
+class ApplicationSummary:
+    application: Application
+    title: str
+
+
+def list_applications(rt: Runtime, user: User) -> tuple[ApplicationSummary, ...]:
+    """Заявки по всем компаниям пользователя, сначала новые."""
+    with rt.storage.transaction() as repos:
+        memberships = [m for m in repos.companies.list_memberships(user.id) if m.is_active]
+        found = [
+            application
+            for membership in memberships
+            for application in repos.applications.list_for_company(membership.company_id)
+        ]
+    found.sort(key=lambda application: application.created_at, reverse=True)
+    return tuple(
+        ApplicationSummary(application=application, title=_snapshot_title(application))
+        for application in found
+    )
+
+
+def _snapshot_title(application: Application) -> str:
+    name = next((e.value for e in application.snapshot if e.code is FactCode.LEGAL_NAME), None)
+    return str(name) if name is not None else "Компания"

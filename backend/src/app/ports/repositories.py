@@ -3,8 +3,9 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from app.domain.audit import AuditEvent
 from app.domain.base import value_object
-from app.domain.credit import Application
+from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import (
     Company,
     Consent,
@@ -16,7 +17,8 @@ from app.domain.dossier import (
     User,
 )
 from app.domain.facts import Fact, SourceKind
-from app.domain.identity import Email, Inn
+from app.domain.identity import Email, Inn, PersonName
+from app.domain.support import Attachment, Message, Ticket
 
 
 class DuplicateError(Exception):
@@ -29,6 +31,8 @@ class UserRepository(Protocol):
     def find_by_email(self, email: Email) -> User | None: ...
 
     def find_by_id(self, user_id: UUID) -> User | None: ...
+
+    def update_name(self, user_id: UUID, name: PersonName) -> None: ...
 
 
 class SessionRepository(Protocol):
@@ -59,6 +63,8 @@ class CompanyRepository(Protocol):
     def find_membership(self, user_id: UUID, company_id: UUID) -> Membership | None: ...
 
     def list_memberships(self, user_id: UUID) -> tuple[Membership, ...]: ...
+
+    def list_members(self, company_id: UUID) -> tuple[Membership, ...]: ...
 
 
 class FactRepository(Protocol):
@@ -104,6 +110,60 @@ class ApplicationRepository(Protocol):
 
     def list_for_company(self, company_id: UUID) -> tuple[Application, ...]: ...
 
+    def save(self, application: Application, expected_version: int) -> bool:
+        """Сохраняет, только если заявку никто не изменил с версии `expected_version`."""
+        ...
+
+    def list_by_status(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        """Заявки в этих состояниях, сначала самые старые."""
+        ...
+
+    def claim_due(
+        self, status: ApplicationStatus, updated_before: datetime, limit: int
+    ) -> tuple[Application, ...]:
+        """Заявки для фоновой обработки; занятые другой транзакцией пропускаются."""
+        ...
+
+
+class AuditRepository(Protocol):
+    def add(self, event: AuditEvent) -> None: ...
+
+    def list_for_application(self, application_id: UUID) -> tuple[AuditEvent, ...]: ...
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[AuditEvent, ...]: ...
+
+    def list_recent(self, limit: int) -> tuple[AuditEvent, ...]: ...
+
+
+class TicketRepository(Protocol):
+    def add(self, ticket: Ticket) -> None: ...
+
+    def save(self, ticket: Ticket, expected_version: int) -> bool:
+        """Сохраняет, только если обращение никто не изменил с версии `expected_version`."""
+        ...
+
+    def find_by_id(self, ticket_id: UUID) -> Ticket | None: ...
+
+    def list_for_user(self, user_id: UUID) -> tuple[Ticket, ...]: ...
+
+    def list_open(self) -> tuple[Ticket, ...]:
+        """Открытые обращения, сначала самые старые по времени создания."""
+        ...
+
+
+class MessageRepository(Protocol):
+    def add(self, message: Message) -> None: ...
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[Message, ...]: ...
+
+
+class AttachmentRepository(Protocol):
+    def add(self, attachment: Attachment) -> None: ...
+
+    def find_by_id(self, attachment_id: UUID) -> Attachment | None: ...
+
 
 @value_object
 class Repositories:
@@ -118,6 +178,10 @@ class Repositories:
     requests: SourceRequestRepository
     responses: SourceResponseRepository
     applications: ApplicationRepository
+    audit: AuditRepository
+    tickets: TicketRepository
+    messages: MessageRepository
+    attachments: AttachmentRepository
 
 
 class Storage(Protocol):

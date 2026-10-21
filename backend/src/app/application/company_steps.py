@@ -140,11 +140,19 @@ def _consent(rt: Runtime, user: User, company_id: UUID, *, given: bool) -> Conse
     )
 
 
+def _find_owner(repos: Repositories, user: User, company_id: UUID) -> Membership | None:
+    membership = find_active_membership(repos, user.id, company_id)
+    return membership if membership and membership.role is MembershipRole.OWNER else None
+
+
 def give_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved | NoAccess | NotReady:
     now = rt.clock.now()
     with rt.storage.transaction() as repos:
-        if find_active_membership(repos, user.id, company_id) is None:
+        membership = find_active_membership(repos, user.id, company_id)
+        if membership is None:
             return NoAccess()
+        if membership.role is not MembershipRole.OWNER:
+            return NotReady(reason="Согласие на запрос в БКИ даёт владелец компании")
         if not _is_confirmed(repos, company_id, rt):
             return NotReady(reason="Сначала подтвердите компанию")
         repos.consents.add(_consent(rt, user, company_id, given=True))
@@ -154,7 +162,7 @@ def give_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved | No
 
 def decline_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved | NoAccess:
     with rt.storage.transaction() as repos:
-        if find_active_membership(repos, user.id, company_id) is None:
+        if _find_owner(repos, user, company_id) is None:
             return NoAccess()
         repos.consents.add(_consent(rt, user, company_id, given=False))
     return Saved()
@@ -163,7 +171,7 @@ def decline_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved |
 def revoke_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved | NoAccess:
     now = rt.clock.now()
     with rt.storage.transaction() as repos:
-        if find_active_membership(repos, user.id, company_id) is None:
+        if _find_owner(repos, user, company_id) is None:
             return NoAccess()
         active = [
             consent
