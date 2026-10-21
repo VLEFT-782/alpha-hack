@@ -10,12 +10,12 @@
 <section class="card">
   <form id="need" hx-get="/companies/{{ view.company_id }}/offers/list" hx-trigger="input changed delay:200ms, change" hx-target="#offers-list" hx-swap="innerHTML">
     <div class="field">
-      <label for="amount">Сумма</label>
-      <input id="amount" name="amount" type="range" min="{{ bounds.min_amount.amount|int }}" max="{{ bounds.max_amount.amount|int }}" step="{{ bounds.amount_step.amount|int }}" value="{{ need.amount.amount|int }}">
+      <label for="amount">Сумма: <output id="amount-value" for="amount">{{ need.amount|money }}</output></label>
+      <input id="amount" name="amount" type="range" oninput="document.getElementById('amount-value').value = Number(this.value).toLocaleString('ru-RU') + ' ₽'" min="{{ bounds.min_amount.amount|int }}" max="{{ bounds.max_amount.amount|int }}" step="{{ bounds.amount_step.amount|int }}" value="{{ need.amount.amount|int }}">
     </div>
     <div class="field">
-      <label for="term">Срок, месяцев</label>
-      <input id="term" name="term" type="range" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ need.term.value }}">
+      <label for="term">Срок: <output id="term-value" for="term">{{ need.term.value }}</output> мес.</label>
+      <input id="term" name="term" type="range" oninput="document.getElementById('term-value').value = this.value" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ need.term.value }}">
     </div>
   </form>
 </section>

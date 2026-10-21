@@ -275,3 +275,5 @@ nav.menu { margin-left: auto; }
 header.top .who { display: inline-flex; gap: 8px; align-items: center; white-space: nowrap; }
 header.top .who button { padding: 6px 12px; }
 #review-queue, #support-queue { display: grid; gap: 16px; }
+.offer .badge, .card > p > .badge { justify-self: start; }
+label output { font-weight: 700; color: var(--accent); }

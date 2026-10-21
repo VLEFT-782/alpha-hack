@@ -76,6 +76,7 @@ def test_new_application_waits_for_calculation_without_probability(world: World)
 
 
 def test_clear_case_is_approved_automatically_and_recorded(world: World) -> None:
+    # REQ-FUN-016: этапы обработки, часть операций автоматическая.
     client = world.register()
     application = world.submit(client, world.onboard(client))
     assert world.decide_in_background() == 1
@@ -89,6 +90,7 @@ def test_clear_case_is_approved_automatically_and_recorded(world: World) -> None
 
 
 def test_borderline_case_goes_to_specialist_with_probability(world: World) -> None:
+    # REQ-FUN-016: спорный случай требует участия сотрудника.
     _client, application_id = manual_application(world)
     application = world.application(application_id)
     assert application.probability is not None
@@ -278,6 +280,7 @@ def test_bank_card_shows_history_with_actors(world: World) -> None:
 
 
 def test_every_status_is_reachable_and_finals_have_no_moves() -> None:
+    # REQ-FUN-022, REQ-DOC-005: модель процесса с границами и результатами.
     reachable = {ApplicationStatus.IN_PROCESSING}
     frontier = [ApplicationStatus.IN_PROCESSING]
     while frontier:
