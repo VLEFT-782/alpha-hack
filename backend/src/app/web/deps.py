@@ -1,4 +1,5 @@
 import hmac
+from types import MappingProxyType
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
@@ -8,6 +9,7 @@ from app.application.accounts import AuthContext, find_auth
 from app.application.offers import NeedBounds
 from app.application.runtime import Runtime
 from app.domain.base import value_object
+from app.domain.dossier import User, UserRole
 
 COOKIE_NAME = "session"
 FORM_TOKEN_COOKIE = "form_token"  # noqa: S105 — имя cookie, не секрет
@@ -46,6 +48,52 @@ def require_auth(request: Request, deps: Deps) -> AuthContext:
 
 
 Auth = Annotated[AuthContext, Depends(require_auth)]
+
+HOME_BY_ROLE = MappingProxyType(
+    {
+        UserRole.CLIENT: "/cabinet",
+        UserRole.CREDIT_OFFICER: "/bank/applications",
+        UserRole.SUPPORT: "/bank/support",
+    }
+)
+
+
+def home_of(user: User) -> str:
+    """Стартовая страница роли: клиент в кабинете, сотрудники на своих рабочих местах."""
+    return HOME_BY_ROLE[user.role]
+
+
+class WrongSection(Exception):  # noqa: N818 — не ошибка, а сигнал перехода в свой раздел
+    """Сотрудник открыл раздел клиента: отправляем его на рабочее место."""
+
+    def __init__(self, target: str) -> None:
+        super().__init__(target)
+        self.target = target
+
+
+def require_client(auth: Auth) -> AuthContext:
+    if auth.user.is_staff:
+        raise WrongSection(home_of(auth.user))
+    return auth
+
+
+def _require_role(auth: AuthContext, role: UserRole) -> AuthContext:
+    if auth.user.role is not role:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Раздел доступен только сотрудникам банка")
+    return auth
+
+
+def require_officer(auth: Auth) -> AuthContext:
+    return _require_role(auth, UserRole.CREDIT_OFFICER)
+
+
+def require_support(auth: Auth) -> AuthContext:
+    return _require_role(auth, UserRole.SUPPORT)
+
+
+ClientAuth = Annotated[AuthContext, Depends(require_client)]
+OfficerAuth = Annotated[AuthContext, Depends(require_officer)]
+SupportAuth = Annotated[AuthContext, Depends(require_support)]
 
 
 def check_csrf(auth: AuthContext, token: str) -> None:

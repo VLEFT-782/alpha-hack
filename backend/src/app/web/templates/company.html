@@ -8,6 +8,14 @@
   <h1>{{ view.title }}</h1>
   <p class="muted">ИНН {{ view.inn }}</p>
   {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  {% if not view.is_owner %}<div class="notice">Вы участник компании: данные можно смотреть и дополнять, а согласие на запрос в БКИ и заявку оформляет владелец.</div>{% endif %}
+  {% if view.name_mismatch %}
+    <div class="notice">ФИО в учётной записи не совпадает с реестром. Если вы меняли фамилию, напишите в поддержку и приложите документ.
+      <div class="actions"><a class="button" href="/support?topic=name_correction">Написать в поддержку</a></div></div>
+  {% endif %}
+  {% if applications %}
+    <p class="small">Заявки по компании: {% for item in applications %}<a href="/applications/{{ item.application.id }}">{{ item.application.amount|money }} — {{ client_status[item.application.status].title }}</a>{% if not loop.last %}; {% endif %}{% endfor %}</p>
+  {% endif %}
 </section>
 
 {% include "_progress.html" %}
@@ -129,6 +137,31 @@
   {% else %}
     <p class="muted">Заполните финансовую анкету: на её основе считаются варианты.</p>
   {% endif %}
+</section>
+{% endif %}
+
+{% if members is not none %}
+<section class="card">
+  <h2>Кто работает с компанией</h2>
+  <ul class="clean">
+    {% for m in members %}
+      <li>{{ m.name }} <span class="muted small">{{ m.email }}</span>
+        <span class="badge {% if m.membership.status.value == 'active' %}ok{% else %}warn{% endif %}">{{ member_labels[m.membership.status.value] }}{% if m.membership.role.value == 'owner' %}, владелец{% endif %}</span>
+        {% if m.membership.status.value == 'requested' %}
+          <span class="actions inline">
+            <form method="post" action="/companies/{{ view.company_id }}/members/{{ m.membership.user_id }}/grant"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Открыть доступ</button></form>
+            <form method="post" action="/companies/{{ view.company_id }}/members/{{ m.membership.user_id }}/decline"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="secondary">Отклонить</button></form>
+          </span>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/companies/{{ view.company_id }}/invite">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field"><label for="invite_email">Пригласить коллегу по адресу почты</label>
+      <input id="invite_email" name="email" type="email" placeholder="colleague@example.ru" required></div>
+    <div class="actions"><button type="submit" class="secondary">Пригласить</button></div>
+  </form>
 </section>
 {% endif %}
 {% endblock %}

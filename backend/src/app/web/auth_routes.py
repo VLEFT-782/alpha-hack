@@ -20,6 +20,7 @@ from app.web.deps import (
     Deps,
     check_csrf,
     check_form_token,
+    home_of,
 )
 from app.web.forms import (
     CsrfForm,
@@ -81,7 +82,7 @@ def login_submit(
     result = login(deps.rt, email, form.password)
     match result:
         case LoggedIn():
-            response = RedirectResponse("/cabinet", status_code=SEE_OTHER)
+            response = RedirectResponse(home_of(result.user), status_code=SEE_OTHER)
             set_session_cookie(response, deps, result.token)
             return response
         case LoginLocked():

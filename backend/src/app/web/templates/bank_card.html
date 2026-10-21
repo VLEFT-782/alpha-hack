@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}{{ card.title }} · заявка · Альфа Шанс{% endblock %}
+{% block content %}
+{% set a = card.application %}
+<section>
+  <p class="small"><a href="/bank/applications">← Очередь заявок</a></p>
+  <h1>{{ card.title }}</h1>
+  <p class="muted small">ИНН {{ card.company.inn.value }} · подана {{ a.created_at|datetime_ru }}{% if card.client %} · заявитель {{ card.client.name.full }}, {{ card.client.email.value }}{% endif %}</p>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+</section>
+
+{% include "_bank_status.html" %}
+
+<div class="grid-2">
+<section class="card">
+  <h2>Запрос</h2>
+  <dl class="facts">
+    <dt>Продукт</dt><dd>{{ product_name }}</dd>
+    <dt>Сумма</dt><dd>{{ a.amount|money }}</dd>
+    <dt>Срок</dt><dd>{{ a.term.value }} мес.</dd>
+    <dt>Ставка</dt><dd>{{ a.annual_rate|percent }}</dd>
+    <dt>Платёж</dt><dd>{{ a.monthly_payment|money }}</dd>
+    <dt>Всего выплат</dt><dd>{{ totals.total|money }}</dd>
+    {% if card.product %}<dt>Лимит автоодобрения</dt><dd>{{ card.product.auto_approve_limit|money }}</dd>{% endif %}
+  </dl>
+</section>
+<section class="card">
+  <h2>Оценка и правила</h2>
+  <p>Оценка риска <strong>{{ a.risk_points }} из 100</strong>{% if a.probability is not none %}, вероятность одобрения <strong>{{ a.probability }}%</strong>{% endif %}.</p>
+  {% if a.risk_reasons %}<p class="small muted">Что повлияло на оценку: {{ a.risk_reasons|join('; ') }}.</p>{% endif %}
+  {% if card.decision %}
+    <p class="small"><strong>Почему не решено автоматически / основание:</strong></p>
+    <ul class="small">{% for reason in card.decision.bank_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+  {% endif %}
+  <p class="small">Среднемесячная выручка: {{ card.monthly_revenue|money }}{% if card.monthly_revenue > 0 %}; платёж — {{ (a.monthly_payment.amount / card.monthly_revenue * 100)|round(1) }}% выручки{% endif %}.</p>
+</section>
+</div>
+
+{% if card.can_decide %}
+<section class="card">
+  <h2>Решение</h2>
+  {% if a.assignee_id is none %}
+    <p>Чтобы принять решение, возьмите заявку в работу: другие специалисты её не смогут взять.</p>
+    <form method="post" action="/bank/applications/{{ a.id }}/take"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Взять в работу</button></form>
+  {% elif a.assignee_id == user.id %}
+    <form method="post" action="/bank/applications/{{ a.id }}/decision">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field">
+        <label>Исход</label>
+        <div class="radio-row">
+          <label><input type="radio" name="outcome" value="approve" required> Одобрить</label>
+          <label><input type="radio" name="outcome" value="counter"> Предложить другие условия</label>
+          <label><input type="radio" name="outcome" value="reject"> Отказать</label>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="amount">Сумма для других условий, ₽</label>
+          <input id="amount" name="amount" type="text" inputmode="numeric" value="{% if card.suggestion %}{{ card.suggestion.amount|int }}{% endif %}">
+          {% if card.suggestion %}<p class="hint">Подсказка: при этой сумме платёж не больше 30% выручки на том же сроке.</p>{% endif %}
+        </div>
+        <div class="field">
+          <label for="term">Срок, месяцев</label>
+          <input id="term" name="term" type="number" min="1" max="120" value="{{ a.term.value }}">
+        </div>
+      </div>
+      <div class="field">
+        <label for="note">Пояснение для клиента <span class="hint">(обязательно для отказа и других условий; простыми словами, без внутренних причин)</span></label>
+        <textarea id="note" name="note" rows="3" maxlength="1000"></textarea>
+      </div>
+      <div class="actions">
+        <button type="submit">Сохранить решение</button>
+      </div>
+    </form>
+    <form method="post" action="/bank/applications/{{ a.id }}/release" class="withdraw"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="link">Вернуть в общую очередь</button></form>
+  {% else %}
+    <p class="muted">Заявку рассматривает {{ card.assignee_name }}.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>История решений и действий</h2>
+  <ol class="history">
+    {% for line in card.history %}
+      <li><span class="muted small">{{ line.event.at|datetime_ru }} · {{ line.actor_label }}</span><br>
+        <strong>{{ audit_labels[line.event.action] }}.</strong> {{ line.event.summary }}{% if line.event.reason %}<br><span class="small">Основание: {{ line.event.reason }}</span>{% endif %}</li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section class="card">
+  <details>
+    <summary>Снимок данных заявки (версия, по которой принимается решение)</summary>
+    <dl class="facts">
+      {% for entry in a.snapshot %}
+        <dt>{{ fact_title(entry.code) }}</dt><dd>{{ fact_value(entry.code, entry.value) }} <span class="muted small">· {{ entry.source.value }}, {{ entry.obtained_at|datetime_ru }}</span></dd>
+      {% endfor %}
+    </dl>
+  </details>
+</section>
+{% endblock %}

@@ -2,13 +2,22 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.application.dossier import Dossier
+from app.application.queries import ApplicationCard
 from app.domain.base import value_object
+from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.facts import FactCode
-from app.logic.readiness import ConsentState, SourceState
+from app.domain.lifecycle import FINAL_STATUSES, ActorKind, can_move
+from app.domain.money import KOPECK, Money
+from app.logic.readiness import BlockerKind, ConsentState, SourceState
 from app.logic.snapshot import Snapshot
 from app.web.labels import (
+    CLIENT_STATUS,
+    CLIENT_STEPS,
     HISTORY_LABELS,
     STATUS_LABELS,
+    STEP_OF_STATUS,
+    WAITING_FOR_BANK,
+    StatusLabel,
     date_text,
     money_text,
     role_label,
@@ -79,6 +88,9 @@ class CompanyView:
     bureau_loading: bool
     offers_available: bool
     can_submit: bool
+    name_mismatch: bool
+    is_owner: bool
+    has_open_application: bool
 
     @property
     def polling(self) -> bool:
@@ -179,4 +191,90 @@ def build_company_view(dossier: Dossier) -> CompanyView:
         and dossier.bureau in LOADING_STATES,
         offers_available=readiness.offers_available,
         can_submit=readiness.can_submit,
+        name_mismatch=any(
+            b.kind is BlockerKind.REPRESENTATIVE_MISMATCH for b in readiness.blockers
+        ),
+        is_owner=dossier.is_owner,
+        has_open_application=dossier.has_open_application,
+    )
+
+
+@value_object
+class Step:
+    label: str
+    state: str
+
+
+@value_object
+class Totals:
+    total: Money
+    overpayment: Money
+
+
+@value_object
+class ApplicationView:
+    application: Application
+    company_id: UUID
+    title: str
+    product_title: str
+    status: StatusLabel
+    steps: tuple[Step, ...]
+    polling: bool
+    totals: Totals
+    offer_totals: Totals | None
+    contract_number: str
+    can_withdraw: bool
+
+    @property
+    def a(self) -> Application:
+        return self.application
+
+    @property
+    def is_stopped(self) -> bool:
+        return self.application.status in {ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN}
+
+
+def totals_of(terms: Terms) -> Totals:
+    total = (terms.monthly_payment.amount * terms.term.value).quantize(KOPECK)
+    return Totals(
+        total=Money(amount=total),
+        overpayment=Money(amount=max(total - terms.amount.amount, Decimal(0))),
+    )
+
+
+def _steps(status: ApplicationStatus) -> tuple[Step, ...]:
+    current = STEP_OF_STATUS[status]
+    stopped = status in {ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN}
+    finished = status is ApplicationStatus.DISBURSED
+
+    def state(index: int) -> str:
+        if index < current or finished:
+            return "done"
+        if index == current:
+            return "stopped" if stopped else "current"
+        return "todo"
+
+    return tuple(Step(label=label, state=state(i)) for i, label in enumerate(CLIENT_STEPS))
+
+
+def product_title(products: tuple[Product, ...], code: str) -> str:
+    return next((p.title for p in products if p.code == code), code)
+
+
+def build_application_view(card: ApplicationCard, products: tuple[Product, ...]) -> ApplicationView:
+    application = card.application
+    offer = application.offer
+    return ApplicationView(
+        application=application,
+        company_id=card.company.id,
+        title=card.title,
+        product_title=product_title(products, application.product_code),
+        status=CLIENT_STATUS[application.status],
+        steps=_steps(application.status),
+        polling=application.status in WAITING_FOR_BANK,
+        totals=totals_of(application.terms),
+        offer_totals=totals_of(offer) if offer else None,
+        contract_number=f"КД-{application.created_at:%Y}-{application.id.hex[:8].upper()}",
+        can_withdraw=application.status not in FINAL_STATUSES
+        and can_move(application.status, ApplicationStatus.WITHDRAWN, ActorKind.CLIENT),
     )

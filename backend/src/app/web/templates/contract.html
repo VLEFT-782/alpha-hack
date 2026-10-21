@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Договор · Альфа Шанс{% endblock %}
+{% block content %}
+<section>
+  <p class="small"><a href="/applications/{{ v.a.id }}">← Заявка</a></p>
+  <h1>Оформление кредита</h1>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+</section>
+<section class="card contract">
+  <h2>Кредитный договор № {{ v.contract_number }}</h2>
+  <p class="notice small">Демонстрационный документ на синтетических данных: подписание смоделировано, юридической силы не имеет.</p>
+  <dl class="facts">
+    <dt>Заёмщик</dt><dd>{{ v.title }}</dd>
+    <dt>Представитель</dt><dd>{{ user.name.full }}</dd>
+    <dt>Продукт</dt><dd>{{ v.product_title }}</dd>
+    <dt>Сумма кредита</dt><dd>{{ v.a.amount|money }}</dd>
+    <dt>Срок</dt><dd>{{ v.a.term.value }} мес.</dd>
+    <dt>Процентная ставка</dt><dd>{{ v.a.annual_rate|percent }} годовых</dd>
+    <dt>Ежемесячный платёж</dt><dd>{{ v.a.monthly_payment|money }} (аннуитетный)</dd>
+    <dt>Всего выплат</dt><dd>{{ v.totals.total|money }}, из них проценты {{ v.totals.overpayment|money }}</dd>
+    <dt>Выдача</dt><dd>на расчётный счёт заёмщика после подписания</dd>
+  </dl>
+  <p class="small muted">Досрочное погашение без комиссии. Платёж списывается со счёта компании в дату выдачи каждого месяца.</p>
+  <form method="post" action="/applications/{{ v.a.id }}/sign">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field">
+      <label><input type="checkbox" name="agree" value="on" required> Я ознакомился с условиями договора и подписываю его простой электронной подписью</label>
+    </div>
+    <div class="actions">
+      <button type="submit">Подписать договор</button>
+      <a class="button secondary" href="/applications/{{ v.a.id }}">Вернуться</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

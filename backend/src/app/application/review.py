@@ -285,3 +285,11 @@ def decide_application(
         return _decided(rt, application, decision)
 
     return _apply(rt, officer, application_id, build)
+
+
+def recent_audit(rt: Runtime, staff: User, limit: int) -> tuple[HistoryLine, ...] | Forbidden:
+    """Последние записи журнала аудита: видны только сотрудникам банка."""
+    if not staff.is_staff:
+        return Forbidden()
+    with rt.storage.transaction() as repos:
+        return _history(repos, repos.audit.list_recent(limit))

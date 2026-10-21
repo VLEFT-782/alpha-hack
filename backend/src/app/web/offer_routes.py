@@ -13,11 +13,10 @@ from app.application.applications import (
 )
 from app.application.dossier import Dossier, load_dossier, refresh_stale_sources
 from app.application.offers import OffersView, calculate_offers
-from app.application.queries import get_application
 from app.application.results import NoAccess
 from app.domain.base import value_object
 from app.domain.credit import NeedRequest
-from app.web.deps import Auth, Deps, check_csrf
+from app.web.deps import ClientAuth, Deps, check_csrf
 from app.web.forms import (
     FieldError,
     NeedQuery,
@@ -34,7 +33,7 @@ router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
 
 
-def _dossier(deps: Deps, auth: Auth, company_id: UUID) -> Dossier:
+def _dossier(deps: Deps, auth: ClientAuth, company_id: UUID) -> Dossier:
     dossier = load_dossier(deps.rt, auth.user, company_id)
     if isinstance(dossier, NoAccess):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Компания не найдена")
@@ -42,7 +41,7 @@ def _dossier(deps: Deps, auth: Auth, company_id: UUID) -> Dossier:
 
 
 def _offers_context(
-    deps: Deps, auth: Auth, dossier: Dossier, need: NeedRequest
+    deps: Deps, auth: ClientAuth, dossier: Dossier, need: NeedRequest
 ) -> dict[str, object]:
     result = calculate_offers(deps.rt.products, dossier, need, deps.rt.clock.now().date())
     return page_context(
@@ -60,7 +59,7 @@ def _offers_context(
 def offers_page(
     request: Request,
     deps: Deps,
-    auth: Auth,
+    auth: ClientAuth,
     company_id: UUID,
     query: Annotated[NeedQuery, Depends(need_query)],
 ) -> HTMLResponse:
@@ -74,7 +73,7 @@ def offers_page(
 def offers_list(
     request: Request,
     deps: Deps,
-    auth: Auth,
+    auth: ClientAuth,
     company_id: UUID,
     query: Annotated[NeedQuery, Depends(need_query)],
 ) -> HTMLResponse:
@@ -87,7 +86,7 @@ def offers_list(
 def create_application(
     request: Request,
     deps: Deps,
-    auth: Auth,
+    auth: ClientAuth,
     company_id: UUID,
     form: Annotated[SubmissionForm, Depends(submission_form)],
 ) -> Response:
@@ -122,20 +121,10 @@ class Refusal:
 
 
 def _refused(
-    deps: Deps, request: Request, auth: Auth, company_id: UUID, refusal: Refusal
+    deps: Deps, request: Request, auth: ClientAuth, company_id: UUID, refusal: Refusal
 ) -> HTMLResponse:
     dossier = _dossier(deps, auth, company_id)
     chosen = refusal.need or parse_need_tolerant(NeedQuery(amount="", term=""), deps.bounds)
     context = _offers_context(deps, auth, dossier, chosen)
     context["error"] = "Заявку отправить не удалось: " + "; ".join(refusal.reasons)
     return render(deps, request, "offers.html", context, status.HTTP_409_CONFLICT)
-
-
-@router.get("/applications/{application_id}", include_in_schema=False)
-def application_page(
-    request: Request, deps: Deps, auth: Auth, application_id: UUID
-) -> HTMLResponse:
-    card = get_application(deps.rt, auth.user, application_id)
-    if isinstance(card, NoAccess):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Заявка не найдена")
-    return render(deps, request, "application.html", page_context(auth, card=card))

@@ -4,8 +4,15 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
-from app.web import auth_routes, company_routes, offer_routes
-from app.web.deps import LoginRequired, WebDeps
+from app.web import (
+    application_routes,
+    auth_routes,
+    bank_routes,
+    company_routes,
+    offer_routes,
+    support_routes,
+)
+from app.web.deps import LoginRequired, WebDeps, WrongSection
 from app.web.render import STATIC_DIR, page_context, render
 
 HX_REQUEST = "HX-Request"
@@ -25,6 +32,13 @@ def _login_required(request: Request, _error: Exception) -> Response:
     if request.headers.get(HX_REQUEST):
         return Response(status_code=status.HTTP_200_OK, headers={"HX-Redirect": "/login"})
     return RedirectResponse("/login", status_code=status.HTTP_303_SEE_OTHER)
+
+
+def _wrong_section(request: Request, error: Exception) -> Response:
+    target = error.target if isinstance(error, WrongSection) else "/"
+    if request.headers.get(HX_REQUEST):
+        return Response(status_code=status.HTTP_200_OK, headers={"HX-Redirect": target})
+    return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
 
 def _http_error(request: Request, error: Exception) -> Response:
@@ -52,5 +66,9 @@ def mount_web(app: FastAPI, deps: WebDeps) -> None:
     app.include_router(auth_routes.router)
     app.include_router(company_routes.router)
     app.include_router(offer_routes.router)
+    app.include_router(application_routes.router)
+    app.include_router(support_routes.router)
+    app.include_router(bank_routes.router)
     app.add_exception_handler(LoginRequired, _login_required)
+    app.add_exception_handler(WrongSection, _wrong_section)
     app.add_exception_handler(HTTPException, _http_error)

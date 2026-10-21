@@ -1,0 +1,49 @@
+<div id="application-status" {% if v.polling %}hx-get="/applications/{{ v.a.id }}/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <section class="card">
+    <ol class="steps" aria-label="Этапы заявки">
+      {% for step in v.steps %}<li class="step {{ step.state }}">{{ step.label }}</li>{% endfor %}
+    </ol>
+    <p><span class="badge {{ v.status.tone }}">{{ v.status.title }}</span></p>
+    {% if v.a.status.value == 'in_processing' %}
+      <p><strong>Рассчитываем вероятность одобрения…</strong></p>
+    {% elif v.a.status.value == 'manual_review' and v.a.probability is not none %}
+      <p class="probability"><strong>{{ v.a.probability }}%</strong> ориентировочная вероятность одобрения</p>
+    {% endif %}
+    {% if v.a.client_note and v.a.status.value not in ('in_processing', 'manual_review') %}
+      <div class="{% if v.status.tone == 'bad' %}error{% elif v.status.tone == 'ok' %}success{% else %}notice{% endif %}">{{ v.a.client_note }}</div>
+    {% endif %}
+    <p><strong>Что дальше:</strong> {{ v.status.next_step }}</p>
+
+    {% if v.a.status.value == 'counter_offer' and v.a.offer %}
+      <h2>Банк предлагает</h2>
+      <dl class="facts">
+        <dt>Сумма</dt><dd>{{ v.a.offer.amount|money }} <span class="muted">(вы просили {{ v.a.amount|money }})</span></dd>
+        <dt>Срок</dt><dd>{{ v.a.offer.term.value }} мес.</dd>
+        <dt>Ставка</dt><dd>{{ v.a.offer.annual_rate|percent }} годовых</dd>
+        <dt>Платёж</dt><dd>{{ v.a.offer.monthly_payment|money }} в месяц</dd>
+        <dt>Всего выплат</dt><dd>{{ v.offer_totals.total|money }}</dd>
+      </dl>
+      <div class="actions">
+        <form method="post" action="/applications/{{ v.a.id }}/offer/accept">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit">Принять условия</button>
+        </form>
+        <form method="post" action="/applications/{{ v.a.id }}/offer/decline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="secondary">Отказаться</button>
+        </form>
+      </div>
+    {% elif v.a.status.value == 'approved' %}
+      <div class="actions"><a class="button" href="/applications/{{ v.a.id }}/contract">Перейти к оформлению</a></div>
+    {% elif v.is_stopped %}
+      <div class="actions"><a class="button" href="/companies/{{ v.company_id }}/offers">Подобрать другой продукт</a></div>
+    {% endif %}
+
+    {% if v.can_withdraw %}
+      <form method="post" action="/applications/{{ v.a.id }}/withdraw" class="withdraw">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="link">Отозвать заявку</button>
+      </form>
+    {% endif %}
+  </section>
+</div>

@@ -1,6 +1,29 @@
 {% extends "base.html" %}
 {% block title %}Кабинет · Альфа Шанс{% endblock %}
 {% block content %}
+{% for inv in invitations %}
+<section class="card">
+  <h2>Приглашение в компанию</h2>
+  <p>Вас пригласили в «{{ inv.title }}» (ИНН {{ inv.company.inn.value }}).</p>
+  <div class="actions">
+    <form method="post" action="/invitations/{{ inv.company.id }}/accept"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Принять</button></form>
+    <form method="post" action="/invitations/{{ inv.company.id }}/decline"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="secondary">Отклонить</button></form>
+  </div>
+</section>
+{% endfor %}
+{% if applications %}
+<section class="card">
+  <h2>Мои заявки</h2>
+  <ul class="clean">
+    {% for item in applications %}
+      {% set a = item.application %}
+      <li><a href="/applications/{{ a.id }}">{{ item.title }}: {{ a.amount|money }} на {{ a.term.value }} мес.</a>
+        <span class="badge {{ client_status[a.status].tone }}">{{ client_status[a.status].title }}</span>
+        <span class="muted small">{{ a.created_at|datetime_ru }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 <section>
   <h1>Мои компании</h1>
   <p class="muted">Добавьте компанию по ИНН: данные подтянутся из реестра, вводить их заново не нужно.</p>

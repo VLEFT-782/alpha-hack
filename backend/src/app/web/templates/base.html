@@ -12,6 +12,20 @@
     <div class="bar">
       <a class="brand" href="/">Альфа Шанс · кредит для бизнеса</a>
       {% if user %}
+      <nav class="menu" aria-label="Разделы">
+        {% if user.role.value == 'client' %}
+          <a href="/cabinet">Кабинет</a>
+          <a href="/support">Поддержка</a>
+        {% elif user.role.value == 'credit_officer' %}
+          <span class="badge muted">Кредитный специалист</span>
+          <a href="/bank/applications">Заявки</a>
+          <a href="/bank/audit">Журнал</a>
+        {% else %}
+          <span class="badge muted">Поддержка банка</span>
+          <a href="/bank/support">Обращения</a>
+          <a href="/bank/audit">Журнал</a>
+        {% endif %}
+      </nav>
       <span>
         <span class="muted">{{ user.name.full }}</span>
         <form method="post" action="/logout">

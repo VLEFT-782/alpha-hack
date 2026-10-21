@@ -1,0 +1,9 @@
+{% set a = card.application %}
+<section id="bank-status" class="card" {% if a.status.value not in ('rejected', 'disbursed', 'withdrawn') %}hx-get="/bank/applications/{{ a.id }}/status" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <p><span class="badge {{ bank_status[a.status].tone }}">{{ bank_status[a.status].title }}</span>
+    {% if card.assignee_name %}<span class="muted small">ведёт {{ card.assignee_name }}</span>{% endif %}</p>
+  <p class="small">Клиент видит: «{{ client_status[a.status].title }}»{% if a.client_note %}, пояснение: «{{ a.client_note }}»{% endif %}.</p>
+  {% if a.offer %}
+    <p class="small">Предложено: {{ a.offer.amount|money }} на {{ a.offer.term.value }} мес., {{ a.offer.annual_rate|percent }}, платёж {{ a.offer.monthly_payment|money }}.</p>
+  {% endif %}
+</section>

@@ -1,0 +1,14 @@
+<section id="chat" class="card chat" {% if t.ticket.is_open %}hx-get="{{ base }}/chat" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% for line in t.lines %}
+    <div class="bubble {{ line.message.author_kind.value }}">
+      <p class="small muted">{{ line.author_label }} · {{ line.message.created_at|datetime_ru }}</p>
+      {% if line.message.text %}<p>{{ line.message.text }}</p>{% endif %}
+      {% if line.attachment %}<p class="small">📎 <a href="/attachments/{{ line.attachment.id }}">{{ line.attachment.filename }}</a> <span class="muted">({{ (line.attachment.size / 1024)|round(1) }} КБ)</span></p>{% endif %}
+    </div>
+  {% else %}
+    <p class="muted">Сообщений пока нет.</p>
+  {% endfor %}
+  {% if not staff and t.ticket.is_open and t.lines|length == 1 %}
+    <p class="muted small">Сотрудник поддержки ответит здесь. Страницу можно не обновлять.</p>
+  {% endif %}
+</section>
