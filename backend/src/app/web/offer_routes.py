@@ -13,7 +13,7 @@ from app.application.applications import (
 )
 from app.application.dossier import Dossier, load_dossier, refresh_stale_sources
 from app.application.offers import OffersView, calculate_offers
-from app.application.queries import get_application
+from app.application.queries import get_application, list_applications
 from app.application.results import NoAccess
 from app.domain.base import value_object
 from app.domain.credit import NeedRequest
@@ -138,4 +138,17 @@ def application_page(
     card = get_application(deps.rt, auth.user, application_id)
     if isinstance(card, NoAccess):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Заявка не найдена")
-    return render(deps, request, "application.html", page_context(auth, card=card))
+    with deps.rt.storage.transaction() as repos:
+        decisions = repos.applications.decisions_for(application_id)
+    return render(
+        deps,
+        request,
+        "application.html",
+        page_context(auth, card=card, decisions=decisions),
+    )
+
+
+@router.get("/applications", include_in_schema=False)
+def applications_page(request: Request, deps: Deps, auth: Auth) -> HTMLResponse:
+    cards = list_applications(deps.rt, auth.user)
+    return render(deps, request, "applications.html", page_context(auth, applications=cards))

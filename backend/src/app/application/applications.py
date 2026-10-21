@@ -4,6 +4,7 @@ from app.application.dossier import Dossier, load_dossier
 from app.application.offers import OffersUnavailable, calculate_offers
 from app.application.results import NoAccess
 from app.application.runtime import Runtime
+from app.domain.audit import AuditAction, AuditEvent, AuditSubject
 from app.domain.base import value_object
 from app.domain.credit import (
     Application,
@@ -141,6 +142,19 @@ def _create(
     try:
         with rt.storage.transaction() as repos:
             repos.applications.add(application)
+            repos.audit_events.add(
+                AuditEvent(
+                    id=rt.ids.new_id(),
+                    subject=AuditSubject.APPLICATION,
+                    subject_id=application.id,
+                    actor_id=user.id,
+                    action=AuditAction.SUBMITTED,
+                    previous_value=None,
+                    current_value=application.status.value,
+                    reason="Клиент отправил кредитную заявку",
+                    created_at=application.created_at,
+                )
+            )
     except DuplicateError:
         with rt.storage.transaction() as repos:
             existing = repos.applications.find_by_key(submission.company_id, submission.request_key)

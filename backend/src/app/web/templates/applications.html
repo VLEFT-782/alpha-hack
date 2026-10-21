@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Мои заявки · Альфа Шанс{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">Кредитный конвейер</p>
+    <h1>Мои заявки</h1>
+    <p class="muted">Статус и параметры отправленных заявок.</p>
+  </div>
+</section>
+{% if applications %}
+  <section class="application-list" aria-label="Список заявок">
+    {% for card in applications %}
+      {% set a = card.application %}
+      <a class="card application-row" href="/applications/{{ a.id }}">
+        <div class="application-row-main">
+          <strong>{{ card.title }}</strong>
+          <span class="muted">{{ a.product_code }} · {{ a.created_at.date().isoformat()|date_ru }}</span>
+        </div>
+        <div class="application-row-amount"><strong>{{ a.amount|money }}</strong><span class="muted">{{ a.term.value }} мес.</span></div>
+        {% if a.status.value == 'in_processing' %}
+          <span class="badge warn">В обработке</span>
+        {% elif a.status.value == 'approved' %}
+          <span class="badge ok">Одобрена</span>
+        {% else %}
+          <span class="badge bad">Отказано</span>
+        {% endif %}
+        <span class="application-row-arrow" aria-hidden="true">→</span>
+      </a>
+    {% endfor %}
+  </section>
+{% else %}
+  <section class="card empty-state">
+    <span class="empty-icon" aria-hidden="true">▤</span>
+    <h2>Заявок пока нет</h2>
+    <p class="muted">Когда отправите заявку на кредит, здесь появятся её параметры и статус.</p>
+    <a class="button" href="/cabinet">Перейти к компаниям</a>
+  </section>
+{% endif %}
+{% endblock %}

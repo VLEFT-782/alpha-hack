@@ -39,6 +39,12 @@ class MembershipStatus(StrEnum):
     REMOVED = "removed"
 
 
+class UserRole(StrEnum):
+    CLIENT = "client"
+    CREDIT_OFFICER = "credit_officer"
+    SUPPORT_AGENT = "support_agent"
+
+
 class ConsentKind(StrEnum):
     PERSONAL_DATA = "personal_data"
     CREDIT_BUREAU = "credit_bureau"
@@ -63,6 +69,7 @@ class User:
     phone: Phone
     password_hash: str
     created_at: datetime
+    role: UserRole = UserRole.CLIENT
 
     def __post_init__(self) -> None:
         require(_aware(self.created_at), "Время создания указывается с часовым поясом")

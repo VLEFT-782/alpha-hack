@@ -3,6 +3,8 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from app.domain.audit import AuditEvent, AuditSubject
+from app.domain.banking import ApplicationDecision, NameChangeAudit, SupportCase, SupportMessage
 from app.domain.base import value_object
 from app.domain.credit import Application
 from app.domain.dossier import (
@@ -16,7 +18,7 @@ from app.domain.dossier import (
     User,
 )
 from app.domain.facts import Fact, SourceKind
-from app.domain.identity import Email, Inn
+from app.domain.identity import Email, Inn, PersonName
 
 
 class DuplicateError(Exception):
@@ -29,6 +31,8 @@ class UserRepository(Protocol):
     def find_by_email(self, email: Email) -> User | None: ...
 
     def find_by_id(self, user_id: UUID) -> User | None: ...
+
+    def update_name(self, user_id: UUID, name: PersonName) -> None: ...
 
 
 class SessionRepository(Protocol):
@@ -104,6 +108,46 @@ class ApplicationRepository(Protocol):
 
     def list_for_company(self, company_id: UUID) -> tuple[Application, ...]: ...
 
+    def list_all(self) -> tuple[Application, ...]: ...
+
+    def assign_to(self, application_id: UUID, user_id: UUID) -> Application | None: ...
+
+    def release_by(self, application_id: UUID, user_id: UUID) -> Application | None: ...
+
+    def save_decision(self, decision: ApplicationDecision) -> bool: ...
+
+    def decisions_for(self, application_id: UUID) -> tuple[ApplicationDecision, ...]: ...
+
+
+class SupportCaseRepository(Protocol):
+    def find_for_user(self, user_id: UUID) -> SupportCase | None: ...
+
+    def find_by_id(self, case_id: UUID) -> SupportCase | None: ...
+
+    def open_for_user(self, user_id: UUID, at: datetime, case_id: UUID) -> SupportCase: ...
+
+    def list_queue(self, *, assigned_to: UUID | None = None) -> tuple[SupportCase, ...]: ...
+
+    def save(self, case: SupportCase) -> None: ...
+
+
+class SupportMessageRepository(Protocol):
+    def add(self, message: SupportMessage) -> None: ...
+
+    def list_for_case(self, case_id: UUID) -> tuple[SupportMessage, ...]: ...
+
+    def find_by_id(self, message_id: UUID) -> SupportMessage | None: ...
+
+
+class NameChangeAuditRepository(Protocol):
+    def add(self, entry: NameChangeAudit) -> None: ...
+
+
+class AuditRepository(Protocol):
+    def add(self, event: AuditEvent) -> None: ...
+
+    def list_for(self, subject: AuditSubject, subject_id: UUID) -> tuple[AuditEvent, ...]: ...
+
 
 @value_object
 class Repositories:
@@ -118,6 +162,10 @@ class Repositories:
     requests: SourceRequestRepository
     responses: SourceResponseRepository
     applications: ApplicationRepository
+    support_cases: SupportCaseRepository
+    support_messages: SupportMessageRepository
+    name_changes: NameChangeAuditRepository
+    audit_events: AuditRepository
 
 
 class Storage(Protocol):

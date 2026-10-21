@@ -1,5 +1,6 @@
 from app.application.accounts import Password, Registered, RegistrationData, register_user
 from app.application.runtime import Runtime
+from app.domain.dossier import UserRole
 from app.domain.identity import parse_email, parse_person_name, parse_phone
 
 DEMO_EMAIL = "anna@example.ru"
@@ -16,3 +17,18 @@ def ensure_demo_user(rt: Runtime) -> bool:
         phone=parse_phone(DEMO_PHONE),
     )
     return isinstance(register_user(rt, data), Registered)
+
+
+def ensure_demo_staff(rt: Runtime) -> None:
+    for email, last_name, first_name, role in (
+        ("credit@example.ru", "Смирнов", "Илья", UserRole.CREDIT_OFFICER),
+        ("support@example.ru", "Петрова", "Мария", UserRole.SUPPORT_AGENT),
+    ):
+        data = RegistrationData(
+            email=parse_email(email),
+            password=Password(value=DEMO_PASSWORD),
+            name=parse_person_name(last_name, first_name, ""),
+            phone=parse_phone(DEMO_PHONE),
+            role=role,
+        )
+        register_user(rt, data)

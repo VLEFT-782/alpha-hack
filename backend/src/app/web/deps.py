@@ -8,6 +8,7 @@ from app.application.accounts import AuthContext, find_auth
 from app.application.offers import NeedBounds
 from app.application.runtime import Runtime
 from app.domain.base import value_object
+from app.domain.dossier import User, UserRole
 
 COOKIE_NAME = "session"
 FORM_TOKEN_COOKIE = "form_token"  # noqa: S105 — имя cookie, не секрет
@@ -42,10 +43,37 @@ def require_auth(request: Request, deps: Deps) -> AuthContext:
     auth = find_auth(deps.rt, token) if token else None
     if auth is None:
         raise LoginRequired
-    return auth
+    path = request.url.path
+    if auth.user.role is UserRole.CLIENT and (path == "/support" or path.startswith("/support/")):
+        return auth
+    if auth.user.role is UserRole.CLIENT and (
+        path.startswith(("/cabinet/", "/applications/", "/companies/"))
+        or path in {"/cabinet", "/applications", "/companies", "/logout"}
+    ):
+        return auth
+    if auth.user.role is UserRole.CREDIT_OFFICER and (
+        path.startswith("/staff/credit/") or path in {"/staff/credit", "/logout"}
+    ):
+        return auth
+    if auth.user.role is UserRole.SUPPORT_AGENT and (
+        path.startswith(("/staff/support/", "/support/attachments/"))
+        or path in {"/staff/support", "/logout"}
+    ):
+        return auth
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "Раздел не найден")
 
 
 Auth = Annotated[AuthContext, Depends(require_auth)]
+
+
+def home_for_user(user: User) -> str:
+    match user.role:
+        case UserRole.CLIENT:
+            return "/cabinet"
+        case UserRole.CREDIT_OFFICER:
+            return "/staff/credit"
+        case UserRole.SUPPORT_AGENT:
+            return "/staff/support"
 
 
 def check_csrf(auth: AuthContext, token: str) -> None:

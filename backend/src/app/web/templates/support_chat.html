@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Поддержка · Альфа Шанс{% endblock %}
+{% block content %}
+<section class="page-heading"><div><p class="eyebrow">Помощь по кабинету</p><h1>Чат поддержки</h1><p class="muted">Ответы сохраняются в кабинете и доступны при следующем входе.</p></div></section>
+<section class="card support-chat-card">
+  <div id="support-messages" hx-get="/support/fragment" hx-trigger="every 5s" hx-swap="innerHTML">{% include "_support_messages.html" %}</div>
+  <form class="support-compose" method="post" action="/support/messages" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="support-body">Сообщение</label><textarea id="support-body" name="body" maxlength="4000" required></textarea>
+    <label for="support-attachment">Файл, если нужен (PDF, JPG или PNG; до 10 МБ)</label><input id="support-attachment" type="file" name="attachment" accept="application/pdf,image/jpeg,image/png">
+    <div class="actions"><button type="submit">Отправить</button></div>
+  </form>
+</section>
+{% endblock %}

@@ -6,6 +6,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Numeric,
     String,
@@ -28,6 +29,7 @@ users = Table(
     Column("phone", String(16), nullable=False),
     Column("password_hash", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("role", String(24), nullable=False, server_default="client"),
 )
 
 sessions = Table(
@@ -138,5 +140,73 @@ applications = Table(
     Column("status", String(32), nullable=False),
     Column("request_key", String(64), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("assigned_to", UUID(as_uuid=True), ForeignKey("users.id"), nullable=True),
     UniqueConstraint("company_id", "request_key", name="uq_applications_company_key"),
+)
+
+application_decisions = Table(
+    "application_decisions",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("application_id", UUID(as_uuid=True), ForeignKey("applications.id"), nullable=False),
+    Column("actor_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    Column("outcome", String(16), nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("ix_application_decisions_application", "application_id", "created_at"),
+)
+
+support_cases = Table(
+    "support_cases",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, unique=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("assigned_to", UUID(as_uuid=True), ForeignKey("users.id"), nullable=True),
+    Index("ix_support_cases_queue", "status", "created_at"),
+    Index("ix_support_cases_assignee", "assigned_to", "status"),
+)
+
+support_messages = Table(
+    "support_messages",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("case_id", UUID(as_uuid=True), ForeignKey("support_cases.id"), nullable=False),
+    Column("author_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    Column("body", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("file_name", String(255), nullable=True),
+    Column("media_type", String(64), nullable=True),
+    Column("file_content", LargeBinary, nullable=True),
+    Index("ix_support_messages_case", "case_id", "created_at"),
+)
+
+name_change_audits = Table(
+    "name_change_audits",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("actor_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    Column("previous_name", String(200), nullable=False),
+    Column("new_name", String(200), nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("ix_name_change_audits_user", "user_id", "created_at"),
+)
+
+audit_events = Table(
+    "audit_events",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("subject", String(24), nullable=False),
+    Column("subject_id", UUID(as_uuid=True), nullable=False),
+    Column("actor_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    Column("action", String(24), nullable=False),
+    Column("previous_value", Text, nullable=True),
+    Column("current_value", Text, nullable=True),
+    Column("reason", Text, nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("ix_audit_events_subject", "subject", "subject_id", "created_at"),
 )

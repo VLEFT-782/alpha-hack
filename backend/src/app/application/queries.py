@@ -62,3 +62,27 @@ def get_application(rt: Runtime, user: User, application_id: UUID) -> Applicatio
         f"Компания, ИНН {company.inn.value}",
     )
     return ApplicationCard(application=application, company=company, title=str(name))
+
+
+def list_applications(rt: Runtime, user: User) -> tuple[ApplicationCard, ...]:
+    with rt.storage.transaction() as repos:
+        memberships = repos.companies.list_memberships(user.id)
+        company_ids = tuple(m.company_id for m in memberships if m.is_active)
+        cards = []
+        for company_id in company_ids:
+            company = repos.companies.find_by_id(company_id)
+            if company is None:
+                continue
+            for application in repos.applications.list_for_company(company_id):
+                name = next(
+                    (
+                        entry.value
+                        for entry in application.snapshot
+                        if entry.code is FactCode.LEGAL_NAME
+                    ),
+                    f"Компания, ИНН {company.inn.value}",
+                )
+                cards.append(
+                    ApplicationCard(application=application, company=company, title=str(name))
+                )
+    return tuple(sorted(cards, key=lambda card: card.application.created_at, reverse=True))

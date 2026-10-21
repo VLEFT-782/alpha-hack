@@ -1,10 +1,10 @@
 {% if not offers %}
-  <section class="card">
+  <section class="card offers-summary">
     <p>Чтобы показать варианты, нужна финансовая анкета.</p>
     <div class="actions"><a class="button" href="/companies/{{ view.company_id }}">Заполнить анкету</a></div>
   </section>
 {% else %}
-  <section class="card">
+  <section class="card offers-summary">
     <h2>Вы запрашиваете {{ need.amount|money }} на {{ need.term.value }} мес.</h2>
     <p>Оценка риска: <strong>{{ offers.score.points }} из 100</strong>, уровень {{ grades[offers.score.grade] }}.</p>
     {% if offers.score.reasons %}
@@ -19,7 +19,7 @@
     {% endif %}
   </section>
   {% for verdict in offers.verdicts %}
-    <section class="card offer">
+    <section class="card offer-card">
       <h2>{{ verdict.product.title }}</h2>
       <p class="muted">{{ verdict.product.description }}</p>
       {% if verdict.reasons is defined %}

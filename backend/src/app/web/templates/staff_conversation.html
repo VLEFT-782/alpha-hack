@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Обращение клиента · Альфа Шанс{% endblock %}
+{% block content %}
+<section class="page-heading"><div><p class="small"><a href="/staff/support">← Очередь поддержки</a></p><p class="eyebrow">Чат с клиентом</p><h1>{{ conversation.customer_name }}</h1><p class="muted">{{ conversation.customer_email }}</p></div></section>
+<section class="card support-chat-card">
+  {% if conversation.case.assigned_to %}
+    <div class="actions"><form method="post" action="/staff/support/{{ conversation.case.id }}/action"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="return"><button class="secondary">Вернуть в очередь</button></form><form method="post" action="/staff/support/{{ conversation.case.id }}/action"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="close"><button class="secondary">Закрыть обращение</button></form></div>
+  {% else %}
+    <form method="post" action="/staff/support/{{ conversation.case.id }}/action"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="take"><button>Взять обращение</button></form>
+  {% endif %}
+  <div id="support-messages" hx-get="/staff/support/{{ conversation.case.id }}/fragment" hx-trigger="every 5s" hx-swap="innerHTML">{% include "_support_messages.html" %}</div>
+  {% if conversation.case.assigned_to == user.id %}
+    <form class="support-compose" method="post" action="/staff/support/{{ conversation.case.id }}/message" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}"><label for="support-body">Ответ клиенту</label><textarea id="support-body" name="body" maxlength="4000" required></textarea><label for="support-attachment">Вложение (PDF, JPG или PNG; до 10 МБ)</label><input id="support-attachment" type="file" name="attachment" accept="application/pdf,image/jpeg,image/png"><div class="actions"><button type="submit">Ответить</button></div></form>
+    {% set state = namespace(has_customer_file=false) %}{% for message in conversation.messages %}{% if message.author_id == conversation.case.user_id and message.file_name %}{% set state.has_customer_file = true %}{% endif %}{% endfor %}
+    {% if state.has_customer_file %}<section class="name-correction"><h2>Исправить ФИО</h2><p class="muted">Только после проверки приложенного официального документа. Действие попадёт в аудит.</p><form method="post" action="/staff/support/{{ conversation.case.id }}/name"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="grid-2"><label>Фамилия<input name="last_name" required></label><label>Имя<input name="first_name" required></label><label>Отчество<input name="patronymic"></label><label>Причина<input name="reason" required maxlength="1000"></label></div><button type="submit">Сохранить ФИО</button></form></section>{% endif %}
+  {% endif %}
+  {% if conversation.audit_events %}<section class="card"><h2>История обращения</h2><ul class="clean">{% for event in conversation.audit_events %}<li>{{ event.created_at.date().isoformat()|date_ru }} — {{ event.action.value }}{% if event.previous_value or event.current_value %}: {{ event.previous_value or '—' }} → {{ event.current_value or '—' }}{% endif %}{% if event.reason %}. {{ event.reason }}{% endif %}</li>{% endfor %}</ul></section>{% endif %}
+</section>
+{% endblock %}

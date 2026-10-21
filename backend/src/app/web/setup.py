@@ -4,7 +4,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
-from app.web import auth_routes, company_routes, offer_routes
+from app.web import auth_routes, company_routes, offer_routes, staff_routes
 from app.web.deps import LoginRequired, WebDeps
 from app.web.render import STATIC_DIR, page_context, render
 
@@ -52,5 +52,6 @@ def mount_web(app: FastAPI, deps: WebDeps) -> None:
     app.include_router(auth_routes.router)
     app.include_router(company_routes.router)
     app.include_router(offer_routes.router)
+    app.include_router(staff_routes.router)
     app.add_exception_handler(LoginRequired, _login_required)
     app.add_exception_handler(HTTPException, _http_error)

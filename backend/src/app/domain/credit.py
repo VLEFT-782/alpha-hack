@@ -92,6 +92,8 @@ type OfferVerdict = Suitable | Unsuitable
 
 class ApplicationStatus(StrEnum):
     IN_PROCESSING = "in_processing"
+    APPROVED = "approved"
+    REJECTED = "rejected"
 
 
 @value_object
@@ -118,6 +120,7 @@ class Application:
     status: ApplicationStatus
     request_key: str
     created_at: datetime
+    assigned_to: UUID | None = None
 
     def __post_init__(self) -> None:
         require(self.created_at.tzinfo is not None, "Время создания указывается с часовым поясом")
