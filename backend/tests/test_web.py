@@ -157,6 +157,7 @@ def test_new_company_page_lists_test_inns() -> None:
 
 
 def test_company_page_shows_loading_then_registry_card() -> None:
+    # REQ-FUN-005, REQ-FUN-008
     world = World()
     browser = signed_in(world)
     company = open_company(browser)
@@ -277,6 +278,7 @@ def test_offers_page_requires_finance() -> None:
 
 
 def test_offers_page_lists_products_with_verdicts() -> None:
+    # REQ-FUN-003, REQ-FUN-004
     browser, company = finished_path(World())
     text = browser.client.get(f"/companies/{company}/offers").text
     assert "Оборотный кредит" in text
@@ -285,6 +287,7 @@ def test_offers_page_lists_products_with_verdicts() -> None:
 
 
 def test_sliders_recalculate_offers_without_reloading() -> None:
+    # REQ-FUN-002, REQ-FUN-008
     # Решение мейнтейнера: сумма и срок задаются ползунками, расчёт идёт на готовых фактах.
     browser, company = finished_path(World())
     small = browser.client.get(
@@ -327,6 +330,7 @@ def test_submit_button_is_disabled_until_dossier_is_complete() -> None:
 
 
 def test_application_is_created_and_shown() -> None:
+    # REQ-FUN-005, REQ-FUN-006
     world = World()
     browser, company = finished_path(world)
     offers = f"/companies/{company}/offers"
@@ -427,3 +431,10 @@ def test_foreign_inn_from_catalog_is_found_by_mock_only() -> None:
     browser = signed_in(world)
     response = browser.post("/companies/new", "/companies/new", inn=unknown)
     assert response.status_code == 303
+
+
+def test_pages_carry_security_headers() -> None:
+    response = Browser(World()).client.get("/login")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]

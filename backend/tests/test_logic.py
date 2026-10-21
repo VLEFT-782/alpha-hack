@@ -128,6 +128,7 @@ def test_yo_and_ye_are_treated_equal() -> None:
 
 
 def test_healthy_company_gets_low_risk() -> None:
+    # REQ-FUN-013
     score = find_risk(snapshot_of(*healthy()), TODAY)
     assert score is not None
     assert score.grade is RiskGrade.LOW
@@ -138,6 +139,7 @@ def test_no_revenue_means_no_score() -> None:
 
 
 def test_delinquencies_lower_the_score() -> None:
+    # REQ-FUN-013
     base = find_risk(snapshot_of(*healthy()), TODAY)
     with_delinquencies = (
         *healthy(),
@@ -156,6 +158,7 @@ def test_delinquencies_lower_the_score() -> None:
 
 
 def test_young_company_with_low_revenue_is_high_risk() -> None:
+    # REQ-FUN-013
     facts = (
         fact(FactCode.REVENUE_12M, "600000"),
         fact(FactCode.REGISTRATION_DATE, "2026-08-01", SourceKind.REGISTRY, Trust.VERIFIED),
@@ -181,6 +184,7 @@ def _product(code: str) -> Product:
 
 
 def test_offer_is_suitable_within_limits() -> None:
+    # REQ-FUN-014: одна оценка, условия по продукту
     score = find_risk(snapshot_of(*healthy()), TODAY)
     assert score is not None
     need = NeedRequest(amount=Money(amount=Decimal(1_000_000)), term=TermMonths(value=24))
@@ -190,6 +194,7 @@ def test_offer_is_suitable_within_limits() -> None:
 
 
 def test_offer_reports_every_failed_condition() -> None:
+    # REQ-FUN-004: причины понятны клиенту
     score = find_risk(snapshot_of(*healthy()), TODAY)
     assert score is not None
     need = NeedRequest(amount=Money(amount=Decimal(10_000)), term=TermMonths(value=60))

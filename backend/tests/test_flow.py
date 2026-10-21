@@ -154,6 +154,7 @@ def test_logout_closes_the_session() -> None:
 
 
 def test_starting_a_company_queues_a_registry_request() -> None:
+    # REQ-FUN-012
     world = World()
     user = world.register()
     opened = start_company(world.rt, user, LLC_INN)
@@ -181,6 +182,7 @@ def test_non_member_gets_no_access_to_dossier() -> None:
 
 
 def test_worker_loads_registry_facts_into_the_dossier() -> None:
+    # REQ-FUN-011, REQ-FUN-012
     world = World()
     user = world.register()
     company_id = world.company_for(user)
@@ -258,6 +260,7 @@ def test_bureau_is_not_requested_without_consent() -> None:
 
 
 def test_consent_triggers_bureau_request_and_facts_arrive() -> None:
+    # REQ-FUN-011
     world = World()
     user = world.register()
     company_id = world.onboard(user)
@@ -310,6 +313,7 @@ def test_bureau_consent_requires_confirmed_company() -> None:
 
 
 def test_complete_dossier_is_ready_to_submit() -> None:
+    # REQ-FUN-007: данные собраны один раз
     world = World()
     user = world.register()
     dossier = loaded(world, user, world.onboard(user))
@@ -328,6 +332,7 @@ def test_offers_need_revenue() -> None:
 
 
 def test_offers_are_listed_for_every_product() -> None:
+    # REQ-FUN-003, REQ-FUN-013, REQ-FUN-014
     world = World()
     user = world.register()
     dossier = loaded(world, user, world.onboard(user))
@@ -362,6 +367,7 @@ def _submission(world: World, company_id: UUID, key: str = "key-1") -> Submissio
 
 
 def test_submission_creates_application_with_facts_snapshot() -> None:
+    # REQ-FUN-006, REQ-FUN-007
     world = World()
     user = world.register()
     company_id = world.onboard(user)
@@ -385,6 +391,7 @@ def test_resubmission_with_same_key_returns_existing_application() -> None:
 
 
 def test_submission_is_refused_while_dossier_is_incomplete() -> None:
+    # REQ-FUN-009: полнота данных до подачи
     world = World()
     user = world.register()
     company_id = world.company_for(user)
@@ -443,6 +450,7 @@ def test_director_name_mismatch_blocks_submission() -> None:
 
 
 def test_offer_for_good_company_is_suitable() -> None:
+    # REQ-FUN-014
     world = World()
     user = world.register()
     dossier = loaded(world, user, world.onboard(user))

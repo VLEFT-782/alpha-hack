@@ -2,12 +2,19 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from app.web import auth_routes, company_routes, offer_routes
 from app.web.deps import LoginRequired, WebDeps
 from app.web.render import STATIC_DIR, page_context, render
 
 HX_REQUEST = "HX-Request"
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+}
 ERROR_TITLES = {
     status.HTTP_403_FORBIDDEN: "Страница устарела",
     status.HTTP_404_NOT_FOUND: "Не найдено",
@@ -30,9 +37,17 @@ def _http_error(request: Request, error: Exception) -> Response:
     return page
 
 
+async def _security_headers(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
 def mount_web(app: FastAPI, deps: WebDeps) -> None:
     """Подключает страницы кабинета к приложению."""
     app.state.web = deps
+    app.add_middleware(BaseHTTPMiddleware, dispatch=_security_headers)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(auth_routes.router)
     app.include_router(company_routes.router)

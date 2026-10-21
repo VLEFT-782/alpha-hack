@@ -12,12 +12,34 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  mocks:
+    build: ./backend
+    command:
+      - uvicorn
+      - app.mocks.application:build_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)"]
+      interval: 10s
+      timeout: 8s
+      retries: 3
+      start_period: 5s
   server:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://alpha:${POSTGRES_PASSWORD:-example-local-password}@db:5432/alpha
+      REGISTRY_URL: http://mocks:8001
+      BUREAU_URL: http://mocks:8001
+      SEED_DEMO: "1"
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
     depends_on:
       db:
+        condition: service_healthy
+      mocks:
         condition: service_healthy
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
