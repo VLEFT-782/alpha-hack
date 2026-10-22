@@ -39,6 +39,7 @@ def build_web_module() -> WebModule:
         clock=clock,
         ids=ids,
         products=products,
+        extended_process=settings.extended_process,
     )
     client = new_client()
     worker_runtime = WorkerRuntime(
@@ -48,6 +49,7 @@ def build_web_module() -> WebModule:
         clock=clock,
         ids=ids,
         products=products,
+        extended_process=settings.extended_process,
     )
     deps = WebDeps(
         rt=runtime,

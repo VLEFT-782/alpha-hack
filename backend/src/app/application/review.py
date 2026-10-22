@@ -9,6 +9,7 @@ from uuid import UUID
 from app.application.audit import AuditDraft, actor_of
 from app.application.lifecycle import (
     CHANGED_ELSEWHERE,
+    EXTENDED_ONLY,
     Change,
     Moved,
     advance,
@@ -19,7 +20,7 @@ from app.application.results import Forbidden, NoAccess, Refused
 from app.application.runtime import Runtime
 from app.domain.audit import AuditAction, AuditEvent
 from app.domain.base import InvariantError, require, value_object
-from app.domain.credit import Application, ApplicationStatus, Product
+from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import Company, User, UserRole
 from app.domain.facts import FactCode
 from app.domain.money import Money, TermMonths
@@ -98,6 +99,7 @@ class BankCard:
     decision: AutoDecision | None
     monthly_revenue: Decimal
     suggestion: Money | None
+    extended: bool = False
 
     @property
     def payment_share(self) -> Decimal | None:
@@ -173,10 +175,13 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
         return NoAccess()
     product = next((p for p in rt.products if p.code == application.product_code), None)
     data = decision_input(application, product) if product else None
-    decision = decide(data) if data else None
     revenue = data.monthly_revenue if data else Decimal(0)
+    # Правила автоматического решения и подсказка суммы нужны только расширенному режиму.
+    decision = decide(data) if data and rt.extended_process else None
     suggestion = (
-        suggest_amount(product, application.terms, revenue) if product and revenue > 0 else None
+        suggest_amount(product, application.terms, revenue)
+        if product and revenue > 0 and rt.extended_process
+        else None
     )
     return BankCard(
         application=application,
@@ -189,6 +194,7 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
         decision=decision,
         monthly_revenue=revenue,
         suggestion=suggestion,
+        extended=rt.extended_process,
     )
 
 
@@ -270,17 +276,32 @@ def _decided(rt: Runtime, application: Application, decision: OfficerDecision) -
     return _counter(rt, application, decision, base)
 
 
-def _counter(
-    rt: Runtime, application: Application, decision: OfficerDecision, base: Application
-) -> Change | Refused:
+def _counter_terms(
+    rt: Runtime, application: Application, decision: OfficerDecision
+) -> Terms | Refused:
+    """Условия «других условий» для заявки; отказ, если режим выключен или условия неверны."""
     product = next((p for p in rt.products if p.code == application.product_code), None)
-    if product is None or decision.amount is None or decision.term is None:
-        return Refused(reason="Для других условий нужен продукт из каталога, сумма и срок")
-    if not product.fits(decision.amount, decision.term):
-        return Refused(reason="Сумма или срок вне пределов продукта")
+    problem = None
+    if not rt.extended_process:
+        problem = EXTENDED_ONLY
+    elif product is None or decision.amount is None or decision.term is None:
+        problem = "Для других условий нужен продукт из каталога, сумма и срок"
+    elif not product.fits(decision.amount, decision.term):
+        problem = "Сумма или срок вне пределов продукта"
+    if problem is not None or product is None or decision.amount is None or decision.term is None:
+        return Refused(reason=problem or "Для других условий нужны сумма и срок")
     offer = terms_for(product, application.risk_points, decision.amount, decision.term)
     if offer.amount == application.amount and offer.term == application.term:
         return Refused(reason="Другие условия должны отличаться от запрошенных")
+    return offer
+
+
+def _counter(
+    rt: Runtime, application: Application, decision: OfficerDecision, base: Application
+) -> Change | Refused:
+    offer = _counter_terms(rt, application, decision)
+    if isinstance(offer, Refused):
+        return offer
     after = replace(
         base, status=ApplicationStatus.COUNTER_OFFER, offer=offer, client_note=decision.note.strip()
     )

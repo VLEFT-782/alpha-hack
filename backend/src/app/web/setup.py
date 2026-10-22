@@ -32,7 +32,7 @@ ERROR_TITLES = MappingProxyType(
         status.HTTP_413_CONTENT_TOO_LARGE: "Слишком большой файл",
     }
 )
-MAX_BODY_BYTES = 3 * 1024 * 1024
+MAX_BODY_BYTES = 11 * 1024 * 1024
 
 
 def _login_required(request: Request, _error: Exception) -> Response:
@@ -63,8 +63,8 @@ def _http_error(request: Request, error: Exception) -> Response:
 async def _security_headers(request: Request, call_next: RequestResponseEndpoint) -> Response:
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
-        # Тело больше разрешённого не принимается вовсе: файл до 2 МБ плюс поля формы.
-        return PlainTextResponse("Файл больше 2 МБ", status.HTTP_413_CONTENT_TOO_LARGE)
+        # Тело больше разрешённого не принимается вовсе: файл до 10 МиБ плюс поля формы.
+        return PlainTextResponse("Файл больше 10 МиБ", status.HTTP_413_CONTENT_TOO_LARGE)
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)

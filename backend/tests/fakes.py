@@ -333,6 +333,8 @@ class FakeTickets:
         self._tables = tables
 
     def add(self, ticket: Ticket) -> None:
+        if any(t.user_id == ticket.user_id for t in self._tables.tickets):
+            raise DuplicateError
         self._tables.tickets.append(ticket)
 
     def save(self, ticket: Ticket, expected_version: int) -> bool:

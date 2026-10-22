@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Новая компания · Альфа Шанс{% endblock %}
 {% block content %}
-<section class="card">
+<section class="card form-card">
   <h1>Добавить компанию</h1>
   <p class="muted">Введите ИНН: 10 цифр у организации, 12 у индивидуального предпринимателя.</p>
   {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
@@ -26,7 +26,7 @@
     </div>
   </form>
 </section>
-<section class="card test-inns">
+<section class="card test-inns help-card">
   <details>
     <summary>Тестовые ИНН для демонстрации (данные синтетические)</summary>
     <div class="table-scroll">

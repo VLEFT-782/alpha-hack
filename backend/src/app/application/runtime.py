@@ -6,13 +6,19 @@ from app.ports.services import BureauSource, Clock, IdSource, PasswordHasher, Re
 
 @value_object
 class Runtime:
-    """Всё внешнее, что нужно сценариям веб-части: хранилище, часы, хэширование, каталог."""
+    """Всё внешнее, что нужно сценариям веб-части: хранилище, часы, хэширование, каталог.
+
+    `extended_process` включает расширения сверх согласованного MVP банковской фичи: автоматические
+    решения, вероятность одобрения, другие условия, договор и выдачу (ADR-0017). По умолчанию
+    выключен: все заявки рассматривает специалист, исходы только «одобрить» и «отказать».
+    """
 
     storage: Storage
     hasher: PasswordHasher
     clock: Clock
     ids: IdSource
     products: tuple[Product, ...]
+    extended_process: bool = False
 
 
 @value_object
@@ -25,3 +31,4 @@ class WorkerRuntime:
     clock: Clock
     ids: IdSource
     products: tuple[Product, ...] = ()
+    extended_process: bool = False

@@ -194,7 +194,7 @@ support_tickets = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Index("ix_support_tickets_status_created", "status", "created_at"),
-    Index("ix_support_tickets_user", "user_id", "created_at"),
+    Index("uq_support_tickets_user", "user_id", unique=True),
 )
 
 attachments = Table(

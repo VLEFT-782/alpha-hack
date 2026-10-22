@@ -11,13 +11,13 @@ from app.domain.money import KOPECK, Money
 from app.logic.readiness import BlockerKind, ConsentState, SourceState
 from app.logic.snapshot import Snapshot
 from app.web.labels import (
-    CLIENT_STATUS,
     CLIENT_STEPS,
     HISTORY_LABELS,
     STATUS_LABELS,
     STEP_OF_STATUS,
     WAITING_FOR_BANK,
     StatusLabel,
+    client_status_label,
     date_text,
     money_text,
     role_label,
@@ -225,6 +225,7 @@ class ApplicationView:
     contract_number: str
     can_withdraw: bool
     is_owner: bool
+    extended: bool
 
     @property
     def a(self) -> Application:
@@ -250,7 +251,14 @@ class ApplicationView:
 
     @property
     def can_sign(self) -> bool:
-        return self.application.status is ApplicationStatus.APPROVED and self.is_owner
+        approved = self.application.status is ApplicationStatus.APPROVED
+        return approved and self.is_owner and self.extended
+
+    @property
+    def calculating_text(self) -> str:
+        if self.extended:
+            return "Рассчитываем вероятность одобрения…"
+        return "Заявка принята и передаётся специалисту…"
 
     @property
     def is_stopped(self) -> bool:
@@ -284,7 +292,9 @@ def product_title(products: tuple[Product, ...], code: str) -> str:
     return next((p.title for p in products if p.code == code), code)
 
 
-def build_application_view(card: ApplicationCard, products: tuple[Product, ...]) -> ApplicationView:
+def build_application_view(
+    card: ApplicationCard, products: tuple[Product, ...], *, extended: bool
+) -> ApplicationView:
     application = card.application
     offer = application.offer
     return ApplicationView(
@@ -292,7 +302,7 @@ def build_application_view(card: ApplicationCard, products: tuple[Product, ...])
         company_id=card.company.id,
         title=card.title,
         product_title=product_title(products, application.product_code),
-        status=CLIENT_STATUS[application.status],
+        status=client_status_label(application.status, extended=extended),
         steps=_steps(application.status),
         polling=application.status in WAITING_FOR_BANK,
         totals=totals_of(application.terms),
@@ -302,4 +312,5 @@ def build_application_view(card: ApplicationCard, products: tuple[Product, ...])
         and application.status not in FINAL_STATUSES
         and can_move(application.status, ApplicationStatus.WITHDRAWN, ActorKind.CLIENT),
         is_owner=card.is_owner,
+        extended=extended,
     )

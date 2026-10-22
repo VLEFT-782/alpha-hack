@@ -1,13 +1,13 @@
 {
   "info": {
     "name": "Альфа Шанс: сквозной сценарий",
-    "description": "Коллекция для ручной проверки API (REQ-DOC-004). Запускайте папки по порядку (Collection Runner или по одному запросу). Переменная baseUrl указывает на сервер, поднятый по README; учётные записи синтетические. Паузы перед некоторыми запросами ждут фоновую обработку: загрузку реестра и БКИ, автоматическое решение, выдачу. Описание вызовов: docs/architecture/api.md.",
+    "description": "Коллекция для ручной проверки API (REQ-DOC-004). Рассчитана на расширенный режим процесса: сервер запускают с PROCESS_EXTENDED=1 (по умолчанию все заявки идут специалисту, автоматических решений, вероятности, договора и выдачи нет). Запускайте папки по порядку (Collection Runner или по одному запросу). Переменная baseUrl указывает на сервер, поднятый по README; учётные записи синтетические. Паузы перед некоторыми запросами ждут фоновую обработку: загрузку реестра и БКИ, автоматическое решение, выдачу. Описание вызовов: docs/architecture/api.md.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://localhost:8000"
+      "value": "http://localhost:18000"
     },
     {
       "key": "clientEmail",
@@ -19,11 +19,11 @@
     },
     {
       "key": "officerEmail",
-      "value": "officer@example.ru"
+      "value": "credit@example.ru"
     },
     {
       "key": "officerPassword",
-      "value": "example-officer-password"
+      "value": "example-demo-password"
     },
     {
       "key": "supportEmail",
@@ -31,7 +31,7 @@
     },
     {
       "key": "supportPassword",
-      "value": "example-support-password"
+      "value": "example-demo-password"
     },
     {
       "key": "innGood",
@@ -641,6 +641,10 @@
               {
                 "key": "Authorization",
                 "value": "Bearer {{clientToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
             "url": {
@@ -655,6 +659,10 @@
                 "{{applicationGood}}",
                 "sign"
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"agree\": true\n}"
             }
           },
           "event": [
@@ -1399,6 +1407,10 @@
               {
                 "key": "Authorization",
                 "value": "Bearer {{clientToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
             "url": {
@@ -1413,6 +1425,10 @@
                 "{{applicationManual}}",
                 "sign"
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"agree\": true\n}"
             }
           },
           "event": [

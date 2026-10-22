@@ -26,11 +26,13 @@
 </section>
 <section class="card">
   <h2>Оценка и правила</h2>
-  <p>Оценка риска <strong>{{ a.risk_points }} из 100</strong>{% if a.probability is not none %}, вероятность одобрения <strong>{{ a.probability }}%</strong>{% endif %}.</p>
+  <p>Оценка риска <strong>{{ a.risk_points }} из 100</strong>{% if a.probability is not none %}, ориентировочная вероятность одобрения <strong>{{ a.probability }}%</strong>{% endif %}.</p>
   {% if a.risk_reasons %}<p class="small muted">Что повлияло на оценку: {{ a.risk_reasons|join('; ') }}.</p>{% endif %}
   {% if card.decision %}
     <p class="small"><strong>Почему не решено автоматически / основание:</strong></p>
     <ul class="small">{% for reason in card.decision.bank_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+  {% else %}
+    <p class="small muted">Автоматических решений нет: каждую заявку рассматривает специалист. Оценка риска помогает, но не решает за вас.</p>
   {% endif %}
   <p class="small">Среднемесячная выручка: {{ card.monthly_revenue|money }}{% if card.payment_share is not none %}; платёж — {{ card.payment_share|percent }} выручки{% endif %}.</p>
 </section>
@@ -49,10 +51,11 @@
         <label>Исход</label>
         <div class="radio-row">
           <label><input type="radio" name="outcome" value="approve" required> Одобрить</label>
-          <label><input type="radio" name="outcome" value="counter"> Предложить другие условия</label>
+          {% if card.extended %}<label><input type="radio" name="outcome" value="counter"> Предложить другие условия</label>{% endif %}
           <label><input type="radio" name="outcome" value="reject"> Отказать</label>
         </div>
       </div>
+      {% if card.extended %}
       <div class="grid-2">
         <div class="field">
           <label for="amount">Сумма для других условий, ₽</label>
@@ -64,8 +67,9 @@
           <input id="term" name="term" type="number" min="1" max="120" value="{{ a.term.value }}">
         </div>
       </div>
+      {% endif %}
       <div class="field">
-        <label for="note">Пояснение для клиента <span class="hint">(обязательно для отказа и других условий; простыми словами, без внутренних причин)</span></label>
+        <label for="note">Основание и пояснение для клиента <span class="hint">(обязательно для отказа{% if card.extended %} и других условий{% endif %}; простыми словами, без внутренних причин)</span></label>
         <textarea id="note" name="note" rows="3" maxlength="1000"></textarea>
       </div>
       <div class="actions">

@@ -3,25 +3,27 @@
 {% block content %}
 {% set d = details_override if details_override is defined else view.details %}
 {% set f = finance_override if finance_override is defined else view.finance %}
-<section>
-  <p class="small"><a href="/cabinet">← Мои компании</a></p>
-  <h1>{{ view.title }}</h1>
-  <p class="muted">ИНН {{ view.inn }}</p>
-  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
-  {% if not view.is_owner %}<div class="notice">Вы участник компании: данные можно смотреть и дополнять, а согласие на запрос в БКИ и заявку оформляет владелец.</div>{% endif %}
-  {% if view.name_mismatch %}
-    <div class="notice">ФИО в учётной записи не совпадает с реестром. Если вы меняли фамилию, напишите в поддержку и приложите документ.
-      <div class="actions"><a class="button" href="/support?topic=name_correction">Написать в поддержку</a></div></div>
-  {% endif %}
-  {% if applications %}
-    <p class="small">Заявки по компании: {% for item in applications %}<a href="/applications/{{ item.application.id }}">{{ item.application.amount|money }} — {{ client_status[item.application.status].title }}</a>{% if not loop.last %}; {% endif %}{% endfor %}</p>
-  {% endif %}
+<section class="page-heading company-heading">
+  <div>
+    <p class="small"><a href="/cabinet">← Мои компании</a></p>
+    <h1>{{ view.title }}</h1>
+    <p class="muted">ИНН {{ view.inn }}</p>
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+    {% if not view.is_owner %}<div class="notice">Вы участник компании: данные можно смотреть и дополнять, а согласие на запрос в БКИ и заявку оформляет владелец.</div>{% endif %}
+    {% if view.name_mismatch %}
+      <div class="notice">ФИО в учётной записи не совпадает с реестром. Если вы меняли фамилию, напишите в поддержку и приложите документ.
+        <div class="actions"><a class="button" href="/support?topic=name_correction">Написать в поддержку</a></div></div>
+    {% endif %}
+    {% if applications %}
+      <p class="small">Заявки по компании: {% for item in applications %}<a href="/applications/{{ item.application.id }}">{{ item.application.amount|money }} — {{ client_status[item.application.status].title }}</a>{% if not loop.last %}; {% endif %}{% endfor %}</p>
+    {% endif %}
+  </div>
 </section>
 
 {% include "_progress.html" %}
 
 {% if not view.stop %}
-<section class="card {% if view.details_filled %}done{% endif %}">
+<section class="card step-card {% if view.details_filled %}done{% endif %}">
   <h2>2. Сведения о компании</h2>
   <form method="post" action="/companies/{{ view.company_id }}/details">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -61,7 +63,7 @@
   </form>
 </section>
 
-<section class="card {% if view.consent.value == 'given' %}done{% elif not view.confirmed %}locked{% endif %}">
+<section class="card step-card {% if view.consent.value == 'given' %}done{% elif not view.confirmed %}locked{% endif %}">
   <h2>3. Согласие на запрос кредитной истории</h2>
   {% if not view.confirmed %}
     <p class="muted">Станет доступно после подтверждения компании.</p>
@@ -84,7 +86,7 @@
   {% endif %}
 </section>
 
-<section class="card {% if view.finance_filled %}done{% endif %}">
+<section class="card step-card {% if view.finance_filled %}done{% endif %}">
   <h2>4. Финансы</h2>
   <form method="post" action="/companies/{{ view.company_id }}/finance">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -129,7 +131,7 @@
   </form>
 </section>
 
-<section class="card {% if not view.offers_available %}locked{% endif %}">
+<section class="card step-card {% if not view.offers_available %}locked{% endif %}">
   <h2>5. Подбор продукта</h2>
   {% if view.offers_available %}
     <p>Двигайте сумму и срок и сразу смотрите, какие продукты подходят.</p>
@@ -141,7 +143,7 @@
 {% endif %}
 
 {% if members is not none %}
-<section class="card">
+<section class="card step-card">
   <h2>Кто работает с компанией</h2>
   <ul class="clean">
     {% for m in members %}

@@ -26,7 +26,7 @@ from app.domain.support import (
     TicketTopic,
     find_content_type,
 )
-from app.ports.repositories import Repositories
+from app.ports.repositories import DuplicateError, Repositories
 
 UNSAFE_FILENAME = re.compile(r"[^\w\-. ()]")
 DEFAULT_FILENAME = "document"
@@ -165,9 +165,30 @@ def _add_message(rt: Runtime, repos: Repositories, user: User, post: Post) -> Me
     return message
 
 
-def open_ticket(rt: Runtime, user: User, new: NewTicket) -> SupportResult:
-    if user.is_staff:
-        return Forbidden()
+def _reopen(rt: Runtime, repos: Repositories, user: User, ticket: Ticket) -> Ticket | None:
+    """Новое сообщение клиента открывает закрытый чат; первоначальное время создания остаётся."""
+    if ticket.is_open:
+        return ticket
+    reopened = replace(
+        ticket,
+        status=TicketStatus.OPEN,
+        assignee_id=None,
+        version=ticket.version + 1,
+        updated_at=rt.clock.now(),
+    )
+    if not repos.tickets.save(reopened, ticket.version):
+        return None
+    draft = AuditDraft(
+        action=AuditAction.TICKET_REOPENED,
+        summary="Обращение открыто повторно новым сообщением клиента",
+        ticket_id=ticket.id,
+        subject_user_id=ticket.user_id,
+    )
+    write_audit(repos, rt.ids, reopened.updated_at, actor_of(user), draft)
+    return reopened
+
+
+def _create_ticket(rt: Runtime, repos: Repositories, user: User, new: NewTicket) -> Ticket:
     now = rt.clock.now()
     ticket = Ticket(
         id=rt.ids.new_id(),
@@ -178,16 +199,40 @@ def open_ticket(rt: Runtime, user: User, new: NewTicket) -> SupportResult:
         created_at=now,
         updated_at=now,
     )
+    repos.tickets.add(ticket)
+    draft = AuditDraft(
+        action=AuditAction.TICKET_OPENED,
+        summary=f"Открыто обращение: {ticket.subject}",
+        ticket_id=ticket.id,
+        subject_user_id=user.id,
+    )
+    write_audit(repos, rt.ids, now, actor_of(user), draft)
+    return ticket
+
+
+def _post_in_chat(rt: Runtime, user: User, new: NewTicket) -> Ticket | None:
+    """Один чат на клиента: есть обращение, сообщение идёт в него; нет, создаётся новое."""
     with rt.storage.transaction() as repos:
-        repos.tickets.add(ticket)
-        draft = AuditDraft(
-            action=AuditAction.TICKET_OPENED,
-            summary=f"Открыто обращение: {ticket.subject}",
-            ticket_id=ticket.id,
-            subject_user_id=user.id,
+        existing = next(iter(repos.tickets.list_for_user(user.id)), None)
+        ticket = (
+            _reopen(rt, repos, user, existing) if existing else _create_ticket(rt, repos, user, new)
         )
-        write_audit(repos, rt.ids, now, actor_of(user), draft)
+        if ticket is None:
+            return None
         _add_message(rt, repos, user, Post(ticket=ticket, text=new.text, upload=new.upload))
+    return ticket
+
+
+def open_ticket(rt: Runtime, user: User, new: NewTicket) -> SupportResult:
+    """Клиент пишет в поддержку: у клиента одно обращение, повторное письмо дописывает его."""
+    if user.is_staff:
+        return Forbidden()
+    try:
+        ticket = _post_in_chat(rt, user, new)
+    except DuplicateError:
+        ticket = _post_in_chat(rt, user, new)
+    if ticket is None:
+        return Refused(reason=CHANGED_ELSEWHERE)
     return TicketSaved(ticket=ticket)
 
 
@@ -237,6 +282,16 @@ def get_ticket(rt: Runtime, user: User, ticket_id: UUID) -> TicketView | NoAcces
         )
 
 
+def _message_problem(user: User, ticket: Ticket) -> Refused | None:
+    if not _is_support(user):
+        return None
+    if not ticket.is_open:
+        return Refused(reason="Обращение закрыто: ответить можно после нового письма клиента")
+    if ticket.assignee_id != user.id:
+        return Refused(reason="Сначала возьмите обращение в работу")
+    return None
+
+
 def post_message(
     rt: Runtime, user: User, ticket_id: UUID, text: str, upload: Upload | None
 ) -> SupportResult:
@@ -244,12 +299,12 @@ def post_message(
         ticket = repos.tickets.find_by_id(ticket_id)
         if ticket is None or not _visible(user, ticket):
             return NoAccess()
-        if not ticket.is_open:
-            return Refused(reason="Обращение закрыто. Откройте новое, если вопрос остался.")
-        if _is_support(user) and ticket.assignee_id != user.id:
-            return Refused(reason="Сначала возьмите обращение в работу")
-        _add_message(rt, repos, user, Post(ticket=ticket, text=text, upload=upload))
-    return TicketSaved(ticket=ticket)
+        problem = _message_problem(user, ticket)
+        current = None if problem else _reopen(rt, repos, user, ticket)
+        if problem is None and current is not None:
+            _add_message(rt, repos, user, Post(ticket=current, text=text, upload=upload))
+            return TicketSaved(ticket=current)
+    return problem or Refused(reason=CHANGED_ELSEWHERE)
 
 
 def support_queue(rt: Runtime, staff: User) -> SupportQueue | Forbidden:

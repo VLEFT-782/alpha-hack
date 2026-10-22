@@ -14,25 +14,42 @@
 {% endfor %}
 {% if applications %}
 <section class="card">
-  <h2>Мои заявки</h2>
+  <h2>Последние заявки</h2>
   <ul class="clean">
-    {% for item in applications %}
+    {% for item in applications[:3] %}
       {% set a = item.application %}
       <li><a href="/applications/{{ a.id }}">{{ item.title }}: {{ a.amount|money }} на {{ a.term.value }} мес.</a>
-        <span class="badge {{ client_status[a.status].tone }}">{{ client_status[a.status].title }}</span>
-        <span class="muted small">{{ a.created_at|datetime_ru }}</span></li>
+        <span class="badge {{ client_status[a.status].tone }}">{{ client_status[a.status].title }}</span></li>
     {% endfor %}
   </ul>
+  <p class="small"><a href="/applications">Все заявки →</a></p>
 </section>
 {% endif %}
-<section>
-  <h1>Мои компании</h1>
-  <p class="muted">Добавьте компанию по ИНН: данные подтянутся из реестра, вводить их заново не нужно.</p>
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">Кабинет предпринимателя</p>
+    <h1>Мои компании</h1>
+    <p class="muted">Добавьте компанию по ИНН: данные подтянутся из реестра, вводить их заново не нужно.</p>
+  </div>
+  <a class="button" href="/companies/new">Добавить компанию</a>
 </section>
+<section class="hero">
+  <div class="hero-copy">
+    <p class="eyebrow">Кредит для бизнеса</p>
+    <h2>Подберите условия для вашей компании</h2>
+    <p>Заполните сведения о компании и посмотрите подходящие предложения.</p>
+  </div>
+  <div class="hero-art" aria-hidden="true"><span></span><span></span><span></span></div>
+</section>
+<section class="section-heading"><h2>Ваши компании</h2><p class="muted">Состояние досье и готовность к подаче</p></section>
+<div class="company-list">
 {% for item in companies %}
-<section class="card">
-  <h2><a href="/companies/{{ item.company.id }}">{{ item.title }}</a></h2>
-  <p class="muted small">ИНН {{ item.company.inn.value }}</p>
+<section class="card company-card">
+  <div class="company-icon" aria-hidden="true">{{ item.title[0] }}</div>
+  <div class="company-copy">
+    <h2><a href="/companies/{{ item.company.id }}">{{ item.title }}</a></h2>
+    <p class="muted small">ИНН {{ item.company.inn.value }}</p>
+  </div>
   {% if item.stop %}
     <span class="badge bad">{{ item.stop }}</span>
   {% elif item.can_submit %}
@@ -40,16 +57,15 @@
   {% else %}
     <span class="badge warn">Нужно шагов: {{ item.blockers_count }}</span>
   {% endif %}
-  <div class="actions">
-    <a class="button secondary" href="/companies/{{ item.company.id }}">Открыть</a>
-  </div>
+  <a class="company-open" href="/companies/{{ item.company.id }}">Открыть <span aria-hidden="true">→</span></a>
 </section>
 {% else %}
-<section class="card">
-  <p>Компаний пока нет.</p>
+<section class="card empty-state">
+  <div class="empty-icon" aria-hidden="true">＋</div>
+  <h2>Компаний пока нет</h2>
+  <p class="muted">Добавьте компанию по ИНН, чтобы начать подбор предложения.</p>
+  <a class="button" href="/companies/new">Добавить компанию</a>
 </section>
 {% endfor %}
-<div class="actions">
-  <a class="button" href="/companies/new">Добавить компанию</a>
 </div>
 {% endblock %}

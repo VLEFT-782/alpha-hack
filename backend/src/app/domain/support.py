@@ -12,7 +12,7 @@ from app.domain.base import require, value_object
 MAX_SUBJECT_LENGTH = 120
 MAX_MESSAGE_LENGTH = 4000
 MAX_FILENAME_LENGTH = 120
-MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 FILENAME_PATTERN = re.compile(r"^[\w\-. ()]+$")
 
 # Тип файла определяется по первым байтам, а не по имени или заголовку браузера.
@@ -102,7 +102,7 @@ class Attachment:
             and FILENAME_PATTERN.match(self.filename) is not None,
             "Имя файла: буквы, цифры, пробел, точка, дефис и скобки, до 120 знаков",
         )
-        require(0 < len(self.content) <= MAX_ATTACHMENT_BYTES, "Файл от 1 байта до 2 МБ")
+        require(0 < len(self.content) <= MAX_ATTACHMENT_BYTES, "Файл от 1 байта до 10 МиБ")
         signature = SIGNATURES.get(self.content_type)
         require(
             signature is not None and self.content.startswith(signature),

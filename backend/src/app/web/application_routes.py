@@ -16,7 +16,7 @@ from app.application.lifecycle import (
     sign_contract,
     withdraw_application,
 )
-from app.application.queries import ApplicationCard, get_application
+from app.application.queries import ApplicationCard, get_application, list_applications
 from app.application.results import NoAccess
 from app.application.runtime import Runtime
 from app.domain.credit import ApplicationStatus
@@ -41,9 +41,18 @@ def _card(deps: Deps, auth: ClientAuth, application_id: UUID) -> ApplicationCard
 def _page(
     deps: Deps, request: Request, auth: ClientAuth, card: ApplicationCard, error: str | None = None
 ) -> HTMLResponse:
-    view = build_application_view(card, deps.rt.products)
+    view = build_application_view(card, deps.rt.products, extended=deps.rt.extended_process)
     code = status.HTTP_409_CONFLICT if error else status.HTTP_200_OK
     return render(deps, request, "application.html", page_context(auth, v=view, error=error), code)
+
+
+@router.get("/applications", include_in_schema=False)
+def applications_page(request: Request, deps: Deps, auth: ClientAuth) -> HTMLResponse:
+    titles = {product.code: product.title for product in deps.rt.products}
+    context = page_context(
+        auth, applications=list_applications(deps.rt, auth.user), product_titles=titles
+    )
+    return render(deps, request, "applications.html", context)
 
 
 @router.get("/applications/{application_id}", include_in_schema=False)
@@ -57,7 +66,9 @@ def application_page(
 def application_status(
     request: Request, deps: Deps, auth: ClientAuth, application_id: UUID
 ) -> HTMLResponse:
-    view = build_application_view(_card(deps, auth, application_id), deps.rt.products)
+    view = build_application_view(
+        _card(deps, auth, application_id), deps.rt.products, extended=deps.rt.extended_process
+    )
     return render(deps, request, "_application_status.html", page_context(auth, v=view))
 
 
@@ -114,9 +125,9 @@ def decline_offer(
 @router.get("/applications/{application_id}/contract", include_in_schema=False)
 def contract_page(request: Request, deps: Deps, auth: ClientAuth, application_id: UUID) -> Response:
     card = _card(deps, auth, application_id)
-    if card.application.status is not ApplicationStatus.APPROVED:
+    if card.application.status is not ApplicationStatus.APPROVED or not deps.rt.extended_process:
         return RedirectResponse(f"/applications/{application_id}", status_code=SEE_OTHER)
-    view = build_application_view(card, deps.rt.products)
+    view = build_application_view(card, deps.rt.products, extended=deps.rt.extended_process)
     return render(deps, request, "contract.html", page_context(auth, v=view, error=None))
 
 
@@ -130,7 +141,9 @@ def sign(
 ) -> Response:
     check_csrf(auth, form.csrf)
     if form.agree != SIGN_CONFIRMATION:
-        view = build_application_view(_card(deps, auth, application_id), deps.rt.products)
+        view = build_application_view(
+            _card(deps, auth, application_id), deps.rt.products, extended=deps.rt.extended_process
+        )
         error = "Подтвердите, что ознакомились с условиями договора"
         context = page_context(auth, v=view, error=error)
         return render(deps, request, "contract.html", context, status.HTTP_400_BAD_REQUEST)

@@ -1,25 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Поддержка · Альфа Шанс{% endblock %}
 {% block content %}
-<section>
-  <h1>Чат поддержки</h1>
-  <p class="muted">Переписка остаётся в кабинете: ответ можно прочитать здесь или при следующем входе.</p>
-  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+<section class="page-heading">
+  <div>
+    <h1>Чат поддержки</h1>
+    <p class="muted">Переписка остаётся в кабинете: ответ можно прочитать здесь или при следующем входе. У вас один чат, новые сообщения дописываются в него.</p>
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  </div>
 </section>
-{% if tickets %}
 <section class="card">
-  <h2>Мои обращения</h2>
-  <ul class="clean">
-    {% for t in tickets %}
-      <li><a href="/support/{{ t.id }}">{{ t.subject }}</a>
-        <span class="badge {% if t.is_open %}warn{% else %}ok{% endif %}">{% if t.is_open %}Открыто{% else %}Закрыто{% endif %}</span>
-        <span class="muted small">{{ t.created_at|datetime_ru }}</span></li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-<section class="card">
-  <h2>Новое обращение</h2>
+  <h2>Первое письмо в поддержку</h2>
   <form method="post" action="/support" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field">
@@ -38,7 +28,7 @@
       <textarea id="text" name="text" rows="4" maxlength="4000" required>{% if topic == 'name_correction' %}ФИО в кабинете не совпадает с реестром. Прикладываю подтверждающий документ.{% endif %}</textarea>
     </div>
     <div class="field">
-      <label for="file">Файл <span class="hint">(PDF, PNG или JPEG до 2 МБ; для исправления ФИО — паспорт или свидетельство)</span></label>
+      <label for="file">Файл <span class="hint">(PDF, PNG или JPEG до 10 МиБ; для исправления ФИО — паспорт или свидетельство)</span></label>
       <input id="file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
     </div>
     <p class="hint">Данные в демонстрации синтетические: прикладывайте только тестовые файлы.</p>

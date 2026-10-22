@@ -36,13 +36,14 @@ services:
       BUREAU_URL: http://mocks:8001
       SEED_DEMO: "1"
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      PROCESS_EXTENDED: ${PROCESS_EXTENDED:-0}
     depends_on:
       db:
         condition: service_healthy
       mocks:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${APP_PORT:-8000}:8000"
+      - "127.0.0.1:${APP_PORT:-18000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=10)"]
       interval: 10s

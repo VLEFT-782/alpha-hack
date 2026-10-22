@@ -1,4 +1,5 @@
 import re
+from html import unescape
 from uuid import UUID
 
 import pytest
@@ -349,6 +350,60 @@ def test_application_is_created_and_shown() -> None:
     assert page.status_code == 200
     assert "В обработке" in page.text
     assert APPLICATION_URL.search(browser.location(response)) is not None
+
+
+def test_applications_list_shows_submitted_application() -> None:
+    # REQ-FUN-005: клиент видит свои заявки и их текущий статус.
+    browser, company = finished_path(World())
+    offers = f"/companies/{company}/offers"
+    response = browser.client.post(
+        f"/companies/{company}/applications",
+        data={
+            "csrf": browser.csrf(offers),
+            "product_code": "working-capital",
+            "amount": "1000000",
+            "term": "24",
+            "request_key": "k-web-list-1",
+        },
+    )
+    application_url = browser.location(response)
+    listing = browser.client.get("/applications")
+    assert listing.status_code == 200
+    assert "Мои заявки" in listing.text
+    assert 'ООО "Ромашка"' in unescape(listing.text)
+    assert "В обработке" in listing.text
+    assert application_url in listing.text
+
+
+def test_applications_list_is_empty_without_submissions() -> None:
+    # REQ-FUN-005: пустой список не подменяется демоданными.
+    browser = signed_in(World())
+    listing = browser.client.get("/applications")
+    assert listing.status_code == 200
+    assert "Заявок пока нет" in listing.text
+    assert "Добавить компанию" in listing.text
+
+
+def test_applications_list_does_not_expose_another_users_submissions() -> None:
+    # REQ-FUN-005: список ограничен компаниями с активным членством.
+    world = World()
+    owner, company = finished_path(world)
+    offers = f"/companies/{company}/offers"
+    owner.client.post(
+        f"/companies/{company}/applications",
+        data={
+            "csrf": owner.csrf(offers),
+            "product_code": "working-capital",
+            "amount": "1000000",
+            "term": "24",
+            "request_key": "k-web-list-2",
+        },
+    )
+    stranger = signed_in(world, email="stranger@example.ru")
+    listing = stranger.client.get("/applications")
+    assert listing.status_code == 200
+    assert "Заявок пока нет" in listing.text
+    assert 'ООО "Ромашка"' not in listing.text
 
 
 def test_double_submit_returns_the_same_application() -> None:

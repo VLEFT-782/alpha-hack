@@ -9,10 +9,8 @@ from app.ports.repositories import DuplicateError
 DEMO_EMAIL = "anna@example.ru"
 DEMO_PASSWORD = "example-demo-password"  # noqa: S105 — публичный пароль демо-пользователя
 DEMO_PHONE = "+7 900 000-00-00"
-OFFICER_EMAIL = "officer@example.ru"
-OFFICER_PASSWORD = "example-officer-password"  # noqa: S105 — публичный пароль демо-сотрудника
+OFFICER_EMAIL = "credit@example.ru"
 SUPPORT_EMAIL = "support@example.ru"
-SUPPORT_PASSWORD = "example-support-password"  # noqa: S105 — публичный пароль демо-сотрудника
 
 
 @value_object
@@ -26,13 +24,13 @@ class StaffAccount:
 STAFF = (
     StaffAccount(
         email=OFFICER_EMAIL,
-        password=OFFICER_PASSWORD,
+        password=DEMO_PASSWORD,
         name=PersonName(last_name="Кредитова", first_name="Ольга", patronymic="Игоревна"),
         role=UserRole.CREDIT_OFFICER,
     ),
     StaffAccount(
         email=SUPPORT_EMAIL,
-        password=SUPPORT_PASSWORD,
+        password=DEMO_PASSWORD,
         name=PersonName(last_name="Помогаев", first_name="Сергей", patronymic="Павлович"),
         role=UserRole.SUPPORT,
     ),

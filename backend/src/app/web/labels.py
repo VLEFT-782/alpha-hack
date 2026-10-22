@@ -157,6 +157,23 @@ CLIENT_STATUS = MappingProxyType(
         ),
     }
 )
+APPROVED_NO_CLOSING = StatusLabel(
+    title="Одобрена",
+    tone="ok",
+    next_step=(
+        "Оформление договора и выдача в этой версии прототипа не моделируются: "
+        "для подписания договора обратитесь в банк."
+    ),
+)
+
+
+def client_status_label(status: ApplicationStatus, *, extended: bool) -> StatusLabel:
+    """Подпись статуса для клиента; одобренная заявка без расширенного режима заканчивается там."""
+    if status is ApplicationStatus.APPROVED and not extended:
+        return APPROVED_NO_CLOSING
+    return CLIENT_STATUS[status]
+
+
 BANK_STATUS = MappingProxyType(
     {
         _S.IN_PROCESSING: StatusLabel(title="Автоматическая оценка", tone="warn", next_step=""),
@@ -187,6 +204,7 @@ AUDIT_LABELS = MappingProxyType(
     {
         AuditAction.APPLICATION_SUBMITTED: "Заявка подана",
         AuditAction.AUTO_DECISION: "Автоматическое решение",
+        AuditAction.SENT_TO_REVIEW: "Передана специалисту",
         AuditAction.REVIEW_TAKEN: "Взята в работу",
         AuditAction.REVIEW_RELEASED: "Возвращена в очередь",
         AuditAction.APPROVED: "Одобрена",
@@ -200,6 +218,7 @@ AUDIT_LABELS = MappingProxyType(
         AuditAction.TICKET_TAKEN: "Обращение взято",
         AuditAction.TICKET_RETURNED: "Обращение возвращено в очередь",
         AuditAction.TICKET_CLOSED: "Обращение закрыто",
+        AuditAction.TICKET_REOPENED: "Обращение открыто повторно",
         AuditAction.MESSAGE_SENT: "Сообщение",
         AuditAction.NAME_CORRECTED: "Исправлено ФИО",
         AuditAction.ACCESS_REQUESTED: "Запрос доступа",

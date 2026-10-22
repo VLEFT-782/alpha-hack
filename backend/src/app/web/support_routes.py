@@ -65,7 +65,6 @@ def _list_page(
 ) -> HTMLResponse:
     context = page_context(
         auth,
-        tickets=list_my_tickets(deps.rt, auth.user),
         error=error,
         topic=topic,
         name_subject=NAME_SUBJECT,
@@ -75,7 +74,11 @@ def _list_page(
 
 
 @router.get("/support", include_in_schema=False)
-def support_list(request: Request, deps: Deps, auth: ClientAuth, topic: str = "") -> HTMLResponse:
+def support_list(request: Request, deps: Deps, auth: ClientAuth, topic: str = "") -> Response:
+    """У клиента один чат: он есть, открываем его; нет, показываем форму первого письма."""
+    mine = list_my_tickets(deps.rt, auth.user)
+    if mine:
+        return RedirectResponse(_client_url(mine[0].id), status_code=SEE_OTHER)
     return _list_page(deps, request, auth, None, topic)
 
 

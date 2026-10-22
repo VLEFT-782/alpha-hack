@@ -109,19 +109,30 @@ def _find_product(products: tuple[Product, ...], code: str) -> Product | None:
     return next((product for product in products if product.code == code), None)
 
 
-def _auto_decision(application: Application, product: Product | None) -> AutoDecision:
+def _to_review(reason: str) -> AutoDecision:
+    return AutoDecision(
+        outcome=AutoOutcome.MANUAL,
+        probability=None,
+        client_note=WAIT_NOTE,
+        bank_reasons=(reason,),
+    )
+
+
+def _auto_decision(
+    application: Application, product: Product | None, *, extended: bool
+) -> AutoDecision:
+    if not extended:
+        return _to_review(NO_AUTO_DECISIONS)
     if product is None:
-        return AutoDecision(
-            outcome=AutoOutcome.MANUAL,
-            probability=None,
-            client_note=WAIT_NOTE,
-            bank_reasons=(NO_PRODUCT_REASON,),
-        )
+        return _to_review(NO_PRODUCT_REASON)
     return decide(decision_input(application, product))
 
 
 def _decide(rt: WorkerRuntime, repos: Repositories, application: Application) -> bool:
-    decision = _auto_decision(application, _find_product(rt.products, application.product_code))
+    product = _find_product(rt.products, application.product_code)
+    decision = _auto_decision(application, product, extended=rt.extended_process)
+    if not rt.extended_process:
+        return _send_to_review(rt, repos, application, decision)
     after = replace(
         advance(application, rt.clock.now()),
         status=OUTCOME_STATUS[decision.outcome],
@@ -141,6 +152,23 @@ def _decide(rt: WorkerRuntime, repos: Repositories, application: Application) ->
     return commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
 
 
+def _send_to_review(
+    rt: WorkerRuntime, repos: Repositories, application: Application, decision: AutoDecision
+) -> bool:
+    """Согласованный MVP: автоматических решений нет, каждая заявка идёт в очередь специалиста."""
+    after = replace(
+        advance(application, rt.clock.now()),
+        status=ApplicationStatus.MANUAL_REVIEW,
+        probability=None,
+        client_note=decision.client_note,
+    )
+    summary = f"Заявка передана специалисту. Оценка риска {application.risk_points}"
+    audit = AuditDraft(
+        action=AuditAction.SENT_TO_REVIEW, summary=summary, reason="; ".join(decision.bank_reasons)
+    )
+    return commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
+
+
 def _disburse(rt: WorkerRuntime, repos: Repositories, application: Application) -> bool:
     after = replace(
         advance(application, rt.clock.now()),
@@ -155,6 +183,8 @@ def _disburse(rt: WorkerRuntime, repos: Repositories, application: Application) 
 type Step = Callable[[WorkerRuntime, Repositories, Application], bool]
 RECOVERABLE = (InvariantError, ArithmeticError)
 FAILED_REASON = "Автоматическое решение не удалось рассчитать: нужно решение специалиста"
+NO_AUTO_DECISIONS = "Автоматических решений нет: каждую заявку рассматривает специалист"
+EXTENDED_ONLY = "Эта возможность входит в расширенный режим процесса и сейчас выключена"
 
 
 def _one(rt: WorkerRuntime, status: ApplicationStatus, delay: timedelta, step: Step) -> UUID | None:
@@ -320,6 +350,8 @@ class Acknowledgement:
 def sign_contract(
     rt: Runtime, user: User, application_id: UUID, acknowledgement: Acknowledgement
 ) -> MoveResult:
+    if not rt.extended_process:
+        return Refused(reason=EXTENDED_ONLY)
     if not acknowledgement.read_terms:
         return Refused(reason="Подтвердите, что ознакомились с условиями договора")
     move = ClientMove(

@@ -5,7 +5,7 @@
     </ol>
     <p><span class="badge {{ v.status.tone }}">{{ v.status.title }}</span></p>
     {% if v.is_calculating %}
-      <p><strong>Рассчитываем вероятность одобрения…</strong></p>
+      <p><strong>{{ v.calculating_text }}</strong></p>
     {% elif v.shows_probability %}
       <p class="probability"><strong>{{ v.a.probability }}%</strong> ориентировочная вероятность одобрения</p>
     {% endif %}

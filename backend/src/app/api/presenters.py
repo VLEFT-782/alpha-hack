@@ -24,7 +24,13 @@ from app.domain.credit import Application, OfferVerdict, Suitable, Terms
 from app.domain.dossier import User
 from app.domain.facts import definition_of
 from app.domain.support import Ticket
-from app.web.labels import AUDIT_LABELS, BANK_STATUS, CLIENT_STATUS, GRADE_LABELS, fact_value_text
+from app.web.labels import (
+    AUDIT_LABELS,
+    BANK_STATUS,
+    GRADE_LABELS,
+    client_status_label,
+    fact_value_text,
+)
 from app.web.views import build_company_view
 
 
@@ -108,8 +114,8 @@ def terms_out(terms: Terms) -> TermsOut:
     )
 
 
-def application_out(application: Application, title: str) -> ApplicationOut:
-    label = CLIENT_STATUS[application.status]
+def application_out(application: Application, title: str, *, extended: bool) -> ApplicationOut:
+    label = client_status_label(application.status, extended=extended)
     return ApplicationOut(
         id=application.id,
         company_id=application.company_id,
@@ -143,7 +149,7 @@ def history_out(line: HistoryLine) -> HistoryOut:
 def bank_out(card: BankCard) -> BankApplicationOut:
     application = card.application
     return BankApplicationOut(
-        application=application_out(application, card.title),
+        application=application_out(application, card.title, extended=card.extended),
         bank_status_title=BANK_STATUS[application.status].title,
         inn=card.company.inn.value,
         assignee=card.assignee_name,

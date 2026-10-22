@@ -437,7 +437,7 @@ def _json(content: RefusalOut | ApplicationOut, code: int) -> Response:
 
 
 def _application_json(rt: Runtime, user: User, created: Application) -> ApplicationOut:
-    return application_out(created, _title(rt, user, created.id))
+    return application_out(created, _title(rt, user, created.id), extended=rt.extended_process)
 
 
 def _title(rt: Runtime, user: User, application_id: UUID) -> str:
@@ -456,7 +456,7 @@ def _title(rt: Runtime, user: User, application_id: UUID) -> str:
 )
 def applications(deps: Deps, auth: ClientApi) -> list[ApplicationOut]:
     return [
-        application_out(item.application, item.title)
+        application_out(item.application, item.title, extended=deps.rt.extended_process)
         for item in list_applications(deps.rt, auth.user)
     ]
 
@@ -472,7 +472,7 @@ def application(deps: Deps, auth: ClientApi, application_id: UUID) -> Applicatio
     card = get_application(deps.rt, auth.user, application_id)
     if isinstance(card, NoAccess):
         raise not_found()
-    return application_out(card.application, card.title)
+    return application_out(card.application, card.title, extended=deps.rt.extended_process)
 
 
 def _move(rt: Runtime, user: User, application_id: UUID, result: MoveResult) -> ApplicationOut:
@@ -480,7 +480,9 @@ def _move(rt: Runtime, user: User, application_id: UUID, result: MoveResult) -> 
         raise not_found()
     if not isinstance(result, Moved):
         raise conflict(result.reason)
-    return application_out(result.application, _title(rt, user, application_id))
+    return application_out(
+        result.application, _title(rt, user, application_id), extended=rt.extended_process
+    )
 
 
 MOVE_RESPONSES: dict[int | str, dict[str, object]] = {

@@ -778,19 +778,22 @@ class PgTickets:
         self._connection = connection
 
     def add(self, ticket: Ticket) -> None:
-        self._connection.execute(
-            insert(tables.support_tickets).values(
-                id=ticket.id,
-                user_id=ticket.user_id,
-                topic=ticket.topic.value,
-                subject=ticket.subject,
-                status=ticket.status.value,
-                assignee_id=ticket.assignee_id,
-                version=ticket.version,
-                created_at=ticket.created_at,
-                updated_at=ticket.updated_at,
+        try:
+            self._connection.execute(
+                insert(tables.support_tickets).values(
+                    id=ticket.id,
+                    user_id=ticket.user_id,
+                    topic=ticket.topic.value,
+                    subject=ticket.subject,
+                    status=ticket.status.value,
+                    assignee_id=ticket.assignee_id,
+                    version=ticket.version,
+                    created_at=ticket.created_at,
+                    updated_at=ticket.updated_at,
+                )
             )
-        )
+        except IntegrityError as error:
+            _duplicate_or_raise(error)
 
     def save(self, ticket: Ticket, expected_version: int) -> bool:
         result = self._connection.execute(

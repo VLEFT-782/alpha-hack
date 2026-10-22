@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from alembic import command
 from sqlalchemy import Engine, text
 from world import LLC_INN, PASSWORD, World
 
@@ -28,6 +29,7 @@ from app.domain.facts import FactCode
 from app.domain.identity import parse_email, parse_person_name, parse_phone
 from app.domain.money import Money, TermMonths
 from app.ports.repositories import DuplicateError
+from app.storage.migrate import alembic_config
 from app.storage.postgres import PostgresStorage
 
 NEED = NeedRequest(amount=Money(amount=Decimal(1_000_000)), term=TermMonths(value=24))
@@ -149,3 +151,65 @@ def test_registration_result_type(postgres_engine: Engine) -> None:
     world = pg_world(postgres_engine)
     result = register_user(world.rt, _registration())
     assert isinstance(result, Registered)
+
+
+def test_migration_resolves_duplicates_from_older_schema(postgres_engine: Engine) -> None:
+    # База, созданная до ограничений «одна открытая заявка» и «одно обращение на клиента».
+    world = pg_world(postgres_engine)
+    user = world.register()
+    company_id = world.onboard(user)
+    original = world.submit(user, company_id)
+    config = alembic_config()
+    with postgres_engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0002")
+        columns = [
+            row[0]
+            for row in connection.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'applications' AND column_name NOT IN "
+                    "('id', 'request_key', 'created_at')"
+                )
+            )
+        ]
+        listed = ", ".join(columns)
+        connection.execute(
+            text(
+                f"INSERT INTO applications (id, request_key, created_at, {listed}) "  # noqa: S608
+                f"SELECT gen_random_uuid(), 'k-2', created_at + interval '1 minute', {listed} "
+                "FROM applications"
+            )
+        )
+        for ticket, message in (("t1", "m1"), ("t2", "m2")):
+            connection.execute(
+                text(
+                    "INSERT INTO support_tickets (id, user_id, topic, subject, status, version, "
+                    "created_at, updated_at) VALUES (gen_random_uuid(), :user, 'question', :s, "
+                    "'open', 1, now(), now())"
+                ),
+                {"user": user.id, "s": ticket},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO support_messages (id, ticket_id, author_id, author_kind, text, "
+                    "created_at) SELECT gen_random_uuid(), id, :user, 'client', :m, now() "
+                    "FROM support_tickets WHERE subject = :s"
+                ),
+                {"user": user.id, "m": message, "s": ticket},
+            )
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+    with postgres_engine.connect() as connection:
+        tickets = connection.execute(text("SELECT subject FROM support_tickets")).scalars().all()
+        in_kept = connection.execute(text("SELECT count(*) FROM support_messages")).scalar_one()
+        open_count = connection.execute(
+            text("SELECT count(*) FROM applications WHERE status NOT IN ('withdrawn', 'rejected')")
+        ).scalar_one()
+        older = connection.execute(
+            text("SELECT status FROM applications WHERE id = :id"), {"id": original.id}
+        ).scalar_one()
+    assert len(tickets) == 1
+    assert in_kept == 2
+    assert open_count == 1
+    assert older == "withdrawn"

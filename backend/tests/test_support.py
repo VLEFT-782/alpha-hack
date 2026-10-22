@@ -29,6 +29,7 @@ from app.application.support import (
     TicketSaved,
     Upload,
     clean_filename,
+    close_ticket,
     correct_name,
     get_attachment,
     get_ticket,
@@ -104,10 +105,9 @@ def test_other_client_cannot_read_ticket_or_file(world: World) -> None:
 
 
 def test_queue_is_oldest_first_and_return_keeps_order(world: World) -> None:
-    client = world.register()
-    first = ticket(world, client)
+    first = ticket(world, world.register())
     world.clock.advance(timedelta(minutes=1))
-    second = ticket(world, client)
+    second = ticket(world, world.register("boris@example.ru"))
     support = world.staff(UserRole.SUPPORT, "support@example.ru")
     take_ticket(world.rt, support, first)
     queue = support_queue(world.rt, support)
@@ -255,3 +255,37 @@ def test_invitation_to_unknown_address_looks_the_same(world: World) -> None:
     company_id = world.onboard(owner)
     result = invite_member(world.rt, owner, company_id, parse_email("nobody@example.ru"))
     assert isinstance(result, Saved)
+
+
+def test_client_has_one_chat_and_new_letter_goes_into_it(world: World) -> None:
+    client = world.register()
+    first = ticket(world, client)
+    again = open_ticket(
+        world.rt,
+        client,
+        NewTicket(topic=TicketTopic.QUESTION, subject="Другая тема", text="Ещё вопрос"),
+    )
+    assert isinstance(again, TicketSaved)
+    assert again.ticket.id == first
+    assert len(world.tables.tickets) == 1
+    assert len(world.tables.messages) == 2
+
+
+def test_client_message_reopens_closed_chat_and_keeps_priority(world: World) -> None:
+    client = world.register()
+    ticket_id = ticket(world, client)
+    created_at = world.tables.tickets[0].created_at
+    support = world.staff(UserRole.SUPPORT, "support@example.ru")
+    take_ticket(world.rt, support, ticket_id)
+    assert isinstance(close_ticket(world.rt, support, ticket_id), TicketSaved)
+    assert isinstance(post_message(world.rt, support, ticket_id, "Ответ", None), Refused)
+    world.clock.advance(timedelta(hours=2))
+    assert isinstance(post_message(world.rt, client, ticket_id, "Ещё вопрос", None), TicketSaved)
+    reopened = world.tables.tickets[0]
+    assert reopened.is_open
+    assert reopened.assignee_id is None
+    assert reopened.created_at == created_at
+    queue = support_queue(world.rt, support)
+    assert not isinstance(queue, Forbidden)
+    assert [item.ticket.id for item in queue.waiting] == [ticket_id]
+    assert AuditAction.TICKET_REOPENED in [e.action for e in world.tables.audit]

@@ -1,5 +1,5 @@
 <div id="progress" {% if view.polling %}hx-get="/companies/{{ view.company_id }}/progress" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
-  <section class="card {% if view.confirmed %}done{% endif %}">
+  <section class="card progress-card {% if view.confirmed %}done{% endif %}">
     <h2>1. Компания в реестре</h2>
     {% if view.stop %}
       <div class="error" role="alert">{{ view.stop }}</div>
@@ -32,7 +32,7 @@
     {% endif %}
   </section>
 
-  <section class="card">
+  <section class="card readiness-card">
     <h2>Что осталось до подачи заявки</h2>
     {% for notice in view.notices %}<div class="notice">{{ notice }}</div>{% endfor %}
     {% if view.can_submit %}

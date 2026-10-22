@@ -100,7 +100,7 @@ def good_bureau() -> BureauFound:
 
 
 class World:
-    def __init__(self, storage: Storage | None = None) -> None:
+    def __init__(self, storage: Storage | None = None, *, extended_process: bool = True) -> None:
         if storage is None:
             self._fake: FakeStorage | None = FakeStorage()
             self.storage: Storage = self._fake
@@ -117,6 +117,7 @@ class World:
             clock=self.clock,
             ids=self.ids,
             products=load_products(),
+            extended_process=extended_process,
         )
         self.worker = WorkerRuntime(
             storage=self.storage,
@@ -125,6 +126,7 @@ class World:
             clock=self.clock,
             ids=self.ids,
             products=self.rt.products,
+            extended_process=extended_process,
         )
         self.registry.replies[LLC_INN.value] = llc_record()
         self.bureau.replies[LLC_INN.value] = good_bureau()

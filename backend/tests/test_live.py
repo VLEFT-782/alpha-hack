@@ -2,6 +2,8 @@
 
 Запускается, только если задан SMOKE_BASE_URL, например http://127.0.0.1:8000.
 Сервер должен работать с моками источников и демо-пользователем (SEED_DEMO=1).
+Сценарии до выдачи и коллекция запросов идут в расширенном режиме процесса: сервер запускают
+с PROCESS_EXTENDED=1, а тестам сообщают об этом переменной SMOKE_EXTENDED=1.
 """
 
 import json
@@ -19,6 +21,7 @@ from app.application.demo import DEMO_EMAIL, DEMO_PASSWORD
 from app.mocks.scenarios import SCENARIOS
 
 BASE_URL_VARIABLE = "SMOKE_BASE_URL"
+EXTENDED_VARIABLE = "SMOKE_EXTENDED"
 TIMEOUT_SECONDS = 40
 POLL_SECONDS = 1.0
 CSRF = re.compile(r'name="csrf" value="([^"]+)"')
@@ -29,6 +32,11 @@ SEE_OTHER = 303
 
 def scenario_inn(prefix: str) -> str:
     return next(s.inn for s in SCENARIOS if s.description.startswith(prefix))
+
+
+def require_extended() -> None:
+    if os.environ.get(EXTENDED_VARIABLE) != "1":
+        pytest.skip(f"{EXTENDED_VARIABLE}=1 не задана: сценарий для расширенного режима процесса")
 
 
 @pytest.fixture
@@ -79,7 +87,7 @@ def test_static_files_are_served(client: httpx.Client) -> None:
     assert client.get("/static/app.css").status_code == 200
 
 
-def test_happy_path_ends_with_an_application(client: httpx.Client) -> None:
+def submit_application(client: httpx.Client) -> str:
     page = open_company(client, scenario_inn("Обычное ООО"))
     wait_for(client, page, "Основной ОКВЭД")
     post(client, f"{page}/confirm", page)
@@ -110,6 +118,21 @@ def test_happy_path_ends_with_an_application(client: httpx.Client) -> None:
     assert created.status_code == SEE_OTHER
     application = created.headers["location"]
     assert "В обработке" in client.get(application).text
+    return application
+
+
+def test_default_mode_sends_the_application_to_a_specialist(client: httpx.Client) -> None:
+    if os.environ.get(EXTENDED_VARIABLE) == "1":
+        pytest.skip(f"{EXTENDED_VARIABLE}=1: сервер в расширенном режиме")
+    application = submit_application(client)
+    page = wait_for(client, application, "Ожидайте решения")
+    assert "Перейти к оформлению" not in page
+    assert "вероятность" not in page
+
+
+def test_extended_path_ends_with_disbursement(client: httpx.Client) -> None:
+    require_extended()
+    application = submit_application(client)
     wait_for(client, application, "Перейти к оформлению")
     contract = f"{application}/contract"
     signed = post(client, f"{application}/sign", contract, agree="on")
@@ -187,6 +210,7 @@ def _walk(items: list[Item]) -> list[Item]:
 
 def test_request_collection_passes_against_server() -> None:
     # REQ-DOC-004: коллекция проходит целиком на запущенном сервере.
+    require_extended()
     base = os.environ.get(BASE_URL_VARIABLE)
     if not base:
         pytest.skip(f"{BASE_URL_VARIABLE} не задана: проверка запущенного сервера пропущена")

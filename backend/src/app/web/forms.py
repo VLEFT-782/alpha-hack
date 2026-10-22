@@ -369,12 +369,12 @@ def message_form(
 
 
 def read_upload(file: UploadFile | None) -> Upload | None:
-    """Файл из формы; пустое поле значит «без файла». Больше 2 МБ не читается целиком."""
+    """Файл из формы; пустое поле значит «без файла». Больше 10 МиБ не читается целиком."""
     if file is None or not file.filename:
         return None
     content = file.file.read(MAX_ATTACHMENT_BYTES + 1)
     if not content:
         return None
     if len(content) > MAX_ATTACHMENT_BYTES:
-        raise FieldError("file", "Файл больше 2 МБ")
+        raise FieldError("file", "Файл больше 10 МиБ")
     return Upload(filename=file.filename, content=content)

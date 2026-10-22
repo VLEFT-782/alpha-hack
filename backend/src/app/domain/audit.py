@@ -14,6 +14,7 @@ MAX_REASON_LENGTH = 1000
 class AuditAction(StrEnum):
     APPLICATION_SUBMITTED = "application_submitted"
     AUTO_DECISION = "auto_decision"
+    SENT_TO_REVIEW = "sent_to_review"
     REVIEW_TAKEN = "review_taken"
     REVIEW_RELEASED = "review_released"
     APPROVED = "approved"
@@ -27,6 +28,7 @@ class AuditAction(StrEnum):
     TICKET_TAKEN = "ticket_taken"
     TICKET_RETURNED = "ticket_returned"
     TICKET_CLOSED = "ticket_closed"
+    TICKET_REOPENED = "ticket_reopened"
     MESSAGE_SENT = "message_sent"
     NAME_CORRECTED = "name_corrected"
     ACCESS_REQUESTED = "access_requested"
