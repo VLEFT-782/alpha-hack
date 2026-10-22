@@ -59,6 +59,8 @@
       <div class="actions"><a class="button secondary" href="/support">Спросить в чате поддержки</a></div>
     {% elif v.status.title == 'В обработке' %}
       <div class="actions"><a class="button secondary" href="/support">Задать вопрос в чате поддержки</a></div>
+    {% else %}
+      <div class="actions"><a class="button secondary" href="/applications">Все мои заявки</a><a class="button secondary" href="/support">Чат поддержки</a></div>
     {% endif %}
 
     {% if v.can_withdraw %}

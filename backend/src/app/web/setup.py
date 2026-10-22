@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from app.application.accounts import AuthContext, find_auth
+from app.domain.base import InvariantError
 from app.observability.http import REQUEST_ID_HEADER, request_id_of
 from app.web import (
     application_routes,
@@ -52,15 +53,29 @@ def _wrong_section(request: Request, error: Exception) -> Response:
     return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
 
+def _error_page(request: Request, title: str, message: str, code: int) -> HTMLResponse:
+    deps = request.app.state.web
+    context = page_context(_known_user(request, deps), title=title, message=message)
+    page: HTMLResponse = render(deps, request, "error.html", context, code)
+    return page
+
+
+def _invalid_data(request: Request, error: Exception) -> Response:
+    """Данные не прошли проверку предметной области: API отвечает 422, страница — 400 с выходом."""
+    if request.url.path.startswith(API_PREFIX):
+        return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+    return _error_page(
+        request, "Данные не прошли проверку", str(error), status.HTTP_400_BAD_REQUEST
+    )
+
+
 def _http_error(request: Request, error: Exception) -> Response:
     if not isinstance(error, HTTPException):
         raise error
     if request.url.path.startswith(API_PREFIX):
         return JSONResponse({"detail": error.detail}, error.status_code, headers=error.headers)
-    deps = request.app.state.web
     title = ERROR_TITLES.get(error.status_code, "Что-то пошло не так")
-    context = page_context(None, title=title, message=str(error.detail))
-    page: HTMLResponse = render(deps, request, "error.html", context, error.status_code)
+    page = _error_page(request, title, str(error.detail), error.status_code)
     for name, value in (error.headers or {}).items():
         page.headers[name] = value
     return page
@@ -106,7 +121,14 @@ async def _security_headers(request: Request, call_next: RequestResponseEndpoint
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
         # Тело больше разрешённого не принимается вовсе: файл до 10 МиБ плюс поля формы.
-        return PlainTextResponse("Файл больше 10 МиБ", status.HTTP_413_CONTENT_TOO_LARGE)
+        if request.url.path.startswith(API_PREFIX):
+            return PlainTextResponse("Файл больше 10 МиБ", status.HTTP_413_CONTENT_TOO_LARGE)
+        return _error_page(
+            request,
+            ERROR_TITLES[status.HTTP_413_CONTENT_TOO_LARGE],
+            "Файл больше 10 МиБ. Уменьшите его или пришлите частями.",
+            status.HTTP_413_CONTENT_TOO_LARGE,
+        )
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
@@ -128,4 +150,5 @@ def mount_web(app: FastAPI, deps: WebDeps) -> None:
     app.add_exception_handler(LoginRequired, _login_required)
     app.add_exception_handler(WrongSection, _wrong_section)
     app.add_exception_handler(HTTPException, _http_error)
+    app.add_exception_handler(InvariantError, _invalid_data)
     app.add_exception_handler(Exception, _unexpected_error)
