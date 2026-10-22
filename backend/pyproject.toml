@@ -1,0 +1,70 @@
+[project]
+name = "alpha-hack-backend"
+version = "0.1.0"
+description = "Сервер кредитного конвейера Альфа Шанс"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi==0.153.0",
+  "uvicorn==0.54.0",
+  "sqlalchemy==2.1.5",
+  "psycopg[binary]==3.3.6",
+  "jinja2==3.1.6",
+  "python-multipart==0.0.32",
+  "alembic==1.20.0",
+  "httpx==0.28.1",
+]
+
+[dependency-groups]
+dev = ["pytest==9.1.1", "ruff==0.17.1", "mypy==2.4.0"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "UP", "B", "A", "C4", "SIM", "RET", "C90", "PL", "BLE", "TRY", "DTZ", "S", "ANN", "FBT", "ERA", "T20", "PT", "PGH", "RUF", "G", "PTH", "ARG", "PERF", "LOG", "TID", "TD", "FIX", "SLF", "PIE", "RSE", "ISC", "INP"]
+ignore = ["TRY003", "ANN401", "RUF001", "RUF002", "RUF003", "TD001", "TD002", "FIX002"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"dataclasses.dataclass".msg = "Используйте app.domain.base.value_object."
+"typing.Any".msg = "Опишите тип."
+"typing.cast".msg = "Исправьте типы."
+"collections.namedtuple".msg = "Используйте value_object."
+"typing.NamedTuple".msg = "Используйте value_object."
+"unittest.mock".msg = "Используйте Fake."
+"pickle".msg = "pickle запрещён."
+"copy.deepcopy".msg = "Объекты неизменяемы."
+"pydantic".msg = "Pydantic допустим только в api (ADR-0010)."
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-args = 5
+max-statements = 30
+max-returns = 4
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "ANN", "ARG", "INP001"]
+"src/app/domain/base.py" = ["TID251"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+mypy_path = "src"
+disallow_any_explicit = true
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_untyped_calls = false

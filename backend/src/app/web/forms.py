@@ -1,0 +1,380 @@
+from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
+from typing import Annotated
+
+from fastapi import File, Form, Query, UploadFile
+
+from app.application.accounts import Password, RegistrationData
+from app.application.forms import RawCompanyDetails, RawFinanceForm
+from app.application.offers import NeedBounds, default_need
+from app.application.support import Upload
+from app.domain.base import InvariantError, value_object
+from app.domain.credit import NeedRequest
+from app.domain.identity import (
+    Email,
+    Inn,
+    parse_email,
+    parse_inn,
+    parse_person_name,
+    parse_phone,
+)
+from app.domain.money import Money, TermMonths
+from app.domain.support import MAX_ATTACHMENT_BYTES
+
+CHECKED = "on"
+
+
+class FieldError(Exception):
+    """Поле формы заполнено неверно; message показывается клиенту."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+        self.message = message
+
+
+def guard[T](field: str, make: Callable[[], T]) -> T:
+    try:
+        return make()
+    except InvariantError as error:
+        raise FieldError(field, str(error)) from error
+
+
+@value_object
+class RegistrationForm:
+    token: str
+    email: str
+    password: str
+    last_name: str
+    first_name: str
+    patronymic: str
+    phone: str
+    consent: str
+
+
+def registration_form(  # noqa: PLR0913 — поля формы перечисляются в сигнатуре зависимости
+    *,
+    form_token: Annotated[str, Form()] = "",
+    email: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    last_name: Annotated[str, Form()] = "",
+    first_name: Annotated[str, Form()] = "",
+    patronymic: Annotated[str, Form()] = "",
+    phone: Annotated[str, Form()] = "",
+    consent: Annotated[str, Form()] = "",
+) -> RegistrationForm:
+    return RegistrationForm(
+        token=form_token,
+        email=email,
+        password=password,
+        last_name=last_name,
+        first_name=first_name,
+        patronymic=patronymic,
+        phone=phone,
+        consent=consent,
+    )
+
+
+def parse_registration(form: RegistrationForm) -> RegistrationData:
+    email = guard("email", lambda: parse_email(form.email))
+    password = guard("password", lambda: Password(value=form.password))
+    name = guard(
+        "name", lambda: parse_person_name(form.last_name, form.first_name, form.patronymic)
+    )
+    phone = guard("phone", lambda: parse_phone(form.phone))
+    if form.consent != CHECKED:
+        raise FieldError("consent", "Нужно согласие на обработку персональных данных")
+    return RegistrationData(email=email, password=password, name=name, phone=phone)
+
+
+@value_object
+class LoginForm:
+    token: str
+    email: str
+    password: str
+
+
+def login_form(
+    *,
+    form_token: Annotated[str, Form()] = "",
+    email: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+) -> LoginForm:
+    return LoginForm(token=form_token, email=email, password=password)
+
+
+def parse_login_email(form: LoginForm) -> Email:
+    return guard("email", lambda: parse_email(form.email))
+
+
+@value_object
+class CsrfForm:
+    csrf: str
+
+
+def csrf_form(csrf: Annotated[str, Form()] = "") -> CsrfForm:
+    return CsrfForm(csrf=csrf)
+
+
+@value_object
+class InnForm:
+    csrf: str
+    inn: str
+
+
+def inn_form(
+    csrf: Annotated[str, Form()] = "",
+    inn: Annotated[str, Form()] = "",
+) -> InnForm:
+    return InnForm(csrf=csrf, inn=inn)
+
+
+def parse_inn_field(form: InnForm) -> Inn:
+    return guard("inn", lambda: parse_inn(form.inn))
+
+
+@value_object
+class DetailsForm:
+    csrf: str
+    raw: RawCompanyDetails
+
+
+def details_form(
+    *,
+    csrf: Annotated[str, Form()] = "",
+    role: Annotated[str, Form()] = "",
+    city: Annotated[str, Form()] = "",
+    employees: Annotated[str, Form()] = "",
+    tax_system: Annotated[str, Form()] = "",
+) -> DetailsForm:
+    raw = RawCompanyDetails(role=role, city=city, employees=employees, tax_system=tax_system)
+    return DetailsForm(csrf=csrf, raw=raw)
+
+
+@value_object
+class FinanceForm:
+    csrf: str
+    raw: RawFinanceForm
+
+
+def finance_form(  # noqa: PLR0913 — поля формы перечисляются в сигнатуре зависимости
+    *,
+    csrf: Annotated[str, Form()] = "",
+    revenue_12m: Annotated[str, Form()] = "",
+    revenue_previous_12m: Annotated[str, Form()] = "",
+    has_tax_debt: Annotated[str, Form()] = "",
+    has_loans: Annotated[str, Form()] = "",
+    monthly_payments: Annotated[str, Form()] = "",
+    debt_balance: Annotated[str, Form()] = "",
+) -> FinanceForm:
+    raw = RawFinanceForm(
+        revenue_12m=revenue_12m,
+        revenue_previous_12m=revenue_previous_12m,
+        has_tax_debt=has_tax_debt,
+        has_loans=has_loans,
+        monthly_payments=monthly_payments,
+        debt_balance=debt_balance,
+    )
+    return FinanceForm(csrf=csrf, raw=raw)
+
+
+@value_object
+class ConsentForm:
+    csrf: str
+    decision: str
+
+
+def consent_form(
+    csrf: Annotated[str, Form()] = "",
+    decision: Annotated[str, Form()] = "",
+) -> ConsentForm:
+    return ConsentForm(csrf=csrf, decision=decision)
+
+
+@value_object
+class SubmissionForm:
+    csrf: str
+    product_code: str
+    amount: str
+    term: str
+    request_key: str
+
+
+def submission_form(
+    *,
+    csrf: Annotated[str, Form()] = "",
+    product_code: Annotated[str, Form()] = "",
+    amount: Annotated[str, Form()] = "",
+    term: Annotated[str, Form()] = "",
+    request_key: Annotated[str, Form()] = "",
+) -> SubmissionForm:
+    return SubmissionForm(
+        csrf=csrf,
+        product_code=product_code,
+        amount=amount,
+        term=term,
+        request_key=request_key,
+    )
+
+
+def parse_need_strict(amount: str, term: str) -> NeedRequest:
+    def make_amount() -> Money:
+        try:
+            return Money(amount=Decimal(amount))
+        except InvalidOperation as error:
+            raise InvariantError("Сумма указана неверно") from error
+
+    def make_term() -> TermMonths:
+        try:
+            return TermMonths(value=int(term))
+        except ValueError as error:
+            raise InvariantError("Срок указан неверно") from error
+
+    return NeedRequest(amount=guard("amount", make_amount), term=guard("term", make_term))
+
+
+@value_object
+class NeedQuery:
+    amount: str
+    term: str
+
+
+def need_query(
+    amount: Annotated[str, Query()] = "",
+    term: Annotated[str, Query()] = "",
+) -> NeedQuery:
+    return NeedQuery(amount=amount, term=term)
+
+
+def parse_need_tolerant(query: NeedQuery, bounds: NeedBounds) -> NeedRequest:
+    """Ползунки: неверное или выходящее за границы значение заменяется ближайшим допустимым."""
+    default = default_need(bounds)
+    try:
+        amount = Decimal(query.amount) if query.amount else default.amount.amount
+        term = int(query.term) if query.term else default.term.value
+    except (InvalidOperation, ValueError):
+        return default
+    if not amount.is_finite():
+        return default
+    amount = min(max(amount, bounds.min_amount.amount), bounds.max_amount.amount)
+    term = min(max(term, bounds.min_term.value), bounds.max_term.value)
+    return NeedRequest(amount=Money(amount=amount), term=TermMonths(value=term))
+
+
+@value_object
+class SignForm:
+    csrf: str
+    agree: str
+
+
+def sign_form(
+    csrf: Annotated[str, Form()] = "",
+    agree: Annotated[str, Form()] = "",
+) -> SignForm:
+    return SignForm(csrf=csrf, agree=agree)
+
+
+@value_object
+class DecisionForm:
+    csrf: str
+    outcome: str
+    note: str
+    amount: str
+    term: str
+
+
+def decision_form(
+    *,
+    csrf: Annotated[str, Form()] = "",
+    outcome: Annotated[str, Form()] = "",
+    note: Annotated[str, Form()] = "",
+    amount: Annotated[str, Form()] = "",
+    term: Annotated[str, Form()] = "",
+) -> DecisionForm:
+    return DecisionForm(csrf=csrf, outcome=outcome, note=note, amount=amount, term=term)
+
+
+@value_object
+class EmailForm:
+    csrf: str
+    email: str
+
+
+def email_form(
+    csrf: Annotated[str, Form()] = "",
+    email: Annotated[str, Form()] = "",
+) -> EmailForm:
+    return EmailForm(csrf=csrf, email=email)
+
+
+@value_object
+class NameForm:
+    csrf: str
+    last_name: str
+    first_name: str
+    patronymic: str
+    reason: str
+
+
+def name_form(
+    *,
+    csrf: Annotated[str, Form()] = "",
+    last_name: Annotated[str, Form()] = "",
+    first_name: Annotated[str, Form()] = "",
+    patronymic: Annotated[str, Form()] = "",
+    reason: Annotated[str, Form()] = "",
+) -> NameForm:
+    return NameForm(
+        csrf=csrf,
+        last_name=last_name,
+        first_name=first_name,
+        patronymic=patronymic,
+        reason=reason,
+    )
+
+
+@value_object
+class TicketForm:
+    csrf: str
+    topic: str
+    subject: str
+    text: str
+    file: UploadFile | None
+
+
+def ticket_form(
+    *,
+    csrf: Annotated[str, Form()] = "",
+    topic: Annotated[str, Form()] = "",
+    subject: Annotated[str, Form()] = "",
+    text: Annotated[str, Form()] = "",
+    file: Annotated[UploadFile | None, File()] = None,
+) -> TicketForm:
+    return TicketForm(csrf=csrf, topic=topic, subject=subject, text=text, file=file)
+
+
+@value_object
+class MessageForm:
+    csrf: str
+    text: str
+    file: UploadFile | None
+
+
+def message_form(
+    csrf: Annotated[str, Form()] = "",
+    text: Annotated[str, Form()] = "",
+    file: Annotated[UploadFile | None, File()] = None,
+) -> MessageForm:
+    return MessageForm(csrf=csrf, text=text, file=file)
+
+
+def read_upload(file: UploadFile | None) -> Upload | None:
+    """Файл из формы; пустое поле значит «без файла». Больше 10 МиБ не читается целиком."""
+    if file is None or not file.filename:
+        return None
+    content = file.file.read(MAX_ATTACHMENT_BYTES + 1)
+    if not content:
+        return None
+    if len(content) > MAX_ATTACHMENT_BYTES:
+        raise FieldError("file", "Файл больше 10 МиБ")
+    return Upload(filename=file.filename, content=content)

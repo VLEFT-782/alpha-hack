@@ -1,0 +1,66 @@
+from sqlalchemy import create_engine
+
+from app.adapters.sources import HttpBureauSource, HttpRegistrySource, new_client
+from app.adapters.system import ScryptPasswordHasher, SecureIds, SystemClock
+from app.api.application import WebModule
+from app.application.demo import ensure_demo_users
+from app.application.offers import need_bounds
+from app.application.runtime import Runtime, WorkerRuntime
+from app.application.worker import BackgroundWorker
+from app.catalog.products import load_products
+from app.settings import load_app_settings
+from app.storage.postgres import PostgresStorage
+from app.web.deps import WebDeps
+from app.web.render import make_templates
+
+POOL_SIZE = 10
+MAX_OVERFLOW = 5
+POOL_TIMEOUT_SECONDS = 10
+
+
+def build_web_module() -> WebModule:
+    """Собирает настоящие адаптеры из окружения: PostgreSQL, часы, хэш пароля, HTTP-источники."""
+    settings = load_app_settings()
+    engine = create_engine(
+        settings.database.url,
+        pool_pre_ping=True,
+        pool_size=POOL_SIZE,
+        max_overflow=MAX_OVERFLOW,
+        pool_timeout=POOL_TIMEOUT_SECONDS,
+        hide_parameters=True,
+    )
+    storage = PostgresStorage(engine)
+    clock = SystemClock()
+    ids = SecureIds()
+    products = load_products()
+    runtime = Runtime(
+        storage=storage,
+        hasher=ScryptPasswordHasher(),
+        clock=clock,
+        ids=ids,
+        products=products,
+        extended_process=settings.extended_process,
+    )
+    client = new_client()
+    worker_runtime = WorkerRuntime(
+        storage=storage,
+        registry=HttpRegistrySource(settings.registry_url, client),
+        bureau=HttpBureauSource(settings.bureau_url, client),
+        clock=clock,
+        ids=ids,
+        products=products,
+        extended_process=settings.extended_process,
+    )
+    deps = WebDeps(
+        rt=runtime,
+        templates=make_templates(),
+        bounds=need_bounds(products),
+        cookie_secure=settings.cookie_secure,
+    )
+    worker = BackgroundWorker(worker_runtime) if settings.worker_enabled else None
+    seed = (lambda: _seed(runtime)) if settings.seed_demo else None
+    return WebModule(deps=deps, worker=worker, seed=seed)
+
+
+def _seed(runtime: Runtime) -> None:
+    ensure_demo_users(runtime)

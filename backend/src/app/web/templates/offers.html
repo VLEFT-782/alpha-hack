@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Подбор продукта · Альфа Шанс{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="small"><a href="/companies/{{ view.company_id }}">← {{ view.title }}</a></p>
+    <h1>Подбор продукта</h1>
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  </div>
+</section>
+
+<div class="offer-layout">
+  <section class="card offer-parameters">
+    <h2>Параметры кредита</h2>
+    <p class="muted small">Укажите сумму и срок, чтобы сравнить предложения.</p>
+    <form id="need" hx-get="/companies/{{ view.company_id }}/offers/list" hx-trigger="input changed delay:200ms, change" hx-target="#offers-list" hx-swap="innerHTML">
+      <div class="field">
+        <label for="amount">Сумма: <output id="amount-value" for="amount">{{ need.amount|money }}</output></label>
+        <input id="amount" name="amount" type="range" oninput="document.getElementById('amount-value').value = Number(this.value).toLocaleString('ru-RU') + ' ₽'" min="{{ bounds.min_amount.amount|int }}" max="{{ bounds.max_amount.amount|int }}" step="{{ bounds.amount_step.amount|int }}" value="{{ need.amount.amount|int }}">
+        <p class="range-caption muted">От {{ bounds.min_amount|money }} до {{ bounds.max_amount|money }}</p>
+      </div>
+      <div class="field">
+        <label for="term">Срок: <output id="term-value" for="term">{{ need.term.value }}</output> мес.</label>
+        <input id="term" name="term" type="range" oninput="document.getElementById('term-value').value = this.value" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ need.term.value }}">
+        <p class="range-caption muted">От {{ bounds.min_term.value }} до {{ bounds.max_term.value }} месяцев</p>
+      </div>
+    </form>
+  </section>
+  <div id="offers-list" class="offers-results">
+    {% include "_offers_list.html" %}
+  </div>
+</div>
+{% endblock %}

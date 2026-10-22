@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Регистрация · Альфа Шанс{% endblock %}
+{% block content %}
+<section class="card auth-card">
+  <h1>Регистрация</h1>
+  <p class="muted">Шаг 1 из нескольких: расскажите о себе. Данные о компании подтянутся из реестра сами.</p>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/register">
+    <input type="hidden" name="form_token" value="{{ form_token }}">
+    <div class="grid-2">
+      <div class="field">
+        <label for="last_name">Фамилия</label>
+        <input id="last_name" name="last_name" type="text" value="{{ form.last_name if form else '' }}" autocomplete="family-name" required>
+      </div>
+      <div class="field">
+        <label for="first_name">Имя</label>
+        <input id="first_name" name="first_name" type="text" value="{{ form.first_name if form else '' }}" autocomplete="given-name" required>
+      </div>
+      <div class="field">
+        <label for="patronymic">Отчество <span class="hint">(если есть)</span></label>
+        <input id="patronymic" name="patronymic" type="text" value="{{ form.patronymic if form else '' }}" autocomplete="additional-name">
+      </div>
+      <div class="field">
+        <label for="phone">Телефон</label>
+        <input id="phone" name="phone" type="tel" value="{{ form.phone if form else '' }}" placeholder="+7 900 000-00-00" autocomplete="tel" required>
+        <div class="hint">Для связи. Код подтверждения мы не отправляем.</div>
+      </div>
+      <div class="field">
+        <label for="email">Электронная почта (логин)</label>
+        <input id="email" name="email" type="email" value="{{ form.email if form else '' }}" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="password">Пароль</label>
+        <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+        <div class="hint">От 10 символов. Длина важнее сложности.</div>
+      </div>
+    </div>
+    <div class="field">
+      <label>
+        <input type="checkbox" name="consent" value="on" {% if form and form.consent == 'on' %}checked{% endif %} required>
+        Согласен на обработку персональных данных
+      </label>
+    </div>
+    <div class="actions">
+      <button type="submit">Зарегистрироваться</button>
+      <a class="button secondary" href="/login">У меня есть аккаунт</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

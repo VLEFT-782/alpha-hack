@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Обращения · Альфа Шанс{% endblock %}
+{% macro rows(items, empty) %}
+  {% if items %}
+  <div class="table-scroll">
+    <table class="queue">
+      <thead><tr><th>Создано</th><th>Тема</th><th>Клиент</th><th>Ведёт</th></tr></thead>
+      <tbody>
+      {% for item in items %}
+        <tr>
+          <td>{{ item.ticket.created_at|datetime_ru }}</td>
+          <td><a href="/bank/support/{{ item.ticket.id }}">{{ item.ticket.subject }}</a> <span class="muted small">{{ topic_labels[item.ticket.topic] }}</span></td>
+          <td>{{ item.client_name }}</td>
+          <td>{{ item.assignee_name or '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">{{ empty }}</p>{% endif %}
+{% endmacro %}
+{% block content %}
+<section>
+  <h1>Обращения клиентов</h1>
+  <p class="muted">Общая очередь от старых к новым. Взятое обращение остаётся за вами, пока вы его не вернёте или не закроете.</p>
+</section>
+<div id="support-queue" hx-get="/bank/support" hx-trigger="every 5s" hx-select="#support-queue" hx-swap="outerHTML">
+  <section class="card"><h2>Мои ({{ queue.mine|length }})</h2>{{ rows(queue.mine, "Нет взятых обращений.") }}</section>
+  <section class="card"><h2>Свободные ({{ queue.waiting|length }})</h2>{{ rows(queue.waiting, "Очередь пуста.") }}</section>
+  {% if queue.others %}<section class="card"><h2>У других сотрудников ({{ queue.others|length }})</h2>{{ rows(queue.others, "") }}</section>{% endif %}
+</div>
+{% endblock %}

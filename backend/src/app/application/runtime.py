@@ -1,0 +1,35 @@
+from app.domain.base import value_object
+from app.domain.credit import Product
+from app.ports.repositories import Storage
+from app.ports.services import BureauSource, Clock, IdSource, PasswordHasher, RegistrySource
+
+
+@value_object
+class Runtime:
+    """Всё внешнее, что нужно сценариям веб-части: хранилище, часы, хэширование, каталог.
+
+    `extended_process` включает расширения сверх согласованного MVP банковской фичи: автоматические
+    решения, вероятность одобрения, другие условия, договор и выдачу (ADR-0017). Сервер включает его
+    по умолчанию (для показа); выключенным остаётся режим спецификации: все заявки рассматривает
+    специалист, исходы только «одобрить» и «отказать».
+    """
+
+    storage: Storage
+    hasher: PasswordHasher
+    clock: Clock
+    ids: IdSource
+    products: tuple[Product, ...]
+    extended_process: bool = False
+
+
+@value_object
+class WorkerRuntime:
+    """Всё, что нужно фоновой загрузке из реестра и БКИ."""
+
+    storage: Storage
+    registry: RegistrySource
+    bureau: BureauSource
+    clock: Clock
+    ids: IdSource
+    products: tuple[Product, ...] = ()
+    extended_process: bool = False

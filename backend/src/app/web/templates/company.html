@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}{{ view.title }} · Альфа Шанс{% endblock %}
+{% block content %}
+{% set d = details_override if details_override is defined else view.details %}
+{% set f = finance_override if finance_override is defined else view.finance %}
+<section class="page-heading company-heading">
+  <div>
+    <p class="small"><a href="/cabinet">← Мои компании</a></p>
+    <h1>{{ view.title }}</h1>
+    <p class="muted">ИНН {{ view.inn }}</p>
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+    {% if not view.is_owner %}<div class="notice">Вы участник компании: данные можно смотреть и дополнять, а согласие на запрос в БКИ и заявку оформляет владелец.</div>{% endif %}
+    {% if view.name_mismatch %}
+      <div class="notice">ФИО в учётной записи не совпадает с реестром. Если вы меняли фамилию, напишите в поддержку и приложите документ.
+        <div class="actions"><a class="button" href="/support?topic=name_correction">Написать в поддержку</a></div></div>
+    {% endif %}
+    {% if applications %}
+      <p class="small">Заявки по компании: {% for item in applications %}<a href="/applications/{{ item.application.id }}">{{ item.application.amount|money }} — {{ client_status[item.application.status].title }}</a>{% if not loop.last %}; {% endif %}{% endfor %}</p>
+    {% endif %}
+  </div>
+</section>
+
+{% include "_progress.html" %}
+
+{% if not view.stop %}
+<section class="card step-card {% if view.details_filled %}done{% endif %}">
+  <h2>2. Сведения о компании</h2>
+  <form method="post" action="/companies/{{ view.company_id }}/details">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid-2">
+      {% if view.inn|length == 12 %}
+        <input type="hidden" name="role" value="director">
+      {% else %}
+        <div class="field">
+          <label for="role">Ваша роль в компании</label>
+          <select id="role" name="role" required>
+            <option value="" {% if not d.role %}selected{% endif %}>Выберите</option>
+            {% for value, label in role_options %}
+              <option value="{{ value }}" {% if d.role == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      {% endif %}
+      <div class="field">
+        <label for="city">Город ведения дел</label>
+        <input id="city" name="city" type="text" value="{{ d.city }}" required>
+      </div>
+      <div class="field">
+        <label for="employees">Число сотрудников</label>
+        <input id="employees" name="employees" type="number" min="0" value="{{ d.employees }}" required>
+      </div>
+      <div class="field">
+        <label for="tax_system">Система налогообложения</label>
+        <select id="tax_system" name="tax_system" required>
+          <option value="" {% if not d.tax_system %}selected{% endif %}>Выберите</option>
+          {% for value, label in tax_options %}
+            <option value="{{ value }}" {% if d.tax_system == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="actions"><button type="submit">Сохранить</button></div>
+  </form>
+</section>
+
+<section class="card step-card {% if view.consent.value == 'given' %}done{% elif not view.confirmed %}locked{% endif %}">
+  <h2>3. Согласие на запрос кредитной истории</h2>
+  {% if not view.confirmed %}
+    <p class="muted">Станет доступно после подтверждения компании.</p>
+  {% elif view.consent.value == 'given' %}
+    <p class="success">Согласие дано. Кредитная история запрошена в бюро (в демонстрации оно смоделировано).</p>
+    <form method="post" action="/companies/{{ view.company_id }}/consent/revoke">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="secondary">Отозвать согласие</button>
+    </form>
+  {% else %}
+    <p>Мы запросим вашу кредитную историю в бюро кредитных историй, чтобы точнее подобрать условия. Без согласия заявку подать нельзя, а варианты будут ориентировочными.</p>
+    {% if view.consent.value == 'declined' %}<div class="notice">Вы отказались от запроса. Можно передумать.</div>{% endif %}
+    <form method="post" action="/companies/{{ view.company_id }}/consent">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="actions">
+        <button type="submit" name="decision" value="give">Согласен</button>
+        <button type="submit" name="decision" value="decline" class="secondary">Не согласен</button>
+      </div>
+    </form>
+  {% endif %}
+</section>
+
+<section class="card step-card {% if view.finance_filled %}done{% endif %}">
+  <h2>4. Финансы</h2>
+  <form method="post" action="/companies/{{ view.company_id }}/finance">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid-2">
+      <div class="field">
+        <label for="revenue_12m">Выручка за последние 12 месяцев, ₽</label>
+        <input id="revenue_12m" name="revenue_12m" type="text" inputmode="numeric" value="{{ f.revenue }}" required>
+      </div>
+      <div class="field">
+        <label for="revenue_previous_12m">Выручка за предыдущие 12 месяцев, ₽ <span class="hint">(если бизнесу больше года)</span></label>
+        <input id="revenue_previous_12m" name="revenue_previous_12m" type="text" inputmode="numeric" value="{{ f.previous }}">
+      </div>
+    </div>
+    <div class="field">
+      <label>Есть ли задолженность по налогам?</label>
+      <div class="radio-row">
+        <label><input type="radio" name="has_tax_debt" value="no" {% if f.tax_debt == 'no' %}checked{% endif %} required> Нет</label>
+        <label><input type="radio" name="has_tax_debt" value="yes" {% if f.tax_debt == 'yes' %}checked{% endif %}> Да</label>
+      </div>
+    </div>
+    <div class="field">
+      <label>Есть ли действующие кредиты и займы?</label>
+      <div class="radio-row">
+        <label><input type="radio" name="has_loans" value="no" {% if f.has_loans == 'no' %}checked{% endif %} required> Нет</label>
+        <label><input type="radio" name="has_loans" value="yes" {% if f.has_loans == 'yes' %}checked{% endif %}> Да</label>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="monthly_payments">Платежи по кредитам в месяц, ₽</label>
+        <input id="monthly_payments" name="monthly_payments" type="text" inputmode="numeric" value="{{ f.payments }}">
+      </div>
+      <div class="field">
+        <label for="debt_balance">Остаток долга по кредитам, ₽</label>
+        <input id="debt_balance" name="debt_balance" type="text" inputmode="numeric" value="{{ f.balance }}">
+      </div>
+    </div>
+    {% if view.bureau and view.bureau.payments %}
+      <p class="hint">По данным бюро кредитных историй: платежи {{ view.bureau.payments }} в месяц, остаток долга {{ view.bureau.balance }}. В расчёте используются они.</p>
+    {% endif %}
+    <div class="actions"><button type="submit">Сохранить</button></div>
+  </form>
+</section>
+
+<section class="card step-card {% if not view.offers_available %}locked{% endif %}">
+  <h2>5. Подбор продукта</h2>
+  {% if view.offers_available %}
+    <p>Двигайте сумму и срок и сразу смотрите, какие продукты подходят.</p>
+    <div class="actions"><a class="button" href="/companies/{{ view.company_id }}/offers">Подобрать продукт</a></div>
+  {% else %}
+    <p class="muted">Заполните финансовую анкету: на её основе считаются варианты.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if members is not none %}
+<section class="card step-card">
+  <h2>Кто работает с компанией</h2>
+  <ul class="clean">
+    {% for m in members %}
+      <li>{{ m.name }} <span class="muted small">{{ m.email }}</span>
+        <span class="badge {% if m.membership.status.value == 'active' %}ok{% else %}warn{% endif %}">{{ member_labels[m.membership.status] }}{% if m.membership.role.value == 'owner' %}, владелец{% endif %}</span>
+        {% if m.membership.status.value == 'requested' %}
+          <span class="actions inline">
+            <form method="post" action="/companies/{{ view.company_id }}/members/{{ m.membership.user_id }}/grant"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Открыть доступ</button></form>
+            <form method="post" action="/companies/{{ view.company_id }}/members/{{ m.membership.user_id }}/decline"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="secondary">Отклонить</button></form>
+          </span>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/companies/{{ view.company_id }}/invite">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field"><label for="invite_email">Пригласить коллегу по адресу почты</label>
+      <input id="invite_email" name="email" type="email" placeholder="colleague@example.ru" required></div>
+    <div class="actions"><button type="submit" class="secondary">Пригласить</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

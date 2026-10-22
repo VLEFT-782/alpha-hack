@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Журнал аудита · Альфа Шанс{% endblock %}
+{% block content %}
+<section>
+  <h1>Журнал аудита</h1>
+  <p class="muted">Последние 100 действий: кто, когда, что сделал и на каком основании. Записи только добавляются.</p>
+</section>
+<section class="card">
+  <div class="table-scroll">
+    <table class="queue">
+      <thead><tr><th>Время</th><th>Кто</th><th>Действие</th><th>Что</th><th>Основание</th><th>Объект</th></tr></thead>
+      <tbody>
+      {% for line in lines %}
+        {% set e = line.event %}
+        <tr>
+          <td>{{ e.at|datetime_ru }}</td>
+          <td>{{ line.actor_label }}</td>
+          <td>{{ audit_labels[e.action] }}</td>
+          <td>{{ e.summary }}</td>
+          <td>{{ e.reason or '' }}</td>
+          <td>{% if e.application_id and user.role.value == 'credit_officer' %}<a href="/bank/applications/{{ e.application_id }}">заявка</a>{% elif e.ticket_id and user.role.value == 'support' %}<a href="/bank/support/{{ e.ticket_id }}">обращение</a>{% endif %}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="muted">Записей пока нет.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
