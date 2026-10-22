@@ -22,7 +22,7 @@ from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import User
 
 VIEW_RECORD_INTERVAL = timedelta(minutes=15)
-VIEWED_SUMMARY = "Сотрудник открыл заявку"
+VIEWED_SUMMARY = "Открыта карточка заявки"
 HANDED_TEXT = "Заявка передана на рассмотрение"
 
 # Закрытый список: только эти действия попадают в историю клиента, и текст берётся отсюда,

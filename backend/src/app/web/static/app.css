@@ -781,7 +781,8 @@ body.show-hints [data-hint]::before {
 ol.steps li, ol.steps li::before { transition: color 0.3s ease, background-color 0.3s ease; }
 ol.steps li.current::before { animation: pulse 2s ease-out infinite; }
 .offer-card, .offers-summary { animation: fade-in 0.25s ease-out; }
-.history, .plan, .meaning { animation: fade-in 0.3s ease-out; }
+/* Блок статуса опрашивается каждые 2 с: внутри него появление не анимируется, иначе мигает. */
+.meaning { animation: fade-in 0.3s ease-out; }
 @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @keyframes pulse {
@@ -799,5 +800,8 @@ ol.steps li.current::before { animation: pulse 2s ease-out infinite; }
 .sla { margin: 0 0 12px; }
 .sla-bad strong { color: var(--bad); }
 table.queue tr.overdue td { background: var(--bad-bg); }
+table.rules { width: 100%; border-collapse: collapse; }
+table.rules th { text-align: left; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+table.rules th, table.rules td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.rules tr.rule-fail td:first-child { font-weight: 600; }
 .how-decided form { margin-top: 12px; }

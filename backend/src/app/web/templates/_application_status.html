@@ -59,7 +59,7 @@
       <div class="actions"><a class="button secondary" href="/support">Спросить в чате поддержки</a></div>
     {% elif v.status.title == 'В обработке' %}
       <div class="actions"><a class="button secondary" href="/support">Задать вопрос в чате поддержки</a></div>
-    {% else %}
+    {% elif not (v.has_offer or v.can_sign) %}
       <div class="actions"><a class="button secondary" href="/applications">Все мои заявки</a><a class="button secondary" href="/support">Чат поддержки</a></div>
     {% endif %}
 
