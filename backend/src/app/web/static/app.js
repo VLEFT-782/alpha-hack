@@ -97,7 +97,28 @@
     });
   }
 
+  // «Показать пароль»: на телефоне набирать длинный пароль вслепую неудобно.
+  function revealPasswords() {
+    document.querySelectorAll('input[type="password"]').forEach(function (field) {
+      if (field.parentElement.classList.contains("password-wrap")) { return; }
+      var wrap = document.createElement("div");
+      wrap.className = "password-wrap";
+      field.parentNode.insertBefore(wrap, field);
+      wrap.appendChild(field);
+      var toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "reveal";
+      toggle.textContent = "Показать";
+      toggle.addEventListener("click", function () {
+        var shown = field.type === "text";
+        field.type = shown ? "password" : "text";
+        toggle.textContent = shown ? "Показать" : "Скрыть";
+      });
+      wrap.appendChild(toggle);
+    });
+  }
+
   function refresh() { showCount(); hideToasts(); countUp(); }
   document.addEventListener("htmx:afterSwap", refresh);
-  document.addEventListener("DOMContentLoaded", function () { refresh(); setupHints(); });
+  document.addEventListener("DOMContentLoaded", function () { refresh(); setupHints(); revealPasswords(); });
 })();

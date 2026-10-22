@@ -591,3 +591,18 @@ def test_brand_is_gamma_bank_on_every_kind_of_page() -> None:
         assert 'brand-mark" aria-hidden="true">γ' in page
         header = page.split("</header>", 1)[0]
         assert "Альфа Шанс" not in header
+
+
+def test_company_page_shows_which_step_of_five_the_client_is_on() -> None:
+    world = World()
+    browser = signed_in(world)
+    company = open_company(browser)
+    early = browser.client.get(f"/companies/{company}").text
+    assert 'data-current="1"' in early
+    assert "Шаг 1 из 5" in early
+    ready_browser, ready_company = onboarded(World())
+    ready = ready_browser.client.get(f"/companies/{ready_company}").text
+    assert 'data-current="5"' in ready
+    assert "всё готово к подаче заявки" in ready
+    for anchor in ("step-details", "step-consent", "step-finance", "step-offers"):
+        assert f'id="{anchor}"' in ready

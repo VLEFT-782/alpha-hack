@@ -407,6 +407,23 @@ dl.facts, .facts { display: grid; grid-template-columns: minmax(140px, max-conte
 .table-scroll { overflow-x: auto; }
 summary { cursor: pointer; font-weight: 600; }
 
+/* Шаги досье: стержень страницы компании */
+.stepper { padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.stepper ol { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.stepper a { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border-radius: var(--radius-sm); color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none; }
+.stepper a span { display: grid; flex: none; width: 24px; height: 24px; place-items: center; border-radius: 50%; background: var(--info-bg); font-size: 12px; }
+.stepper li.done a { color: var(--ok); }
+.stepper li.done a span { background: var(--ok-bg); }
+.stepper li.done a span::before { content: "✓"; }
+.stepper li.done a span { font-size: 0; }
+.stepper li.done a span::before { font-size: 12px; }
+.stepper li.current a { background: var(--accent-soft); color: var(--accent-hover); }
+.stepper li.current a span { background: var(--accent); color: var(--accent-text); }
+.stepper p { margin: 0; }
+html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+input[type="file"]::file-selector-button { margin-right: 12px; padding: 9px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: #ffffff; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+input[type="file"]::file-selector-button:hover { border-color: var(--accent); background: var(--accent-soft); }
+
 /* Чат поддержки */
 .support-thread { display: grid; max-height: 52vh; gap: 12px; overflow-y: auto; padding: 8px 2px 18px; }
 .support-message { width: fit-content; max-width: min(78%, 680px); padding: 13px 16px; border: 1px solid var(--line); border-radius: 16px 16px 16px 4px; background: #f6f8f5; overflow-wrap: anywhere; }
@@ -473,6 +490,8 @@ table.rules tr.rule-fail td:first-child { font-weight: 600; }
 .plan h3, .meaning h3 { margin: 0 0 8px; }
 .plan ul, .meaning ul { margin: 0 0 8px; padding-left: 20px; }
 .plan li + li, .meaning li + li { margin-top: 6px; }
+.card > .meaning:first-child, .card > .plan:first-child { margin-top: 0; }
+#application-status { display: grid; gap: 18px; }
 .meaning-conclusion { margin: 8px 0 4px; font-weight: 650; }
 .live-note { margin: 4px 0; font-weight: 650; }
 .history .timeline li:last-child::before { background: var(--accent); }
@@ -482,7 +501,7 @@ table.rules tr.rule-fail td:first-child { font-weight: 600; }
 .skeleton-line { display: block; width: 60%; height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--line) 25%, #f6f8f5 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
 .skeleton-line.wide { width: 90%; }
 
-.toast { position: fixed; z-index: 60; bottom: 84px; left: 50%; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: var(--radius-sm); background: var(--ink); color: #ffffff; font-size: 14px; box-shadow: 0 12px 36px rgba(13, 36, 24, 0.35); transform: translateX(-50%); animation: toast-in 0.25s ease-out, toast-out 0.3s ease-in 4.7s forwards; }
+.toast { position: fixed; z-index: 60; top: 84px; left: 50%; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: var(--radius-sm); background: var(--ink); color: #ffffff; font-size: 14px; box-shadow: 0 12px 36px rgba(13, 36, 24, 0.35); transform: translateX(-50%); animation: toast-in 0.25s ease-out, toast-out 0.3s ease-in 4.7s forwards; }
 dialog.confirm { max-width: 440px; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: 0 24px 64px rgba(13, 36, 24, 0.3); }
 dialog.confirm::backdrop { background: rgba(13, 36, 24, 0.5); backdrop-filter: blur(2px); }
 dialog.confirm p { margin: 0 0 18px; }
@@ -499,7 +518,7 @@ ol.steps li.current::before { animation: pulse 2s ease-out infinite; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(29, 122, 59, 0.4); } 70%, 100% { box-shadow: 0 0 0 9px rgba(29, 122, 59, 0); } }
 @keyframes presence { 0% { box-shadow: 0 0 0 0 rgba(29, 122, 59, 0.5); } 70%, 100% { box-shadow: 0 0 0 7px rgba(29, 122, 59, 0); } }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes toast-out { to { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -557,7 +576,15 @@ ol.steps li.current::before { animation: pulse 2s ease-out infinite; }
   .application-row .badge { grid-column: 2; grid-row: 1; }
   .application-row-arrow { display: none; }
   .auth-card { margin-top: 4px; padding: 24px 18px; }
-  .toast { bottom: 84px; }
+  .toast { top: 70px; }
   .actions > * { flex: 1 1 auto; text-align: center; }
   ol.steps li { font-size: 11px; }
+  .stepper ol { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+  .stepper a { flex-direction: column; justify-content: center; gap: 4px; padding: 6px 2px; font-size: 10px; text-align: center; }
 }
+
+/* Показать пароль */
+.password-wrap { position: relative; }
+.password-wrap input { padding-right: 96px; }
+.password-wrap .reveal { position: absolute; top: 50%; right: 6px; min-height: 36px; padding: 4px 12px; transform: translateY(-50%); border: none; background: none; color: var(--accent); font-size: 13px; font-weight: 650; box-shadow: none; }
+.password-wrap .reveal:hover:not(:disabled) { background: var(--accent-soft); box-shadow: none; }

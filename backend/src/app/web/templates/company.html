@@ -20,10 +20,21 @@
   </div>
 </section>
 
+{% set done_flags = [view.confirmed, view.details_filled, view.consent.value == 'given', view.finance_filled, view.can_submit] %}
+{% set current = done_flags.index(false) + 1 if false in done_flags else 5 %}
+<nav class="stepper" aria-label="Шаги до подачи заявки" data-current="{{ current }}">
+  <ol>
+    {% for label, anchor in [('Реестр', 'progress'), ('Сведения', 'step-details'), ('Согласие', 'step-consent'), ('Финансы', 'step-finance'), ('Подбор', 'step-offers')] %}
+      <li class="{% if done_flags[loop.index0] %}done{% elif loop.index == current %}current{% endif %}"><a href="#{{ anchor }}"><span>{{ loop.index }}</span>{{ label }}</a></li>
+    {% endfor %}
+  </ol>
+  <p class="small muted">Шаг {{ current }} из 5{% if view.can_submit %}: всё готово к подаче заявки{% endif %}</p>
+</nav>
+
 {% include "_progress.html" %}
 
 {% if not view.stop %}
-<section class="card step-card {% if view.details_filled %}done{% endif %}">
+<section id="step-details" class="card step-card {% if view.details_filled %}done{% endif %}">
   <h2>2. Сведения о компании</h2>
   <form method="post" action="/companies/{{ view.company_id }}/details">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -67,7 +78,7 @@
   </form>
 </section>
 
-<section class="card step-card {% if view.consent.value == 'given' %}done{% elif not view.confirmed %}locked{% endif %}">
+<section id="step-consent" class="card step-card {% if view.consent.value == 'given' %}done{% elif not view.confirmed %}locked{% endif %}">
   <h2>3. Согласие на запрос кредитной истории</h2>
   {% if not view.confirmed %}
     <p class="muted">Станет доступно после подтверждения компании.</p>
@@ -91,7 +102,7 @@
   {% endif %}
 </section>
 
-<section class="card step-card {% if view.finance_filled %}done{% endif %}">
+<section id="step-finance" class="card step-card {% if view.finance_filled %}done{% endif %}">
   <h2>4. Финансы</h2>
   <form method="post" action="/companies/{{ view.company_id }}/finance">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -142,7 +153,7 @@
   </form>
 </section>
 
-<section class="card step-card {% if not view.offers_available %}locked{% endif %}">
+<section id="step-offers" class="card step-card {% if not view.offers_available %}locked{% endif %}">
   <h2>5. Подбор продукта</h2>
   {% if view.offers_available %}
     <p>Двигайте сумму и срок и сразу смотрите, какие продукты подходят.</p>
