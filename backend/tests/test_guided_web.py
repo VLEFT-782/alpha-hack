@@ -483,3 +483,16 @@ def test_decision_and_message_show_their_toasts() -> None:
     assert client.login("client0@example.ru").status_code == 303
     opened = client.post("/support", "/support", topic="question", subject="", text="Вопрос")
     assert "Сообщение отправлено" in client.client.get(client.location(opened)).text
+
+
+def test_pending_access_request_is_visible_in_the_cabinet_with_a_way_out() -> None:
+    world = World()
+    owner = world.register("owner@example.ru")
+    world.onboard(owner)
+    asker = signed_in(world, "asker@example.ru")
+    response = asker.post("/companies/request-access", "/companies/new", inn=LLC_INN.value)
+    assert response.status_code in {200, 303}
+    cabinet = asker.client.get("/cabinet").text
+    assert "Запрос доступа отправлен" in cabinet
+    assert LLC_INN.value in cabinet
+    assert 'href="/support"' in cabinet

@@ -15,6 +15,7 @@ from app.application.access import (
     invite_member,
     list_invitations,
     list_members,
+    list_pending_requests,
     request_access,
 )
 from app.application.company_steps import (
@@ -126,6 +127,7 @@ def _cabinet_context(deps: Deps, auth: ClientAuth, notice: str | None = None) ->
         companies=list_companies(deps.rt, auth.user),
         applications=list_applications(deps.rt, auth.user),
         invitations=list_invitations(deps.rt, auth.user),
+        pending=list_pending_requests(deps.rt, auth.user),
         notice=notice,
     )
 

@@ -12,6 +12,13 @@
   </div>
 </section>
 {% endfor %}
+{% for req in pending %}
+<section class="card">
+  <h2>Запрос доступа отправлен</h2>
+  <p>Вы запросили доступ к компании с ИНН {{ req.company.inn.value }}. Ответит владелец компании: когда он одобрит запрос, компания появится в этом списке. Если вы владелец и компанию завёл кто-то другой по ошибке, напишите в поддержку.</p>
+  <div class="actions"><a class="button secondary" href="/support">Написать в поддержку</a></div>
+</section>
+{% endfor %}
 {% if applications %}
 <section class="card">
   <h2>Последние заявки</h2>
