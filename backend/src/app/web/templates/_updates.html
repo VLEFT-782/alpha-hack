@@ -1,0 +1,3 @@
+<span id="updates" class="updates" hx-get="/updates" hx-trigger="every 15s" hx-swap="outerHTML" data-count="{{ count }}">
+  {% if count %}<a class="updates-badge" href="/applications">Есть обновления: {{ count }}</a>{% endif %}
+</span>

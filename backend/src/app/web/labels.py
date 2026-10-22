@@ -251,6 +251,11 @@ def datetime_text(moment: datetime) -> str:
     return moment.astimezone(MOSCOW).strftime("%d.%m.%Y %H:%M")
 
 
+def time_text(moment: datetime) -> str:
+    """Время суток по Москве с секундами: «12:03:41»."""
+    return moment.astimezone(MOSCOW).strftime("%H:%M:%S")
+
+
 KILOBYTE = 1024
 
 

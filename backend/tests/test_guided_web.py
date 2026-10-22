@@ -1,15 +1,26 @@
 """Проводник глазами клиента: план действий, смысл условий, живой статус (guided-experience)."""
 
 import re
+from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID
 
 from browser import Browser
-from test_bank_web import manual_case, submit
+from test_bank_web import manual_case, staff_browser, submit
 from test_web import open_company, signed_in
-from world import LLC_INN, World, bad_bureau
+from world import LLC_INN, World, bad_bureau, llc_record, no_history
 
+from app.application.lifecycle import Moved
+from app.application.review import (
+    RawDecision,
+    decide_application,
+    parse_officer_decision,
+    release_application,
+    take_application,
+)
 from app.domain.credit import ApplicationStatus
+from app.domain.dossier import UserRole
+from app.domain.identity import parse_inn, with_checksum
 from app.domain.money import Money
 from app.ports.services import BureauFound, BureauRecord
 
@@ -148,3 +159,138 @@ def test_rejection_by_delinquencies_advises_to_wait_without_amount_step() -> Non
     assert "Подайте заявку позже" in page
     assert "Ориентир по критериям подбора" not in page
     assert 'href="/support"' in page
+
+
+OFFICER = "officer@example.ru"
+
+
+def two_waiting(world: World) -> tuple[UUID, UUID]:
+    """Две заявки без кредитной истории подряд: обе у специалиста, первая подана раньше."""
+    first_inn, second_inn = (
+        parse_inn(with_checksum("770812346")),
+        parse_inn(with_checksum("770812347")),
+    )
+    ids = []
+    for index, inn in enumerate((first_inn, second_inn)):
+        world.registry.replies[inn.value] = llc_record()
+        world.bureau.replies[inn.value] = no_history()
+        user = world.register(f"client{index}@example.ru")
+        ids.append(world.submit(user, world.onboard(user, inn)).id)
+        world.clock.advance(timedelta(seconds=1))
+    world.decide_in_background()
+    return ids[0], ids[1]
+
+
+def client_page(world: World, application: UUID, email: str) -> str:
+    browser = Browser(world)
+    assert browser.login(email).status_code == 303
+    page: str = browser.client.get(f"/applications/{application}").text
+    return page
+
+
+def test_waiting_client_sees_how_many_are_ahead_and_when_taken_the_specialist() -> None:
+    world = World()
+    first, second = two_waiting(world)
+    assert "Перед вашей заявкой в очереди никого нет" in client_page(
+        world, first, "client0@example.ru"
+    )
+    assert "Перед вашей заявкой в очереди: 1" in client_page(world, second, "client1@example.ru")
+    officer = world.staff(UserRole.CREDIT_OFFICER, OFFICER)
+    take_application(world.rt, officer, first)
+    taken = client_page(world, first, "client0@example.ru")
+    assert "Заявку рассматривает специалист банка" in taken
+    assert "Перед вашей заявкой" not in taken
+    assert "Статус изменён" in taken
+    assert "сверилась с банком" in taken
+
+
+def test_decision_label_tells_who_decided() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    application = submit(world, browser, company)
+    world.decide_in_background()
+    page = browser.client.get(f"/applications/{application}").text
+    assert "Решено системой" in page
+    assert "Решено специалистом банка" not in page
+
+
+def test_officer_decision_is_labelled_as_made_by_a_specialist() -> None:
+    world = World()
+    first, _second = two_waiting(world)
+    officer = world.staff(UserRole.CREDIT_OFFICER, OFFICER)
+    take_application(world.rt, officer, first)
+    raw = RawDecision(outcome="approve", note="Условия подходят", amount="", term="")
+    assert isinstance(
+        decide_application(world.rt, officer, first, parse_officer_decision(raw)), Moved
+    )
+    page = client_page(world, first, "client0@example.ru")
+    assert "Решено специалистом банка" in page
+    assert "Решено системой" not in page
+    assert "Условия подходят" in page
+
+
+def test_manual_mode_never_says_decided_by_system() -> None:
+    world = World(extended_process=False)
+    browser, company = onboarded(world)
+    application = submit(world, browser, company)
+    world.decide_in_background()
+    page = browser.client.get(f"/applications/{application}").text
+    assert "Решено системой" not in page
+
+
+def test_updates_mark_counts_changed_applications_and_clears_on_open() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    application = submit(world, browser, company)
+    assert browser.client.get(f"/applications/{application}").status_code == 200
+    assert 'data-count="0"' in browser.client.get("/updates").text
+    world.decide_in_background()
+    changed = browser.client.get("/updates").text
+    assert 'data-count="1"' in changed
+    assert "Есть обновления: 1" in changed
+    browser.client.get(f"/applications/{application}")
+    assert 'data-count="0"' in browser.client.get("/updates").text
+
+
+def test_taking_into_work_does_not_raise_the_updates_mark() -> None:
+    world = World()
+    first, _second = two_waiting(world)
+    browser = Browser(world)
+    assert browser.login("client0@example.ru").status_code == 303
+    browser.client.get(f"/applications/{first}")
+    officer = world.staff(UserRole.CREDIT_OFFICER, OFFICER)
+    take_application(world.rt, officer, first)
+    assert 'data-count="0"' in browser.client.get("/updates").text
+
+
+def test_client_history_shows_only_the_closed_list_of_actions() -> None:
+    world = World()
+    first, _second = two_waiting(world)
+    officer = world.staff(UserRole.CREDIT_OFFICER, OFFICER)
+    take_application(world.rt, officer, first)
+    release_application(world.rt, officer, first)
+    page = client_page(world, first, "client0@example.ru")
+    assert "История заявки" in page
+    assert "Заявка подана" in page
+    assert "Заявка передана на рассмотрение" in page
+    history = page.split('class="card history"', 1)[1].split("</section>", 1)[0]
+    for hidden in ("Нет кредитной истории", "в работу", "очередь", "Система"):
+        assert hidden not in history
+
+
+def test_officer_opening_the_card_is_in_client_history_once_per_fifteen_minutes() -> None:
+    world = World()
+    first, _second = two_waiting(world)
+    officer = staff_browser(world, UserRole.CREDIT_OFFICER, "viewer@example.ru")
+    officer.client.get(f"/bank/applications/{first}")
+    world.clock.advance(timedelta(minutes=5))
+    officer.client.get(f"/bank/applications/{first}")
+    page = client_page(world, first, "client0@example.ru")
+    assert page.count("Сотрудник банка открыл заявку") == 1
+    assert "viewer@example.ru" not in page
+    assert "Сотрудникова" not in page
+    world.clock.advance(timedelta(minutes=20))
+    officer.client.get(f"/bank/applications/{first}")
+    assert (
+        client_page(world, first, "client0@example.ru").count("Сотрудник банка открыл заявку") == 2
+    )

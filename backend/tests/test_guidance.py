@@ -5,7 +5,15 @@ from decimal import Decimal
 import pytest
 
 from app.catalog.products import load_products
-from app.domain.credit import NeedRequest, Product, RiskScore, Suitable, Terms, Unsuitable
+from app.domain.credit import (
+    NeedRequest,
+    OfferVerdict,
+    Product,
+    RiskScore,
+    Suitable,
+    Terms,
+    Unsuitable,
+)
 from app.domain.money import Money, TermMonths
 from app.logic.decision import DecisionInput, terms_for
 from app.logic.formatting import format_money
@@ -13,6 +21,7 @@ from app.logic.guidance import (
     CONCLUSIONS,
     DELAY_ADVICE,
     OVER_LIMIT_CONCLUSION,
+    BusinessMeaning,
     business_meaning,
     largest_fitting_amount,
     offers_plan,
@@ -35,7 +44,9 @@ def need(amount: int, term: int) -> NeedRequest:
     return NeedRequest(amount=Money(amount=Decimal(amount)), term=TermMonths(value=term))
 
 
-def unsuitable_for(code: str, wanted: NeedRequest, revenue: Decimal, score: RiskScore = GOOD):
+def unsuitable_for(
+    code: str, wanted: NeedRequest, revenue: Decimal, score: RiskScore = GOOD
+) -> tuple[Unsuitable, tuple[OfferVerdict, ...]]:
     verdicts = evaluate_offers(load_products(), wanted, score, revenue)
     found = next(v for v in verdicts if v.product.code == code)
     assert isinstance(found, Unsuitable)
@@ -147,7 +158,7 @@ def test_plan_does_not_reveal_hidden_bank_thresholds() -> None:
     assert str(int(wc.auto_approve_limit.amount)) not in texts.replace(" ", "")
 
 
-def meaning_for_share(share: Decimal, obligations: Decimal = Decimal(0)):
+def meaning_for_share(share: Decimal, obligations: Decimal = Decimal(0)) -> BusinessMeaning | None:
     wc = product("working-capital")
     terms = Terms(
         amount=Money(amount=Decimal(1_000_000)),

@@ -12,6 +12,19 @@
     {% if v.shows_note %}
       <div class="{% if v.status.tone == 'bad' %}error{% elif v.status.tone == 'ok' %}success{% else %}notice{% endif %}">{{ v.a.client_note }}</div>
     {% endif %}
+    {% if v.progress %}{% set live = v.progress.live %}
+      <p class="live small muted" data-live>
+        Статус изменён {{ live.changed_at|datetime_ru }} · страница сверилась с банком в {{ live.refreshed_at|time_ru }}
+      </p>
+      {% if live.with_specialist %}
+        <p class="live-note">Заявку рассматривает специалист банка.</p>
+      {% elif live.ahead is not none %}
+        <p class="live-note">{% if live.ahead == 0 %}Перед вашей заявкой в очереди никого нет.{% else %}Перед вашей заявкой в очереди: {{ live.ahead }}.{% endif %}</p>
+      {% endif %}
+      {% if live.decided_by %}
+        <p><span class="badge muted">{% if live.decided_by.value == 'system' %}Решено системой{% else %}Решено специалистом банка{% endif %}</span></p>
+      {% endif %}
+    {% endif %}
     <p><strong>Что дальше:</strong> {{ v.status.next_step }}</p>
 
     {% if v.has_offer %}
@@ -55,4 +68,15 @@
       </form>
     {% endif %}
   </section>
+
+  {% if v.progress and v.progress.history %}
+  <section class="card history" data-hint="history">
+    <h2>История заявки</h2>
+    <ol class="timeline">
+      {% for item in v.progress.history %}
+        <li><time>{{ item.at|datetime_ru }}</time> {{ item.text }}{% if item.detail %}<span class="muted small"> — {{ item.detail }}</span>{% endif %}</li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
 </div>

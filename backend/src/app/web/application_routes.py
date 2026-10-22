@@ -16,6 +16,7 @@ from app.application.lifecycle import (
     sign_contract,
     withdraw_application,
 )
+from app.application.progress import client_progress, count_updates, mark_seen
 from app.application.queries import ApplicationCard, get_application, list_applications
 from app.application.results import NoAccess
 from app.application.runtime import Runtime
@@ -23,7 +24,7 @@ from app.domain.dossier import User
 from app.web.deps import ClientAuth, Deps, check_csrf
 from app.web.forms import CsrfForm, SignForm, csrf_form, sign_form
 from app.web.render import page_context, render
-from app.web.views import build_application_view
+from app.web.views import ApplicationView, build_application_view
 
 router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
@@ -37,10 +38,21 @@ def _card(deps: Deps, auth: ClientAuth, application_id: UUID) -> ApplicationCard
     return card
 
 
+def _view(deps: Deps, auth: ClientAuth, card: ApplicationCard) -> ApplicationView:
+    """Страница заявки с живым статусом и историей; открытие гасит отметку обновлений."""
+    mark_seen(deps.rt, auth.user, card.application)
+    return build_application_view(
+        card,
+        deps.rt.products,
+        extended=deps.rt.extended_process,
+        progress=client_progress(deps.rt, card.application),
+    )
+
+
 def _page(
     deps: Deps, request: Request, auth: ClientAuth, card: ApplicationCard, error: str | None = None
 ) -> HTMLResponse:
-    view = build_application_view(card, deps.rt.products, extended=deps.rt.extended_process)
+    view = _view(deps, auth, card)
     code = status.HTTP_409_CONFLICT if error else status.HTTP_200_OK
     return render(deps, request, "application.html", page_context(auth, v=view, error=error), code)
 
@@ -65,10 +77,14 @@ def application_page(
 def application_status(
     request: Request, deps: Deps, auth: ClientAuth, application_id: UUID
 ) -> HTMLResponse:
-    view = build_application_view(
-        _card(deps, auth, application_id), deps.rt.products, extended=deps.rt.extended_process
-    )
+    view = _view(deps, auth, _card(deps, auth, application_id))
     return render(deps, request, "_application_status.html", page_context(auth, v=view))
+
+
+@router.get("/updates", include_in_schema=False)
+def updates(request: Request, deps: Deps, auth: ClientAuth) -> HTMLResponse:
+    context = page_context(auth, count=count_updates(deps.rt, auth.user))
+    return render(deps, request, "_updates.html", context)
 
 
 type ClientAction = Callable[[Runtime, User, UUID], MoveResult]

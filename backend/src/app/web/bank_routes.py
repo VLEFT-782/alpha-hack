@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.application.lifecycle import Moved
+from app.application.progress import record_view
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.review import (
     BankCard,
@@ -73,6 +74,7 @@ def _card_page(
 def card_page(
     request: Request, deps: Deps, auth: OfficerAuth, application_id: UUID
 ) -> HTMLResponse:
+    record_view(deps.rt, auth.user, application_id)
     return _card_page(deps, request, auth, application_id)
 
 

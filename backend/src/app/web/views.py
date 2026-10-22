@@ -6,6 +6,7 @@ from uuid import UUID
 from app.application.dossier import Dossier
 from app.application.guidance import application_guide, offers_guides
 from app.application.offers import OffersUnavailable, OffersView
+from app.application.progress import ClientProgress
 from app.application.queries import ApplicationCard
 from app.domain.base import value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
@@ -277,6 +278,7 @@ class ApplicationView:
     plan: tuple[PlanItem, ...] | None = None
     meaning: BusinessMeaning | None = None
     offer_meaning: BusinessMeaning | None = None
+    progress: ClientProgress | None = None
 
     @property
     def a(self) -> Application:
@@ -349,7 +351,11 @@ def product_title(products: tuple[Product, ...], code: str) -> str:
 
 
 def build_application_view(
-    card: ApplicationCard, products: tuple[Product, ...], *, extended: bool
+    card: ApplicationCard,
+    products: tuple[Product, ...],
+    *,
+    extended: bool,
+    progress: ClientProgress | None = None,
 ) -> ApplicationView:
     application = card.application
     offer = application.offer
@@ -375,4 +381,5 @@ def build_application_view(
         plan=plan_items(guide.plan, card.company.id) if guide.plan is not None else None,
         meaning=guide.meaning,
         offer_meaning=guide.offer_meaning,
+        progress=progress,
     )
