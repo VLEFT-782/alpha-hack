@@ -213,3 +213,18 @@ def test_migration_resolves_duplicates_from_older_schema(postgres_engine: Engine
     assert in_kept == 2
     assert open_count == 1
     assert older == "withdrawn"
+
+
+def test_database_allows_a_new_application_after_approval_only(postgres_engine: Engine) -> None:
+    world = World(storage=PostgresStorage(postgres_engine), extended_process=False)
+    user = world.register()
+    company_id = world.onboard(user)
+    first = world.submit(user, company_id)
+    with pytest.raises(AssertionError):
+        world.submit(user, company_id)
+    with postgres_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE applications SET status = 'approved' WHERE id = :id"), {"id": first.id}
+        )
+    second = world.submit(user, company_id)
+    assert second.id != first.id

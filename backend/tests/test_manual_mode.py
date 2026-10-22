@@ -7,23 +7,28 @@
 """
 
 from decimal import Decimal
+from uuid import UUID
 
 import pytest
 from browser import Browser
 from world import World
 
-from app.application.lifecycle import Acknowledgement, Moved, sign_contract
-from app.application.results import Refused
+from app.application.lifecycle import Acknowledgement, Moved, sign_contract, withdraw_application
+from app.application.results import Forbidden, Refused
 from app.application.review import (
     OfficerDecision,
     OfficerOutcome,
     decide_application,
+    recent_audit,
     take_application,
 )
+from app.application.support import NewTicket, open_ticket
 from app.domain.audit import AuditAction
+from app.domain.base import InvariantError
 from app.domain.credit import ApplicationStatus
-from app.domain.dossier import UserRole
+from app.domain.dossier import User, UserRole
 from app.domain.money import Money, TermMonths
+from app.domain.support import TicketTopic
 
 
 @pytest.fixture
@@ -93,3 +98,48 @@ def test_client_sees_waiting_then_reason_without_percent_or_contract_link(world:
     assert "Перейти к оформлению" not in approved
     assert "не моделируются" in approved
     assert browser.client.get(f"/applications/{application.id}/contract").status_code == 303
+
+
+def _approved(world: World) -> tuple[World, User, tuple[UUID, UUID]]:
+    client = world.register()
+    company_id = world.onboard(client)
+    application = world.submit(client, company_id)
+    world.decide_in_background()
+    officer = world.staff(UserRole.CREDIT_OFFICER, "officer@example.ru")
+    take_application(world.rt, officer, application.id)
+    approve = OfficerDecision(outcome=OfficerOutcome.APPROVE, note="Условия подтверждены")
+    assert isinstance(decide_application(world.rt, officer, application.id, approve), Moved)
+    return world, client, (company_id, application.id)
+
+
+def test_approval_is_final_so_it_cannot_be_withdrawn(world: World) -> None:
+    _world, client, (_company, application_id) = _approved(world)
+    refused = withdraw_application(world.rt, client, application_id)
+    assert isinstance(refused, Refused)
+    assert world.application(application_id).status is ApplicationStatus.APPROVED
+
+
+def test_company_can_apply_again_after_approval(world: World) -> None:
+    _world, client, (company_id, _application_id) = _approved(world)
+    second = world.submit(client, company_id)
+    assert second.status is ApplicationStatus.IN_PROCESSING
+
+
+def test_officer_cannot_approve_without_a_reason(world: World) -> None:
+    with pytest.raises(InvariantError):
+        OfficerDecision(outcome=OfficerOutcome.APPROVE, note="  ")
+
+
+def test_audit_page_is_not_pushed_out_by_other_roles_events(world: World) -> None:
+    client = world.register()
+    application = world.submit(client, world.onboard(client))
+    officer = world.staff(UserRole.CREDIT_OFFICER, "officer@example.ru")
+    for number in range(30):
+        open_ticket(
+            world.rt,
+            client,
+            NewTicket(topic=TicketTopic.QUESTION, subject=f"Вопрос {number}", text="Текст"),
+        )
+    lines = recent_audit(world.rt, officer, 10)
+    assert not isinstance(lines, Forbidden)
+    assert any(line.event.application_id == application.id for line in lines)

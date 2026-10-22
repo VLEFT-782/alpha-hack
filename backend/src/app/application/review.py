@@ -18,14 +18,13 @@ from app.application.lifecycle import (
 )
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.runtime import Runtime
-from app.domain.audit import AuditAction, AuditEvent
+from app.domain.audit import AuditAction, AuditEvent, AuditScope
 from app.domain.base import InvariantError, require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import Company, User, UserRole
 from app.domain.facts import FactCode
 from app.domain.money import Money, TermMonths
 from app.logic.decision import (
-    APPROVED_NOTE,
     AutoDecision,
     decide,
     decision_input,
@@ -55,10 +54,7 @@ class OfficerDecision:
 
     def __post_init__(self) -> None:
         require(len(self.note) <= MAX_NOTE_LENGTH, "Комментарий не длиннее 1000 знаков")
-        require(
-            self.outcome is OfficerOutcome.APPROVE or bool(self.note.strip()),
-            "Для отказа и других условий нужно объяснение для клиента",
-        )
+        require(bool(self.note.strip()), "Укажите основание решения: клиент увидит его")
         require(
             self.outcome is not OfficerOutcome.COUNTER
             or (self.amount is not None and self.term is not None),
@@ -264,7 +260,7 @@ def _decided(rt: Runtime, application: Application, decision: OfficerDecision) -
     reason = note or None
     base = advance(application, rt.clock.now())
     if decision.outcome is OfficerOutcome.APPROVE:
-        after = replace(base, status=ApplicationStatus.APPROVED, client_note=note or APPROVED_NOTE)
+        after = replace(base, status=ApplicationStatus.APPROVED, client_note=note)
         audit = AuditDraft(
             action=AuditAction.APPROVED, summary="Специалист одобрил заявку", reason=reason
         )
@@ -328,15 +324,8 @@ def decide_application(
     return _apply(rt, officer, application_id, build)
 
 
-AUDIT_SCAN = 1000
-SUPPORT_ACTIONS = frozenset({AuditAction.NAME_CORRECTED})
-
-
-def _visible_to(staff: User, event: AuditEvent) -> bool:
-    """Детализация по роли: специалист видит заявки и компании, поддержка обращения и ФИО."""
-    if staff.role is UserRole.CREDIT_OFFICER:
-        return event.ticket_id is None
-    return event.ticket_id is not None or event.action in SUPPORT_ACTIONS
+def _scope_of(staff: User) -> AuditScope:
+    return AuditScope.APPLICATIONS if staff.role is UserRole.CREDIT_OFFICER else AuditScope.SUPPORT
 
 
 def recent_audit(rt: Runtime, staff: User, limit: int) -> tuple[HistoryLine, ...] | Forbidden:
@@ -344,8 +333,7 @@ def recent_audit(rt: Runtime, staff: User, limit: int) -> tuple[HistoryLine, ...
     if not staff.is_staff:
         return Forbidden()
     with rt.storage.transaction() as repos:
-        events = tuple(e for e in repos.audit.list_recent(AUDIT_SCAN) if _visible_to(staff, e))
-        return _history(repos, events[:limit])
+        return _history(repos, repos.audit.list_recent(_scope_of(staff), limit))
 
 
 def list_recent_applications(

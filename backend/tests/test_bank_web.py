@@ -152,7 +152,9 @@ def test_officer_rejection_without_note_is_explained() -> None:
     officer.post(f"{card}/take", card)
     response = officer.post(f"{card}/decision", card, outcome="reject", note="")
     assert response.status_code == 409
-    assert "объяснение для клиента" in response.text
+    assert "основание решения" in response.text
+    approval = officer.post(f"{card}/decision", card, outcome="approve", note=" ")
+    assert approval.status_code == 409
 
 
 def test_support_cannot_open_officer_pages() -> None:

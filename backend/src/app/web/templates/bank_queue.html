@@ -26,7 +26,7 @@
 {% block content %}
 <section>
   <h1>Заявки на кредит</h1>
-  <p class="muted">Сюда попадают только заявки, которые система не решила сама. Сначала самые старые; взятая заявка остаётся за вами, пока вы её не вернёте.</p>
+  <p class="muted">Сюда попадают {% if extended %}только заявки, которые система не решила сама{% else %}все новые заявки{% endif %}. Сначала самые старые; взятая заявка остаётся за вами, пока вы её не вернёте.</p>
 </section>
 <div id="review-queue" hx-get="/bank/applications" hx-trigger="every 3s" hx-select="#review-queue" hx-swap="outerHTML">
   <section class="card"><h2>Мои ({{ queue.mine|length }})</h2>{{ rows(queue.mine, "Нет заявок в работе.") }}</section>

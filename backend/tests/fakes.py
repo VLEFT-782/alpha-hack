@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from app.domain.audit import AuditEvent
+from app.domain.audit import AuditAction, AuditEvent, AuditScope
 from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import (
     Company,
@@ -259,7 +259,9 @@ class FakeApplications:
         open_ones = [
             a
             for a in self._tables.applications
-            if a.company_id == application.company_id and a.status not in FINAL_STATUSES
+            if a.company_id == application.company_id
+            and a.status not in FINAL_STATUSES
+            and a.status is not ApplicationStatus.APPROVED
         ]
         if open_ones:
             raise DuplicateError
@@ -324,8 +326,15 @@ class FakeAudit:
     def list_for_ticket(self, ticket_id: UUID) -> tuple[AuditEvent, ...]:
         return tuple(e for e in self._tables.audit if e.ticket_id == ticket_id)
 
-    def list_recent(self, limit: int) -> tuple[AuditEvent, ...]:
-        return tuple(reversed(self._tables.audit))[:limit]
+    def list_recent(self, scope: AuditScope, limit: int) -> tuple[AuditEvent, ...]:
+        visible = tuple(e for e in reversed(self._tables.audit) if _in_scope(e, scope))
+        return visible[:limit]
+
+
+def _in_scope(event: AuditEvent, scope: AuditScope) -> bool:
+    if scope is AuditScope.APPLICATIONS:
+        return event.application_id is not None
+    return event.ticket_id is not None or event.action is AuditAction.NAME_CORRECTED
 
 
 class FakeTickets:

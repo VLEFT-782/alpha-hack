@@ -16,7 +16,7 @@ from app.domain.dossier import (
     User,
 )
 from app.domain.facts import Fact, FactCode, SourceKind
-from app.domain.lifecycle import FINAL_STATUSES
+from app.domain.lifecycle import is_open
 from app.logic.readiness import (
     ConsentState,
     DossierState,
@@ -102,7 +102,9 @@ def load_dossier(rt: Runtime, user: User, company_id: UUID) -> Dossier | NoAcces
         registry=registry,
         bureau=bureau,
         consent=consent,
-        has_open_application=any(a.status not in FINAL_STATUSES for a in applications),
+        has_open_application=any(
+            is_open(a.status, extended=rt.extended_process) for a in applications
+        ),
     )
 
 

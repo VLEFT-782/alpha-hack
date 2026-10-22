@@ -48,7 +48,7 @@
 | api:GET-companies-id-offers | `GET /api/v1/companies/{id}/offers?amount=&term_months=` | клиент | сумма и срок (по умолчанию 1 млн ₽ на 24 мес.) | оценка риска с причинами, продукты с вердиктом, ставкой, платежом, `provisional` | 409 нет финансов или компания закрыта |
 | api:POST-companies-id-applications | `POST /api/v1/companies/{id}/applications` | клиент, владелец | продукт, сумма, срок; заголовок `Idempotency-Key` | 201 заявка, 200 при повторе | 409 с `reasons` |
 | api:GET-applications | `GET /api/v1/applications` | клиент | | заявки по всем компаниям | |
-| api:GET-applications-id | `GET /api/v1/applications/{id}` | клиент | | статус, подпись для клиента, следующий шаг, условия, встречное предложение, вероятность | 404 |
+| api:GET-applications-id | `GET /api/v1/applications/{id}` | клиент | | статус, подпись для клиента, следующий шаг, условия, встречное предложение, вероятность (только расширенный режим) | 404 |
 | api:POST-applications-id-withdraw | `POST /api/v1/applications/{id}/withdraw` | клиент, владелец | | заявка | 409 |
 | api:POST-applications-id-offer-accept | `POST /api/v1/applications/{id}/offer/accept` | клиент, владелец | | заявка `approved` с новыми условиями | 409 |
 | api:POST-applications-id-offer-decline | `POST /api/v1/applications/{id}/offer/decline` | клиент, владелец | | заявка `withdrawn` | 409 |
@@ -58,7 +58,7 @@
 | api:POST-bank-applications-id-take | `POST /api/v1/bank/applications/{id}/take` | специалист | | карточка | 409 уже взята |
 | api:POST-bank-applications-id-release | `POST /api/v1/bank/applications/{id}/release` | специалист, взявший | | карточка | 409 |
 | api:POST-bank-applications-id-decision | `POST /api/v1/bank/applications/{id}/decision` | специалист, взявший | `outcome`: `approve`, `reject`, `counter`; `note` (нужно для отказа и условий); для `counter` сумма и срок | карточка | 409 решение принято или не взята, 422 |
-| api:GET-bank-audit | `GET /api/v1/bank/audit` | сотрудники | | последние 100 записей журнала | 403 |
+| api:GET-bank-audit | `GET /api/v1/bank/audit` | сотрудники | | последние 100 записей журнала своей роли: специалист видит события заявок, поддержка событий обращений и исправления ФИО | 403 |
 | api:GET-support-tickets | `GET /api/v1/support/tickets` | клиент, поддержка | | клиенту свои обращения, поддержке открытые от старых к новым | 403 специалисту |
 | api:POST-support-tickets | `POST /api/v1/support/tickets` | клиент | тема, заголовок, текст | 201 обращение | 422 |
 | api:GET-support-tickets-id | `GET /api/v1/support/tickets/{id}` | автор, поддержка | | обращение и переписка | 404 |

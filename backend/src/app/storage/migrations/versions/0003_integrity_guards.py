@@ -14,7 +14,9 @@ down_revision: str | None = "0002"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-OPEN = "status NOT IN ('rejected', 'withdrawn', 'disbursed')"
+# Одобренная заявка не занимает компанию в базе: без расширенного режима она конечная,
+# в расширенном повторную подачу пока заявка не подписана и не выдана запрещает сценарий.
+OPEN = "status NOT IN ('approved', 'rejected', 'withdrawn', 'disbursed')"
 
 
 REPOINT_TICKET = tuple(
@@ -26,16 +28,26 @@ REPOINT_TICKET = tuple(
 
 def _resolve_duplicates() -> None:
     """Приводит старые данные к новым ограничениям, чтобы индексы создались."""
-    # Незавершённые заявки одной компании: остаётся самая новая, прежние считаются отозванными.
+    # Незавершённые заявки одной компании: остаётся самая новая, прежние считаются отозванными
+    # (кроме подписанных: их не отзывают, и если они мешают индексу, миграция остановится).
     op.execute(
         """
-        UPDATE applications a SET status = 'withdrawn', updated_at = now(), version = version + 1
-        WHERE a.status NOT IN ('rejected', 'withdrawn', 'disbursed') AND EXISTS (
-            SELECT 1 FROM applications b
-            WHERE b.company_id = a.company_id
-              AND b.status NOT IN ('rejected', 'withdrawn', 'disbursed')
-              AND (b.created_at, b.id) > (a.created_at, a.id)
+        WITH dropped AS (
+            UPDATE applications a
+            SET status = 'withdrawn', updated_at = now(), version = version + 1
+            WHERE a.status NOT IN ('approved', 'signed', 'rejected', 'withdrawn', 'disbursed')
+              AND EXISTS (
+                SELECT 1 FROM applications b
+                WHERE b.company_id = a.company_id
+                  AND b.status NOT IN ('approved', 'rejected', 'withdrawn', 'disbursed')
+                  AND (b.created_at, b.id) > (a.created_at, a.id)
+            )
+            RETURNING a.id, a.company_id
         )
+        INSERT INTO audit_events (id, at, actor_kind, action, summary, application_id, company_id)
+        SELECT gen_random_uuid(), now(), 'system', 'withdrawn',
+               'Заявка отозвана при обновлении базы: по компании есть более новая', id, company_id
+        FROM dropped
         """
     )
     # Несколько обращений одного клиента: переписка переносится в самое раннее.
@@ -48,6 +60,16 @@ def _resolve_duplicates() -> None:
     )
     for statement in REPOINT_TICKET:
         op.execute(statement)
+    # Если открыто было хотя бы одно из обращений, итоговое остаётся открытым.
+    op.execute(
+        """
+        UPDATE support_tickets k SET status = 'open'
+        WHERE k.status <> 'open' AND EXISTS (
+            SELECT 1 FROM ticket_merge m JOIN support_tickets x ON x.id = m.id
+            WHERE m.keep_id = k.id AND x.status = 'open'
+        )
+        """
+    )
     op.execute(
         """
         DELETE FROM support_tickets t USING ticket_merge m

@@ -19,7 +19,7 @@ from app.domain.audit import AuditAction
 from app.domain.base import InvariantError, require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import MembershipRole, User
-from app.domain.lifecycle import can_move
+from app.domain.lifecycle import can_move, is_open
 from app.logic.decision import (
     APPROVED_NOTE,
     WAIT_NOTE,
@@ -288,7 +288,9 @@ def _client_move(rt: Runtime, user: User, application_id: UUID, move: ClientMove
         if application is None:
             return NoAccess()
         actor = actor_of(user)
-        if not can_move(application.status, move.target, actor.kind):
+        if not can_move(application.status, move.target, actor.kind) or not is_open(
+            application.status, extended=rt.extended_process
+        ):
             return Refused(reason="Сейчас это действие недоступно")
         after = _client_after(application, move, rt.clock.now())
         audit = AuditDraft(action=move.action, summary=move.summary)

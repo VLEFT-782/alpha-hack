@@ -11,6 +11,13 @@ MAX_SUMMARY_LENGTH = 500
 MAX_REASON_LENGTH = 1000
 
 
+class AuditScope(StrEnum):
+    """Какую часть журнала видит роль: специалист заявки, поддержка обращения и исправления ФИО."""
+
+    APPLICATIONS = "applications"
+    SUPPORT = "support"
+
+
 class AuditAction(StrEnum):
     APPLICATION_SUBMITTED = "application_submitted"
     AUTO_DECISION = "auto_decision"

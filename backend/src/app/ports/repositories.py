@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.audit import AuditEvent
+from app.domain.audit import AuditEvent, AuditScope
 from app.domain.base import value_object
 from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import (
@@ -140,7 +140,7 @@ class AuditRepository(Protocol):
 
     def list_for_ticket(self, ticket_id: UUID) -> tuple[AuditEvent, ...]: ...
 
-    def list_recent(self, limit: int) -> tuple[AuditEvent, ...]: ...
+    def list_recent(self, scope: AuditScope, limit: int) -> tuple[AuditEvent, ...]: ...
 
 
 class TicketRepository(Protocol):

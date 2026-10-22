@@ -21,7 +21,7 @@
     <dt>Ставка</dt><dd>{{ a.annual_rate|percent }}</dd>
     <dt>Платёж</dt><dd>{{ a.monthly_payment|money }}</dd>
     <dt>Всего выплат</dt><dd>{{ totals.total|money }}</dd>
-    {% if card.product %}<dt>Лимит автоодобрения</dt><dd>{{ card.product.auto_approve_limit|money }}</dd>{% endif %}
+    {% if card.product and card.extended %}<dt>Лимит автоодобрения</dt><dd>{{ card.product.auto_approve_limit|money }}</dd>{% endif %}
   </dl>
 </section>
 <section class="card">
@@ -69,7 +69,7 @@
       </div>
       {% endif %}
       <div class="field">
-        <label for="note">Основание и пояснение для клиента <span class="hint">(обязательно для отказа{% if card.extended %} и других условий{% endif %}; простыми словами, без внутренних причин)</span></label>
+        <label for="note">Основание и пояснение для клиента <span class="hint">(обязательно; простыми словами, без внутренних причин)</span></label>
         <textarea id="note" name="note" rows="3" maxlength="1000"></textarea>
       </div>
       <div class="actions">

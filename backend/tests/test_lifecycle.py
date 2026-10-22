@@ -147,7 +147,7 @@ def test_released_application_returns_to_queue(world: World) -> None:
 def test_decision_requires_taking_the_application(world: World) -> None:
     _client, application_id = manual_application(world)
     officer = world.staff(UserRole.CREDIT_OFFICER, "first@example.ru")
-    decision = OfficerDecision(outcome=OfficerOutcome.APPROVE, note="")
+    decision = OfficerDecision(outcome=OfficerOutcome.APPROVE, note="Условия подтверждены")
     assert isinstance(decide_application(world.rt, officer, application_id, decision), Refused)
 
 
@@ -155,7 +155,7 @@ def test_officer_approval_is_recorded_once_with_actor(world: World) -> None:
     _client, application_id = manual_application(world)
     officer = world.staff(UserRole.CREDIT_OFFICER, "first@example.ru")
     take_application(world.rt, officer, application_id)
-    decision = OfficerDecision(outcome=OfficerOutcome.APPROVE, note="")
+    decision = OfficerDecision(outcome=OfficerOutcome.APPROVE, note="Условия подтверждены")
     assert isinstance(decide_application(world.rt, officer, application_id, decision), Moved)
     repeated = decide_application(world.rt, officer, application_id, decision)
     assert isinstance(repeated, Refused)
@@ -173,7 +173,7 @@ def test_rejection_needs_explanation_for_client() -> None:
 def test_support_and_client_cannot_decide(world: World) -> None:
     client, application_id = manual_application(world)
     support = world.staff(UserRole.SUPPORT, "support@example.ru")
-    decision = OfficerDecision(outcome=OfficerOutcome.APPROVE, note="")
+    decision = OfficerDecision(outcome=OfficerOutcome.APPROVE, note="Условия подтверждены")
     assert isinstance(decide_application(world.rt, support, application_id, decision), Forbidden)
     assert isinstance(decide_application(world.rt, client, application_id, decision), Forbidden)
     assert isinstance(get_bank_card(world.rt, support, application_id), Forbidden)

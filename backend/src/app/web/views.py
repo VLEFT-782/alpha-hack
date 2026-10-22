@@ -6,7 +6,7 @@ from app.application.queries import ApplicationCard
 from app.domain.base import value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.facts import FactCode
-from app.domain.lifecycle import FINAL_STATUSES, ActorKind, can_move
+from app.domain.lifecycle import ActorKind, can_move, is_open
 from app.domain.money import KOPECK, Money
 from app.logic.readiness import BlockerKind, ConsentState, SourceState
 from app.logic.snapshot import Snapshot
@@ -273,7 +273,8 @@ def totals_of(terms: Terms) -> Totals:
     )
 
 
-def _steps(status: ApplicationStatus) -> tuple[Step, ...]:
+def _steps(status: ApplicationStatus, *, extended: bool) -> tuple[Step, ...]:
+    labels = CLIENT_STEPS if extended else CLIENT_STEPS[:3]
     current = STEP_OF_STATUS[status]
     stopped = status in {ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN}
     finished = status is ApplicationStatus.DISBURSED
@@ -285,7 +286,7 @@ def _steps(status: ApplicationStatus) -> tuple[Step, ...]:
             return "stopped" if stopped else "current"
         return "todo"
 
-    return tuple(Step(label=label, state=state(i)) for i, label in enumerate(CLIENT_STEPS))
+    return tuple(Step(label=label, state=state(i)) for i, label in enumerate(labels))
 
 
 def product_title(products: tuple[Product, ...], code: str) -> str:
@@ -303,13 +304,13 @@ def build_application_view(
         title=card.title,
         product_title=product_title(products, application.product_code),
         status=client_status_label(application.status, extended=extended),
-        steps=_steps(application.status),
+        steps=_steps(application.status, extended=extended),
         polling=application.status in WAITING_FOR_BANK,
         totals=totals_of(application.terms),
         offer_totals=totals_of(offer) if offer else None,
         contract_number=f"КД-{application.created_at:%Y}-{application.id.hex[:8].upper()}",
         can_withdraw=card.is_owner
-        and application.status not in FINAL_STATUSES
+        and is_open(application.status, extended=extended)
         and can_move(application.status, ApplicationStatus.WITHDRAWN, ActorKind.CLIENT),
         is_owner=card.is_owner,
         extended=extended,

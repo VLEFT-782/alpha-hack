@@ -51,6 +51,13 @@ TRANSITIONS: Mapping[ApplicationStatus, Mapping[ApplicationStatus, frozenset[Act
 FINAL_STATUSES = frozenset(status for status, moves in TRANSITIONS.items() if not moves)
 
 
+def is_open(status: ApplicationStatus, *, extended: bool) -> bool:
+    """Занимает ли заявка компанию: без расширенного режима одобрение заканчивает путь."""
+    if status is ApplicationStatus.APPROVED and not extended:
+        return False
+    return status not in FINAL_STATUSES
+
+
 def can_move(current: ApplicationStatus, target: ApplicationStatus, actor: ActorKind) -> bool:
     """Разрешён ли переход из `current` в `target` этому исполнителю."""
     return actor in TRANSITIONS[current].get(target, frozenset())

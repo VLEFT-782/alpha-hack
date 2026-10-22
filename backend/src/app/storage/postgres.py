@@ -14,13 +14,13 @@ from sqlalchemy import (
     delete,
     func,
     insert,
+    or_,
     select,
-    true,
     update,
 )
 from sqlalchemy.exc import IntegrityError
 
-from app.domain.audit import AuditAction, AuditEvent
+from app.domain.audit import AuditAction, AuditEvent, AuditScope
 from app.domain.base import InvariantError
 from app.domain.credit import Application, ApplicationStatus, SnapshotEntry, Terms
 from app.domain.dossier import (
@@ -746,7 +746,9 @@ class PgAudit:
         if limit is None:
             statement = statement.order_by(tables.audit_events.c.at, tables.audit_events.c.id)
         else:
-            statement = statement.order_by(tables.audit_events.c.at.desc()).limit(limit)
+            statement = statement.order_by(
+                tables.audit_events.c.at.desc(), tables.audit_events.c.id.desc()
+            ).limit(limit)
         return tuple(_audit(row) for row in self._connection.execute(statement).mappings())
 
     def list_for_application(self, application_id: UUID) -> tuple[AuditEvent, ...]:
@@ -755,8 +757,16 @@ class PgAudit:
     def list_for_ticket(self, ticket_id: UUID) -> tuple[AuditEvent, ...]:
         return self._list(tables.audit_events.c.ticket_id == ticket_id, None)
 
-    def list_recent(self, limit: int) -> tuple[AuditEvent, ...]:
-        return self._list(true(), limit)
+    def list_recent(self, scope: AuditScope, limit: int) -> tuple[AuditEvent, ...]:
+        columns = tables.audit_events.c
+        condition: ColumnElement[bool]
+        if scope is AuditScope.APPLICATIONS:
+            condition = columns.application_id.is_not(None)
+        else:
+            condition = or_(
+                columns.ticket_id.is_not(None), columns.action == AuditAction.NAME_CORRECTED
+            )
+        return self._list(condition, limit)
 
 
 def _ticket(row: RowMapping) -> Ticket:

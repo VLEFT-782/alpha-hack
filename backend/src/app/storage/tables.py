@@ -158,7 +158,7 @@ applications = Table(
         "uq_applications_one_open",
         "company_id",
         unique=True,
-        postgresql_where=text("status NOT IN ('rejected', 'withdrawn', 'disbursed')"),
+        postgresql_where=text("status NOT IN ('approved', 'rejected', 'withdrawn', 'disbursed')"),
     ),
 )
 

@@ -123,7 +123,7 @@ CLIENT_STATUS = MappingProxyType(
         _S.MANUAL_REVIEW: StatusLabel(
             title="В обработке",
             tone="warn",
-            next_step="Ожидайте решения: обычно это занимает несколько минут.",
+            next_step="Ожидайте решения: ответ появится здесь, обновлять страницу не нужно.",
         ),
         _S.COUNTER_OFFER: StatusLabel(
             title="Банк предлагает другие условия",
@@ -179,7 +179,7 @@ BANK_STATUS = MappingProxyType(
         _S.IN_PROCESSING: StatusLabel(title="Автоматическая оценка", tone="warn", next_step=""),
         _S.MANUAL_REVIEW: StatusLabel(title="Ручное рассмотрение", tone="warn", next_step=""),
         _S.COUNTER_OFFER: StatusLabel(title="Ждём ответа клиента", tone="warn", next_step=""),
-        _S.APPROVED: StatusLabel(title="Одобрена, ждём подписания", tone="ok", next_step=""),
+        _S.APPROVED: StatusLabel(title="Одобрена", tone="ok", next_step=""),
         _S.REJECTED: StatusLabel(title="Отказ", tone="bad", next_step=""),
         _S.SIGNED: StatusLabel(title="Подписан, идёт выдача", tone="ok", next_step=""),
         _S.DISBURSED: StatusLabel(title="Выдан", tone="ok", next_step=""),
