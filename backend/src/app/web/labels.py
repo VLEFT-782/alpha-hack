@@ -227,6 +227,10 @@ AUDIT_LABELS = MappingProxyType(
         AuditAction.MEMBER_INVITED: "Приглашение",
         AuditAction.INVITATION_ACCEPTED: "Приглашение принято",
         AuditAction.INVITATION_DECLINED: "Приглашение отклонено",
+        AuditAction.APPLICATION_VIEWED: "Сотрудник открыл заявку",
+        AuditAction.STUCK_HANDED_OVER: "Передана специалисту по таймауту",
+        AuditAction.DEMO_FAULT_CHANGED: "Сбой режима показа",
+        AuditAction.DEMO_RESET: "Сброс демонстрации",
     }
 )
 TOPIC_LABELS = MappingProxyType(

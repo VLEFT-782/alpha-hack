@@ -712,3 +712,13 @@ summary { cursor: pointer; font-weight: 600; }
 #review-queue, #support-queue { display: grid; gap: 16px; }
 .offer .badge, .card > p > .badge { justify-self: start; }
 label output { font-weight: 700; color: var(--accent); }
+
+/* Система насквозь (ADR-0020) */
+.inline-form { align-items: center; margin: 6px 0; }
+.timeline { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--line); display: grid; gap: 14px; }
+.timeline li { position: relative; }
+.timeline li::before { content: ""; position: absolute; left: -24px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.timeline li.source::before { background: var(--muted); }
+.log-line { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); word-break: break-word; }
+code { background: var(--info-bg); border-radius: 6px; padding: 1px 6px; }
+#system-panel .card { margin-bottom: 14px; }

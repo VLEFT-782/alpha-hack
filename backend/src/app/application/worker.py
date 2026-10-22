@@ -18,10 +18,17 @@ class BackgroundWorker:
     номер запроса для журнала и аудита."""
 
     def __init__(
-        self, runtime: WorkerRuntime, interval_seconds: float = POLL_INTERVAL_SECONDS
+        self,
+        runtime: WorkerRuntime,
+        interval_seconds: float = POLL_INTERVAL_SECONDS,
+        *,
+        on_tick: Callable[[], None] | None = None,
+        on_failure: Callable[[str], None] | None = None,
     ) -> None:
         self._runtime = runtime
         self._interval = interval_seconds
+        self._on_tick = on_tick
+        self._on_failure = on_failure
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="source-worker", daemon=True)
         self._ticks = 0
@@ -42,6 +49,8 @@ class BackgroundWorker:
     def run_once(self) -> int:
         self._ticks += 1
         self._failure = None
+        if self._on_tick is not None:
+            self._on_tick()
         with request_scope(f"worker-{self._ticks}"):
             done = 0 if self._paused() else self._steps()
             self._beat()
@@ -75,6 +84,8 @@ class BackgroundWorker:
         except Exception as error:
             logger.exception("Сбой фонового шага, продолжаем работу")
             self._failure = f"{step.__name__}: {type(error).__name__}"
+            if self._on_failure is not None:
+                self._on_failure(step.__name__)
             return 0
 
     def _run(self) -> None:

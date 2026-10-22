@@ -430,6 +430,15 @@ class PgRequests:
             )
         )
 
+    def list_for_company(self, company_id: UUID) -> tuple[SourceRequest, ...]:
+        columns = tables.source_requests.c
+        rows = self._connection.execute(
+            select(tables.source_requests)
+            .where(columns.company_id == company_id)
+            .order_by(columns.created_at, columns.id)
+        ).mappings()
+        return tuple(_request(row) for row in rows)
+
     def find_latest(self, company_id: UUID, source: SourceKind) -> SourceRequest | None:
         row = (
             self._connection.execute(

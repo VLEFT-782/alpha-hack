@@ -26,7 +26,8 @@ class RequestIdFilter(logging.Filter):
     """Добавляет к каждой записи номер текущего запроса."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.request_id = current_request_id()
+        if getattr(record, "request_id", None) is None:
+            record.request_id = current_request_id()
         return True
 
 

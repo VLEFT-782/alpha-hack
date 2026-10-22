@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Поиск по номеру запроса · Альфа Шанс{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <h1>Поиск по номеру запроса</h1>
+    <p class="muted">Клиент видит номер на странице ошибки. Введите его, чтобы увидеть, что произошло. Показаны действия в рамках вашей роли и строки журнала сервера.</p>
+  </div>
+</section>
+<section class="card">
+  <form method="get" action="/bank/support/lookup">
+    <div class="field">
+      <label for="request_id">Номер запроса</label>
+      <input id="request_id" name="request_id" type="text" maxlength="64" value="{{ query }}" autocomplete="off">
+    </div>
+    <div class="actions"><button type="submit">Найти</button></div>
+  </form>
+  {% if problem %}<div class="error" role="alert">{{ problem }}</div>{% endif %}
+</section>
+{% if query and not problem %}
+<section class="card">
+  {% if trace and trace.events %}
+    <h2>Действия</h2>
+    <ol class="timeline">
+    {% for e in trace.events %}
+      <li><span class="muted small">{{ e.at|datetime_ru }}</span><div><strong>{{ audit_labels[e.action] }}</strong>: {{ e.summary }}</div></li>
+    {% endfor %}
+    </ol>
+  {% endif %}
+  {% if trace and trace.hidden %}
+    <p class="notice">По этому запросу есть действия по заявке клиента. Подробности видит кредитный специалист: обратитесь к нему.</p>
+  {% endif %}
+  {% if lines %}
+    <h2>Журнал сервера</h2>
+    {% for line in lines %}<div class="small log-line">{{ line['at'][11:19] }} {{ line['level'] }} {{ line['message'][:200] }}</div>{% endfor %}
+  {% endif %}
+  {% if not (trace and (trace.events or trace.hidden)) and not lines %}
+    <p class="muted">По этому номеру ничего не найдено. Журнал в памяти хранит последние 2000 строк и очищается при перезапуске сервера.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

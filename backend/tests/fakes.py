@@ -221,6 +221,10 @@ class FakeRequests:
     def add(self, request: SourceRequest) -> None:
         self._tables.requests.append(request)
 
+    def list_for_company(self, company_id: UUID) -> tuple[SourceRequest, ...]:
+        found = [r for r in self._tables.requests if r.company_id == company_id]
+        return tuple(sorted(found, key=lambda r: r.created_at))
+
     def find_latest(self, company_id: UUID, source: SourceKind) -> SourceRequest | None:
         matching = [
             r for r in self._tables.requests if r.company_id == company_id and r.source is source

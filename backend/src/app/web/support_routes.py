@@ -28,11 +28,12 @@ from app.application.support import (
     support_queue,
     take_ticket,
 )
+from app.application.throttle import Limited
 from app.domain.base import InvariantError
 from app.domain.dossier import User
 from app.domain.identity import parse_person_name
 from app.domain.support import TicketTopic
-from app.web.deps import Auth, ClientAuth, Deps, SupportAuth, check_csrf
+from app.web.deps import Auth, ClientAuth, Deps, SupportAuth, check_csrf, enforce_rate
 from app.web.forms import (
     CsrfForm,
     FieldError,
@@ -50,6 +51,7 @@ from app.web.render import page_context, render
 router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
 NAME_SUBJECT = "Исправить ФИО"
+PREFILL_LIMIT = 400
 
 
 def _client_url(ticket_id: UUID) -> str:
@@ -60,6 +62,11 @@ def _staff_url(ticket_id: UUID) -> str:
     return f"/bank/support/{ticket_id}"
 
 
+def _prefill(request: Request) -> str:
+    """Готовый текст письма из адреса (например, со страницы ошибки), не длиннее лимита."""
+    return request.query_params.get("text", "")[:PREFILL_LIMIT]
+
+
 def _list_page(
     deps: Deps, request: Request, auth: ClientAuth, error: str | None, topic: str
 ) -> HTMLResponse:
@@ -68,17 +75,24 @@ def _list_page(
         error=error,
         topic=topic,
         name_subject=NAME_SUBJECT,
+        prefill=_prefill(request),
     )
     code = status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK
     return render(deps, request, "support_list.html", context, code)
 
 
 @router.get("/support", include_in_schema=False)
-def support_list(request: Request, deps: Deps, auth: ClientAuth, topic: str = "") -> Response:
+def support_list(
+    request: Request, deps: Deps, auth: ClientAuth, topic: str = "", text: str = ""
+) -> Response:
     """У клиента один чат: он есть, открываем его; нет, показываем форму первого письма."""
     mine = list_my_tickets(deps.rt, auth.user)
     if mine:
-        return RedirectResponse(_client_url(mine[0].id), status_code=SEE_OTHER)
+        target = _client_url(mine[0].id)
+        return RedirectResponse(
+            f"{target}?text={quote(text[:PREFILL_LIMIT])}" if text else target,
+            status_code=SEE_OTHER,
+        )
     return _list_page(deps, request, auth, None, topic)
 
 
@@ -96,6 +110,7 @@ def support_open(
             NAME_SUBJECT if topic is TicketTopic.NAME_CORRECTION else "Вопрос"
         )
         new = NewTicket(topic=topic, subject=subject, text=form.text, upload=read_upload(form.file))
+        enforce_rate(deps.rt, auth.user, Limited.MESSAGE)
         result = open_ticket(deps.rt, auth.user, new)
     except (InvariantError, ValueError) as error:
         return _list_page(deps, request, auth, str(error), form.topic)
@@ -122,7 +137,14 @@ def _ticket_page(
 ) -> HTMLResponse:
     view = _view(deps.rt, auth.user, ticket_id)
     staff = auth.user.is_staff
-    context = page_context(auth, t=view, staff=staff, error=error, base=_base(staff, ticket_id))
+    context = page_context(
+        auth,
+        t=view,
+        staff=staff,
+        error=error,
+        base=_base(staff, ticket_id),
+        prefill=_prefill(request),
+    )
     code = status.HTTP_409_CONFLICT if error else status.HTTP_200_OK
     return render(deps, request, "ticket.html", context, code)
 
@@ -153,6 +175,7 @@ def _send(
 ) -> Response:
     check_csrf(auth, form.csrf)
     try:
+        enforce_rate(deps.rt, auth.user, Limited.MESSAGE)
         result = post_message(deps.rt, auth.user, ticket_id, form.text, read_upload(form.file))
     except InvariantError as error:
         return _ticket_page(deps, request, auth, ticket_id, str(error))

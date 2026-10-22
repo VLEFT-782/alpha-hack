@@ -4,11 +4,12 @@
 """
 
 from datetime import datetime, timedelta
+from enum import StrEnum
 from uuid import UUID
 
 from app.application.audit import SYSTEM, AuditDraft, actor_of, write_audit
 from app.application.demo import ensure_demo_users
-from app.application.results import Forbidden, Refused
+from app.application.results import Forbidden, NoAccess, Refused
 from app.application.runtime import WORKER_NAME, Runtime
 from app.domain.audit import (
     GENESIS_HASH,
@@ -21,7 +22,7 @@ from app.domain.audit import (
 )
 from app.domain.base import value_object
 from app.domain.credit import ApplicationStatus
-from app.domain.dossier import User, UserRole
+from app.domain.dossier import RequestStatus, SourceRequest, User, UserRole
 from app.domain.facts import SourceKind
 from app.domain.system import (
     Component,
@@ -329,10 +330,66 @@ def lookup_request(rt: Runtime, staff: User, request_id: str) -> Forbidden | Req
     return RequestTrace(request_id=request_id, events=visible, hidden=len(found) - len(visible))
 
 
-def application_trace_events(
+class TraceKind(StrEnum):
+    AUDIT = "audit"
+    SOURCE = "source"
+
+
+@value_object
+class TraceItem:
+    """Одна строка временной шкалы заявки."""
+
+    at: datetime
+    kind: TraceKind
+    title: str
+    detail: str
+    request_id: str | None = None
+    transition: str | None = None
+    rules_version: str | None = None
+
+
+REQUEST_STATUS_TEXT = {
+    RequestStatus.PENDING: "ожидает выполнения",
+    RequestStatus.RETRYING: "повтор после сбоя",
+    RequestStatus.DONE: "получен",
+    RequestStatus.NOT_FOUND: "не найдено",
+}
+
+
+def _audit_item(event: AuditEvent) -> TraceItem:
+    transition = None
+    if event.from_status and event.to_status:
+        transition = f"{event.from_status} → {event.to_status}"
+    return TraceItem(
+        at=event.at,
+        kind=TraceKind.AUDIT,
+        title=event.summary,
+        detail=event.reason or "",
+        request_id=event.request_id,
+        transition=transition,
+        rules_version=event.rules_version,
+    )
+
+
+def _source_item(request: SourceRequest) -> TraceItem:
+    title = f"{SOURCE_TITLES[request.source]}: {REQUEST_STATUS_TEXT[request.status]}"
+    detail = f"попыток: {request.attempts}"
+    if request.last_error:
+        detail = f"{detail}; {request.last_error}"
+    return TraceItem(at=request.created_at, kind=TraceKind.SOURCE, title=title, detail=detail)
+
+
+def application_trace(
     rt: Runtime, officer: User, application_id: UUID
-) -> Forbidden | tuple[AuditEvent, ...]:
+) -> Forbidden | NoAccess | tuple[TraceItem, ...]:
+    """Путь заявки: аудит и запросы к источникам по компании на одной временной шкале."""
     if officer.role is not UserRole.CREDIT_OFFICER:
         return Forbidden()
     with rt.storage.transaction() as repos:
-        return repos.audit.list_for_application(application_id)
+        application = repos.applications.find_by_id(application_id)
+        if application is None:
+            return NoAccess()
+        events = repos.audit.list_for_application(application_id)
+        requests = repos.requests.list_for_company(application.company_id)
+    items = [_audit_item(e) for e in events] + [_source_item(r) for r in requests]
+    return tuple(sorted(items, key=lambda item: item.at))

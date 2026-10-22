@@ -51,12 +51,13 @@ from app.application.support import (
     support_queue,
     take_ticket,
 )
+from app.application.throttle import Limited
 from app.domain.base import InvariantError
 from app.domain.credit import ApplicationStatus
 from app.domain.dossier import User, UserRole
 from app.domain.identity import parse_person_name
 from app.domain.support import TicketTopic
-from app.web.deps import Deps
+from app.web.deps import Deps, enforce_rate
 
 router = APIRouter(prefix="/api/v1")
 AUDIT_LIMIT = 100
@@ -260,6 +261,7 @@ def _supported(rt: Runtime, user: User, ticket_id: UUID, result: SupportResult) 
 )
 def open_new(deps: Deps, auth: ClientApi, body: TicketIn) -> TicketOut:
     new = NewTicket(topic=TicketTopic(body.topic), subject=body.subject, text=body.text)
+    enforce_rate(deps.rt, auth.user, Limited.MESSAGE)
     result = open_ticket(deps.rt, auth.user, new)
     if isinstance(result, Forbidden | NoAccess | Refused):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Действие не разрешено роли")
@@ -285,6 +287,7 @@ def ticket(deps: Deps, auth: ApiAuth, ticket_id: UUID) -> TicketOut:
     responses=STAFF_RESPONSES,
 )
 def message(deps: Deps, auth: ApiAuth, ticket_id: UUID, body: MessageIn) -> TicketOut:
+    enforce_rate(deps.rt, auth.user, Limited.MESSAGE)
     result = post_message(deps.rt, auth.user, ticket_id, body.text, None)
     return _supported(deps.rt, auth.user, ticket_id, result)
 

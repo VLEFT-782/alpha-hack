@@ -89,6 +89,10 @@ class SourceRequestRepository(Protocol):
 
     def find_latest(self, company_id: UUID, source: SourceKind) -> SourceRequest | None: ...
 
+    def list_for_company(self, company_id: UUID) -> tuple[SourceRequest, ...]:
+        """Все запросы к источникам по компании, сначала старые."""
+        ...
+
     def claim_due(
         self, now: datetime, lease_until: datetime, limit: int
     ) -> tuple[SourceRequest, ...]:

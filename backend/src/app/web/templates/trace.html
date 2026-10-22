@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Путь заявки · Альфа Шанс{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <a href="/bank/applications/{{ application_id }}">← Карточка заявки</a>
+    <h1>Путь заявки</h1>
+    <p class="muted">Аудит заявки и запросы к реестру и БКИ по компании на одной временной шкале. У записи с номером запроса ниже видны строки журнала сервера, пока они в памяти.</p>
+  </div>
+</section>
+<section class="card">
+  <ol class="timeline">
+  {% for item in items %}
+    <li class="{{ item.kind.value }}">
+      <span class="muted small">{{ item.at|datetime_ru }} · {{ 'аудит' if item.kind.value == 'audit' else 'источник' }}</span>
+      <div><strong>{{ item.title }}</strong>{% if item.transition %} <span class="badge muted">{{ item.transition }}</span>{% endif %}{% if item.rules_version %} <span class="badge muted">правила {{ item.rules_version }}</span>{% endif %}</div>
+      {% if item.detail %}<div class="small">{{ item.detail }}</div>{% endif %}
+      {% if item.request_id %}
+        <div class="small muted">Номер запроса: <code>{{ item.request_id }}</code></div>
+        {% for line in lines[item.request_id] %}<div class="small log-line">{{ line['level'] }} {{ line['message'][:160] }}</div>{% endfor %}
+      {% endif %}
+    </li>
+  {% else %}
+    <li class="muted">Записей пока нет.</li>
+  {% endfor %}
+  </ol>
+</section>
+{% endblock %}

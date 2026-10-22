@@ -9,6 +9,7 @@ from app.domain.base import InvariantError
 from app.domain.facts import HISTORY_NONE, HISTORY_PRESENT
 from app.domain.identity import Inn
 from app.domain.money import parse_money
+from app.domain.system import FaultMode, Faults
 from app.ports.services import (
     BureauFound,
     BureauNoHistory,
@@ -127,3 +128,26 @@ class HttpBureauSource:
         if history != HISTORY_PRESENT:
             raise SourceUnavailableError
         return BureauFound(record=parse_bureau_payload(payload), raw=response.text)
+
+
+class HttpFaultControl:
+    """Служебный адрес моков: режимы сбоев источников для показа (ADR-0020)."""
+
+    def __init__(self, base_url: str, client: httpx.Client) -> None:
+        self._url = f"{base_url.rstrip('/')}/control/faults"
+        self._client = client
+
+    def get(self) -> Faults:
+        payload = _payload(_get(self._client, self._url))
+        return Faults(
+            registry=FaultMode(_text(payload, "registry")),
+            bureau=FaultMode(_text(payload, "bureau")),
+        )
+
+    def set(self, faults: Faults) -> None:
+        body = {"registry": faults.registry.value, "bureau": faults.bureau.value}
+        try:
+            response = self._client.put(self._url, json=body)
+            response.raise_for_status()
+        except httpx.HTTPError as error:
+            raise SourceUnavailableError from error

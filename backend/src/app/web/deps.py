@@ -8,6 +8,7 @@ from fastapi.templating import Jinja2Templates
 from app.application.accounts import AuthContext, find_auth
 from app.application.offers import NeedBounds
 from app.application.runtime import Runtime
+from app.application.throttle import Limited, seconds_to_wait
 from app.domain.base import value_object
 from app.domain.dossier import User, UserRole
 
@@ -107,3 +108,17 @@ def check_form_token(request: Request, token: str) -> None:
     cookie = request.cookies.get(FORM_TOKEN_COOKIE, "")
     if not cookie or not hmac.compare_digest(cookie, token):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Страница устарела, обновите её")
+
+
+LIMIT_TEXT = "Слишком часто: подождите немного и повторите."
+
+
+def enforce_rate(rt: Runtime, user: User, action: Limited) -> None:
+    """Если лимит действия исчерпан, прерывает запрос ответом 429 с `Retry-After`."""
+    wait = seconds_to_wait(rt, user, action)
+    if wait is not None:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"{LIMIT_TEXT} Повторите через {wait} с.",
+            headers={"Retry-After": str(wait)},
+        )

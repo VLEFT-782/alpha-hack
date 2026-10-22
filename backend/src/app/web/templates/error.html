@@ -1,9 +1,19 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} · Альфа Шанс{% endblock %}
 {% block content %}
-<section class="card error-card">
+<section class="card error-card" data-screen="error">
   <h1>{{ title }}</h1>
   <p>{{ message }}</p>
-  <div class="actions"><a class="button" href="/">На главную</a></div>
+  {% if request_id %}
+    <p class="small muted">Номер запроса: <code>{{ request_id }}</code>. Назовите его в поддержке, и по нему найдут, что произошло.</p>
+  {% endif %}
+  <div class="actions">
+    <a class="button" href="/">На главную</a>
+    {% if request_id and user and user.role.value == 'client' %}
+      <a class="button secondary" href="/support?topic=question&text={{ ('Со мной случилась ошибка на сайте. Номер запроса: ' ~ request_id)|urlencode }}">Написать в поддержку</a>
+    {% elif request_id %}
+      <a class="button secondary" href="/login">Войти</a>
+    {% endif %}
+  </div>
 </section>
 {% endblock %}

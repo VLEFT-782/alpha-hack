@@ -378,3 +378,30 @@ def read_upload(file: UploadFile | None) -> Upload | None:
     if len(content) > MAX_ATTACHMENT_BYTES:
         raise FieldError("file", "Файл больше 10 МиБ")
     return Upload(filename=file.filename, content=content)
+
+
+@value_object
+class FaultForm:
+    csrf: str
+    target: str
+    mode: str
+
+
+def fault_form(
+    csrf: Annotated[str, Form()] = "",
+    target: Annotated[str, Form()] = "",
+    mode: Annotated[str, Form()] = "",
+) -> FaultForm:
+    return FaultForm(csrf=csrf, target=target, mode=mode)
+
+
+@value_object
+class ResetForm:
+    csrf: str
+    confirm: str
+
+
+def reset_form(
+    csrf: Annotated[str, Form()] = "", confirm: Annotated[str, Form()] = ""
+) -> ResetForm:
+    return ResetForm(csrf=csrf, confirm=confirm)

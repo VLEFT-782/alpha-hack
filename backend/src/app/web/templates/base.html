@@ -40,9 +40,12 @@
       {% elif user.role.value == 'credit_officer' %}
         <a class="nav-item" href="/bank/applications"><span class="nav-mark" aria-hidden="true">▤</span>Заявки</a>
         <a class="nav-item" href="/bank/audit"><span class="nav-mark" aria-hidden="true">☰</span>Журнал</a>
+        <a class="nav-item" href="/bank/system"><span class="nav-mark" aria-hidden="true">◉</span>Система</a>
       {% else %}
         <a class="nav-item" href="/bank/support"><span class="nav-mark" aria-hidden="true">✉</span>Обращения</a>
         <a class="nav-item" href="/bank/audit"><span class="nav-mark" aria-hidden="true">☰</span>Журнал</a>
+        <a class="nav-item" href="/bank/support/lookup"><span class="nav-mark" aria-hidden="true">⌕</span>Поиск запроса</a>
+        <a class="nav-item" href="/bank/system"><span class="nav-mark" aria-hidden="true">◉</span>Система</a>
       {% endif %}
     </div>
   </nav>

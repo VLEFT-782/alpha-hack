@@ -33,7 +33,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field">
       <label for="text">Сообщение</label>
-      <textarea id="text" name="text" rows="3" maxlength="4000"></textarea>
+      <textarea id="text" name="text" rows="3" maxlength="4000">{{ prefill or '' }}</textarea>
     </div>
     <div class="field">
       <label for="file">Файл <span class="hint">(PDF, PNG или JPEG до 10 МиБ)</span></label>
