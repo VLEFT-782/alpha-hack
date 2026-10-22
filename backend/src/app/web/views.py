@@ -224,10 +224,33 @@ class ApplicationView:
     offer_totals: Totals | None
     contract_number: str
     can_withdraw: bool
+    is_owner: bool
 
     @property
     def a(self) -> Application:
         return self.application
+
+    @property
+    def is_calculating(self) -> bool:
+        return self.application.status is ApplicationStatus.IN_PROCESSING
+
+    @property
+    def shows_probability(self) -> bool:
+        manual = self.application.status is ApplicationStatus.MANUAL_REVIEW
+        return manual and self.application.probability is not None
+
+    @property
+    def shows_note(self) -> bool:
+        waiting = {ApplicationStatus.IN_PROCESSING, ApplicationStatus.MANUAL_REVIEW}
+        return bool(self.application.client_note) and self.application.status not in waiting
+
+    @property
+    def has_offer(self) -> bool:
+        return self.application.offer is not None and self.is_owner
+
+    @property
+    def can_sign(self) -> bool:
+        return self.application.status is ApplicationStatus.APPROVED and self.is_owner
 
     @property
     def is_stopped(self) -> bool:
@@ -275,6 +298,8 @@ def build_application_view(card: ApplicationCard, products: tuple[Product, ...])
         totals=totals_of(application.terms),
         offer_totals=totals_of(offer) if offer else None,
         contract_number=f"КД-{application.created_at:%Y}-{application.id.hex[:8].upper()}",
-        can_withdraw=application.status not in FINAL_STATUSES
+        can_withdraw=card.is_owner
+        and application.status not in FINAL_STATUSES
         and can_move(application.status, ApplicationStatus.WITHDRAWN, ActorKind.CLIENT),
+        is_owner=card.is_owner,
     )

@@ -1,7 +1,7 @@
 """Чат поддержки: страницы клиента (/support) и сотрудника поддержки (/bank/support)."""
 
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, assert_never
 from urllib.parse import quote
 from uuid import UUID
 
@@ -161,12 +161,16 @@ def _send(
 def _after(
     deps: Deps, request: Request, auth: AuthContext, ticket_id: UUID, result: SupportResult
 ) -> Response:
-    if isinstance(result, NoAccess | Forbidden):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Обращение не найдено")
-    if isinstance(result, Refused):
-        return _ticket_page(deps, request, auth, ticket_id, result.reason)
-    target = _base(auth.user.is_staff, ticket_id)
-    return RedirectResponse(target, status_code=SEE_OTHER)
+    match result:
+        case NoAccess() | Forbidden():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Обращение не найдено")
+        case Refused(reason=reason):
+            return _ticket_page(deps, request, auth, ticket_id, reason)
+        case TicketSaved():
+            target = _base(auth.user.is_staff, ticket_id)
+            return RedirectResponse(target, status_code=SEE_OTHER)
+        case _:
+            assert_never(result)
 
 
 @router.post("/support/{ticket_id}/messages", include_in_schema=False)

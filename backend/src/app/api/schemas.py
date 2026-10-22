@@ -160,6 +160,11 @@ class SubmissionIn:
 
 
 @value_object
+class SignIn:
+    agree: bool
+
+
+@value_object
 class TermsOut:
     amount: str
     term_months: int

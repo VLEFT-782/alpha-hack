@@ -18,6 +18,7 @@ from app.domain.identity import PersonName
 from app.domain.support import (
     MAX_FILENAME_LENGTH,
     Attachment,
+    AttachmentInfo,
     AuthorKind,
     Message,
     Ticket,
@@ -61,7 +62,7 @@ class NameCorrection:
 class ChatLine:
     message: Message
     author_label: str
-    attachment: Attachment | None
+    attachment: AttachmentInfo | None
 
 
 @value_object
@@ -206,10 +207,8 @@ def _name(repos: Repositories, user_id: UUID | None) -> str | None:
     return found.name.full if found else None
 
 
-def _line(repos: Repositories, message: Message) -> ChatLine:
-    attachment = (
-        repos.attachments.find_by_id(message.attachment_id) if message.attachment_id else None
-    )
+def _line(repos: Repositories, message: Message, files: tuple[AttachmentInfo, ...]) -> ChatLine:
+    attachment = next((f for f in files if f.id == message.attachment_id), None)
     label = "Поддержка банка" if message.author_kind is AuthorKind.SUPPORT else None
     return ChatLine(
         message=message,
@@ -226,7 +225,8 @@ def get_ticket(rt: Runtime, user: User, ticket_id: UUID) -> TicketView | NoAcces
         client = repos.users.find_by_id(ticket.user_id)
         if client is None:
             return NoAccess()
-        lines = tuple(_line(repos, m) for m in repos.messages.list_for_ticket(ticket.id))
+        files = repos.attachments.list_info_for_ticket(ticket.id)
+        lines = tuple(_line(repos, m, files) for m in repos.messages.list_for_ticket(ticket.id))
         history = repos.audit.list_for_ticket(ticket.id) if _is_support(user) else ()
         return TicketView(
             ticket=ticket,
@@ -377,13 +377,21 @@ def _correction_problem(repos: Repositories, staff: User, ticket: Ticket) -> Ref
     return None
 
 
+def _same_name(client: User, correction: NameCorrection) -> Refused | None:
+    if client.name == correction.name:
+        return Refused(reason="ФИО совпадает с текущим: исправлять нечего")
+    return None
+
+
 def _apply_correction(
     rt: Runtime, repos: Repositories, staff: User, ticket: Ticket, correction: NameCorrection
 ) -> SupportResult:
-    problem = _correction_problem(repos, staff, ticket)
     client = repos.users.find_by_id(ticket.user_id)
-    if problem is not None or client is None:
-        return problem or NoAccess()
+    if client is None:
+        return NoAccess()
+    problem = _correction_problem(repos, staff, ticket) or _same_name(client, correction)
+    if problem is not None:
+        return problem
     repos.users.update_name(client.id, correction.name)
     draft = AuditDraft(
         action=AuditAction.NAME_CORRECTED,

@@ -43,6 +43,7 @@ from app.domain.lifecycle import ActorKind
 from app.domain.money import Money, TermMonths
 from app.domain.support import (
     Attachment,
+    AttachmentInfo,
     AuthorKind,
     Message,
     Ticket,
@@ -672,6 +673,17 @@ class PgApplications:
         ).mappings()
         return tuple(_application(row) for row in rows)
 
+    def list_recent(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        rows = self._connection.execute(
+            select(tables.applications)
+            .where(tables.applications.c.status.in_([status.value for status in statuses]))
+            .order_by(tables.applications.c.updated_at.desc())
+            .limit(limit)
+        ).mappings()
+        return tuple(_application(row) for row in rows)
+
     def claim_due(
         self, status: ApplicationStatus, updated_before: datetime, limit: int
     ) -> tuple[Application, ...]:
@@ -894,6 +906,26 @@ class PgAttachments:
             content_type=row["content_type"],
             content=bytes(row["content"]),
             created_at=row["created_at"],
+        )
+
+    def list_info_for_ticket(self, ticket_id: UUID) -> tuple[AttachmentInfo, ...]:
+        table = tables.attachments
+        rows = self._connection.execute(
+            select(
+                table.c.id,
+                table.c.filename,
+                table.c.content_type,
+                func.octet_length(table.c.content).label("size"),
+            ).where(table.c.ticket_id == ticket_id)
+        ).mappings()
+        return tuple(
+            AttachmentInfo(
+                id=row["id"],
+                filename=row["filename"],
+                content_type=row["content_type"],
+                size=int(row["size"]),
+            )
+            for row in rows
         )
 
 

@@ -6,7 +6,7 @@ from app.application.results import NoAccess
 from app.application.runtime import Runtime
 from app.domain.base import value_object
 from app.domain.credit import Application
-from app.domain.dossier import Company, User
+from app.domain.dossier import Company, MembershipRole, User
 from app.domain.facts import FactCode
 
 
@@ -24,6 +24,7 @@ class ApplicationCard:
     application: Application
     company: Company
     title: str
+    is_owner: bool
 
 
 def list_companies(rt: Runtime, user: User) -> tuple[CompanySummary, ...]:
@@ -52,7 +53,8 @@ def get_application(rt: Runtime, user: User, application_id: UUID) -> Applicatio
         application = repos.applications.find_by_id(application_id)
         if application is None:
             return NoAccess()
-        if find_active_membership(repos, user.id, application.company_id) is None:
+        membership = find_active_membership(repos, user.id, application.company_id)
+        if membership is None:
             return NoAccess()
         company = repos.companies.find_by_id(application.company_id)
     if company is None:
@@ -61,7 +63,12 @@ def get_application(rt: Runtime, user: User, application_id: UUID) -> Applicatio
         (e.value for e in application.snapshot if e.code is FactCode.LEGAL_NAME),
         f"Компания, ИНН {company.inn.value}",
     )
-    return ApplicationCard(application=application, company=company, title=str(name))
+    return ApplicationCard(
+        application=application,
+        company=company,
+        title=str(name),
+        is_owner=membership.role is MembershipRole.OWNER,
+    )
 
 
 @value_object

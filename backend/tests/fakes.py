@@ -20,7 +20,8 @@ from app.domain.dossier import (
 )
 from app.domain.facts import Fact, SourceKind
 from app.domain.identity import Email, Inn, PersonName
-from app.domain.support import Attachment, Message, Ticket, TicketStatus
+from app.domain.lifecycle import FINAL_STATUSES
+from app.domain.support import Attachment, AttachmentInfo, Message, Ticket, TicketStatus
 from app.ports.repositories import DuplicateError, Repositories
 from app.ports.services import (
     BureauReply,
@@ -255,6 +256,13 @@ class FakeApplications:
     def add(self, application: Application) -> None:
         if self.find_by_key(application.company_id, application.request_key) is not None:
             raise DuplicateError
+        open_ones = [
+            a
+            for a in self._tables.applications
+            if a.company_id == application.company_id and a.status not in FINAL_STATUSES
+        ]
+        if open_ones:
+            raise DuplicateError
         self._tables.applications.append(application)
 
     def find_by_key(self, company_id: UUID, request_key: str) -> Application | None:
@@ -285,6 +293,12 @@ class FakeApplications:
     ) -> tuple[Application, ...]:
         found = [a for a in self._tables.applications if a.status in statuses]
         return tuple(sorted(found, key=lambda a: a.created_at)[:limit])
+
+    def list_recent(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        found = [a for a in self._tables.applications if a.status in statuses]
+        return tuple(sorted(found, key=lambda a: a.updated_at, reverse=True)[:limit])
 
     def claim_due(
         self, status: ApplicationStatus, updated_before: datetime, limit: int
@@ -359,6 +373,13 @@ class FakeAttachments:
 
     def find_by_id(self, attachment_id: UUID) -> Attachment | None:
         return next((a for a in self._tables.attachments if a.id == attachment_id), None)
+
+    def list_info_for_ticket(self, ticket_id: UUID) -> tuple[AttachmentInfo, ...]:
+        return tuple(
+            AttachmentInfo(id=a.id, filename=a.filename, content_type=a.content_type, size=a.size)
+            for a in self._tables.attachments
+            if a.ticket_id == ticket_id
+        )
 
 
 class FakeStorage:

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Кабинет · Альфа Шанс{% endblock %}
 {% block content %}
+{% if notice %}<div class="notice">{{ notice }}</div>{% endif %}
 {% for inv in invitations %}
 <section class="card">
   <h2>Приглашение в компанию</h2>

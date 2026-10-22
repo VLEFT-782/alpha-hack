@@ -4,17 +4,17 @@
       {% for step in v.steps %}<li class="step {{ step.state }}">{{ step.label }}</li>{% endfor %}
     </ol>
     <p><span class="badge {{ v.status.tone }}">{{ v.status.title }}</span></p>
-    {% if v.a.status.value == 'in_processing' %}
+    {% if v.is_calculating %}
       <p><strong>Рассчитываем вероятность одобрения…</strong></p>
-    {% elif v.a.status.value == 'manual_review' and v.a.probability is not none %}
+    {% elif v.shows_probability %}
       <p class="probability"><strong>{{ v.a.probability }}%</strong> ориентировочная вероятность одобрения</p>
     {% endif %}
-    {% if v.a.client_note and v.a.status.value not in ('in_processing', 'manual_review') %}
+    {% if v.shows_note %}
       <div class="{% if v.status.tone == 'bad' %}error{% elif v.status.tone == 'ok' %}success{% else %}notice{% endif %}">{{ v.a.client_note }}</div>
     {% endif %}
     <p><strong>Что дальше:</strong> {{ v.status.next_step }}</p>
 
-    {% if v.a.status.value == 'counter_offer' and v.a.offer %}
+    {% if v.has_offer %}
       <h2>Банк предлагает</h2>
       <dl class="facts">
         <dt>Сумма</dt><dd>{{ v.a.offer.amount|money }} <span class="muted">(вы просили {{ v.a.amount|money }})</span></dd>
@@ -33,7 +33,7 @@
           <button type="submit" class="secondary">Отказаться</button>
         </form>
       </div>
-    {% elif v.a.status.value == 'approved' %}
+    {% elif v.can_sign %}
       <div class="actions"><a class="button" href="/applications/{{ v.a.id }}/contract">Перейти к оформлению</a></div>
     {% elif v.is_stopped %}
       <div class="actions"><a class="button" href="/companies/{{ v.company_id }}/offers">Подобрать другой продукт</a></div>

@@ -84,20 +84,19 @@ def _owner_of(repos: Repositories, user: User, company_id: UUID) -> bool:
     return membership is not None and membership.role is MembershipRole.OWNER
 
 
+def _member_line(repos: Repositories, membership: Membership) -> MemberLine | None:
+    member = repos.users.find_by_id(membership.user_id)
+    if member is None:
+        return None
+    return MemberLine(membership=membership, name=member.name.full, email=member.email.value)
+
+
 def list_members(rt: Runtime, owner: User, company_id: UUID) -> tuple[MemberLine, ...] | NoAccess:
     with rt.storage.transaction() as repos:
         if not _owner_of(repos, owner, company_id):
             return NoAccess()
-        lines = []
-        for membership in repos.companies.list_members(company_id):
-            member = repos.users.find_by_id(membership.user_id)
-            if member is not None:
-                lines.append(
-                    MemberLine(
-                        membership=membership, name=member.name.full, email=member.email.value
-                    )
-                )
-    return tuple(lines)
+        lines = (_member_line(repos, m) for m in repos.companies.list_members(company_id))
+        return tuple(line for line in lines if line is not None)
 
 
 @value_object
@@ -110,10 +109,14 @@ class Answer:
     target: MembershipStatus
     action: AuditAction
     summary: str
+    needs_owner: bool
 
 
-def _answer(rt: Runtime, actor: User, answer: Answer) -> Saved | Refused:
+def _answer(rt: Runtime, actor: User, answer: Answer) -> Saved | Refused | NoAccess:
+    """Проверка прав и изменение участия в одной транзакции: между ними ничего не вклинится."""
     with rt.storage.transaction() as repos:
+        if answer.needs_owner and not _owner_of(repos, actor, answer.company_id):
+            return NoAccess()
         membership = repos.companies.find_membership(answer.member_id, answer.company_id)
         if membership is None or membership.status is not answer.expected:
             return Refused(reason="Запрос уже обработан")
@@ -136,21 +139,36 @@ def _answer(rt: Runtime, actor: User, answer: Answer) -> Saved | Refused:
     return Saved()
 
 
-def answer_request(
-    rt: Runtime, owner: User, company_id: UUID, member_id: UUID, *, grant: bool
-) -> Saved | Refused | NoAccess:
-    with rt.storage.transaction() as repos:
-        if not _owner_of(repos, owner, company_id):
-            return NoAccess()
+@value_object
+class Member:
+    """О ком решение владельца: компания и пользователь, запросивший доступ."""
+
+    company_id: UUID
+    user_id: UUID
+
+
+def grant_access(rt: Runtime, owner: User, member: Member) -> Saved | Refused | NoAccess:
     answer = Answer(
-        company_id=company_id,
-        member_id=member_id,
+        company_id=member.company_id,
+        member_id=member.user_id,
         expected=MembershipStatus.REQUESTED,
-        target=MembershipStatus.ACTIVE if grant else MembershipStatus.DECLINED,
-        action=AuditAction.ACCESS_GRANTED if grant else AuditAction.ACCESS_DECLINED,
-        summary="Владелец открыл доступ к компании"
-        if grant
-        else "Владелец отклонил запрос доступа",
+        target=MembershipStatus.ACTIVE,
+        action=AuditAction.ACCESS_GRANTED,
+        summary="Владелец открыл доступ к компании",
+        needs_owner=True,
+    )
+    return _answer(rt, owner, answer)
+
+
+def decline_access(rt: Runtime, owner: User, member: Member) -> Saved | Refused | NoAccess:
+    answer = Answer(
+        company_id=member.company_id,
+        member_id=member.user_id,
+        expected=MembershipStatus.REQUESTED,
+        target=MembershipStatus.DECLINED,
+        action=AuditAction.ACCESS_DECLINED,
+        summary="Владелец отклонил запрос доступа",
+        needs_owner=True,
     )
     return _answer(rt, owner, answer)
 
@@ -178,37 +196,46 @@ def invite_member(rt: Runtime, owner: User, company_id: UUID, email: Email) -> S
     return Saved()
 
 
+def _invitation(repos: Repositories, rt: Runtime, membership: Membership) -> Invitation | None:
+    company = repos.companies.find_by_id(membership.company_id)
+    if membership.status is not MembershipStatus.INVITED or company is None:
+        return None
+    return Invitation(membership=membership, company=company, title=_title(repos, company, rt))
+
+
 def list_invitations(rt: Runtime, user: User) -> tuple[Invitation, ...]:
     with rt.storage.transaction() as repos:
-        invitations = []
-        for membership in repos.companies.list_memberships(user.id):
-            company = repos.companies.find_by_id(membership.company_id)
-            if membership.status is MembershipStatus.INVITED and company is not None:
-                invitations.append(
-                    Invitation(
-                        membership=membership, company=company, title=_title(repos, company, rt)
-                    )
-                )
-    return tuple(invitations)
+        found = (_invitation(repos, rt, m) for m in repos.companies.list_memberships(user.id))
+        return tuple(invitation for invitation in found if invitation is not None)
 
 
-def answer_invitation(
-    rt: Runtime, user: User, company_id: UUID, *, accept: bool
-) -> Saved | Refused:
+def accept_invitation(rt: Runtime, user: User, company_id: UUID) -> Saved | Refused | NoAccess:
     answer = Answer(
         company_id=company_id,
         member_id=user.id,
         expected=MembershipStatus.INVITED,
-        target=MembershipStatus.ACTIVE if accept else MembershipStatus.DECLINED,
-        action=AuditAction.INVITATION_ACCEPTED if accept else AuditAction.INVITATION_DECLINED,
-        summary="Пользователь принял приглашение"
-        if accept
-        else "Пользователь отклонил приглашение",
+        target=MembershipStatus.ACTIVE,
+        action=AuditAction.INVITATION_ACCEPTED,
+        summary="Пользователь принял приглашение",
+        needs_owner=False,
     )
     return _answer(rt, user, answer)
 
 
-def find_pending_request(rt: Runtime, user: User, inn: Inn) -> bool:
+def decline_invitation(rt: Runtime, user: User, company_id: UUID) -> Saved | Refused | NoAccess:
+    answer = Answer(
+        company_id=company_id,
+        member_id=user.id,
+        expected=MembershipStatus.INVITED,
+        target=MembershipStatus.DECLINED,
+        action=AuditAction.INVITATION_DECLINED,
+        summary="Пользователь отклонил приглашение",
+        needs_owner=False,
+    )
+    return _answer(rt, user, answer)
+
+
+def has_pending_request(rt: Runtime, user: User, inn: Inn) -> bool:
     """Отправлен ли уже запрос доступа к компании с этим ИНН."""
     with rt.storage.transaction() as repos:
         company = repos.companies.find_by_inn(inn)

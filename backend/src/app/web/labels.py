@@ -6,7 +6,7 @@ from types import MappingProxyType
 from app.domain.audit import AuditAction
 from app.domain.base import value_object
 from app.domain.credit import ApplicationStatus, RiskGrade
-from app.domain.dossier import ParticipantRole, TaxSystem
+from app.domain.dossier import MembershipStatus, ParticipantRole, TaxSystem
 from app.domain.facts import FactCode, FactKind, FactValue, definition_of
 from app.domain.money import Money
 from app.domain.support import TicketTopic
@@ -230,3 +230,15 @@ def size_text(size: int) -> str:
     if size < KILOBYTE:
         return f"{size} Б"
     return f"{size / KILOBYTE:.1f} КБ".replace(".", ",")
+
+
+MEMBER_LABELS = MappingProxyType(
+    {
+        MembershipStatus.ACTIVE: "доступ есть",
+        MembershipStatus.REQUESTED: "запросил доступ",
+        MembershipStatus.INVITED: "приглашён",
+        MembershipStatus.DECLINED: "отклонено",
+        MembershipStatus.REVOKED: "доступ отозван",
+        MembershipStatus.REMOVED: "удалён",
+    }
+)

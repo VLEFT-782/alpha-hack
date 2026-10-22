@@ -1,6 +1,8 @@
+from types import MappingProxyType
+
 from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
@@ -23,10 +25,14 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "same-origin",
     "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
 }
-ERROR_TITLES = {
-    status.HTTP_403_FORBIDDEN: "Страница устарела",
-    status.HTTP_404_NOT_FOUND: "Не найдено",
-}
+ERROR_TITLES = MappingProxyType(
+    {
+        status.HTTP_403_FORBIDDEN: "Действие недоступно",
+        status.HTTP_404_NOT_FOUND: "Не найдено",
+        status.HTTP_413_CONTENT_TOO_LARGE: "Слишком большой файл",
+    }
+)
+MAX_BODY_BYTES = 3 * 1024 * 1024
 
 
 def _login_required(request: Request, _error: Exception) -> Response:
@@ -55,6 +61,10 @@ def _http_error(request: Request, error: Exception) -> Response:
 
 
 async def _security_headers(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+        # Тело больше разрешённого не принимается вовсе: файл до 2 МБ плюс поля формы.
+        return PlainTextResponse("Файл больше 2 МБ", status.HTTP_413_CONTENT_TOO_LARGE)
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)

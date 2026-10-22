@@ -32,7 +32,7 @@
     <p class="small"><strong>Почему не решено автоматически / основание:</strong></p>
     <ul class="small">{% for reason in card.decision.bank_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
   {% endif %}
-  <p class="small">Среднемесячная выручка: {{ card.monthly_revenue|money }}{% if card.monthly_revenue > 0 %}; платёж — {{ (a.monthly_payment.amount / card.monthly_revenue * 100)|round(1) }}% выручки{% endif %}.</p>
+  <p class="small">Среднемесячная выручка: {{ card.monthly_revenue|money }}{% if card.payment_share is not none %}; платёж — {{ card.payment_share|percent }} выручки{% endif %}.</p>
 </section>
 </div>
 
@@ -56,8 +56,8 @@
       <div class="grid-2">
         <div class="field">
           <label for="amount">Сумма для других условий, ₽</label>
-          <input id="amount" name="amount" type="text" inputmode="numeric" value="{% if card.suggestion and card.suggestion.amount < a.amount.amount %}{{ card.suggestion.amount|int }}{% endif %}">
-          {% if card.suggestion and card.suggestion.amount < a.amount.amount %}<p class="hint">Подсказка: до {{ card.suggestion|money }} правила одобрили бы заявку автоматически (лимит продукта, платёж не больше 30% выручки).</p>{% endif %}
+          <input id="amount" name="amount" type="text" inputmode="numeric" value="{% if card.show_suggestion %}{{ card.suggestion.amount|int }}{% endif %}">
+          {% if card.show_suggestion %}<p class="hint">Подсказка: до {{ card.suggestion|money }} правила одобрили бы заявку автоматически (лимит продукта, платёж не больше 30% выручки).</p>{% endif %}
         </div>
         <div class="field">
           <label for="term">Срок, месяцев</label>

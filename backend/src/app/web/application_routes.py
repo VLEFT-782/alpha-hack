@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.application.lifecycle import (
+    Acknowledgement,
     Moved,
     MoveResult,
     accept_counter_offer,
@@ -133,4 +134,11 @@ def sign(
         error = "Подтвердите, что ознакомились с условиями договора"
         context = page_context(auth, v=view, error=error)
         return render(deps, request, "contract.html", context, status.HTTP_400_BAD_REQUEST)
-    return _act(request, deps, auth, application_id, sign_contract)
+    acknowledgement = Acknowledgement(read_terms=True)
+    return _act(
+        request,
+        deps,
+        auth,
+        application_id,
+        lambda rt, user, target: sign_contract(rt, user, target, acknowledgement),
+    )

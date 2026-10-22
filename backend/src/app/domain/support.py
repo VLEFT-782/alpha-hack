@@ -115,6 +115,16 @@ class Attachment:
         return len(self.content)
 
 
+@value_object
+class AttachmentInfo:
+    """Сведения о файле без содержимого: для показа в переписке."""
+
+    id: UUID
+    filename: str
+    content_type: str
+    size: int
+
+
 def find_content_type(content: bytes) -> str | None:
     """Тип файла по сигнатуре; None, если тип не из разрешённых."""
     return next(

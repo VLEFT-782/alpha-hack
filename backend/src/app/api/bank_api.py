@@ -1,8 +1,7 @@
 """JSON API банка и поддержки: очередь и решение, обращения, журнал (docs/architecture/api.md)."""
 
 from collections.abc import Callable
-from decimal import Decimal, InvalidOperation
-from typing import Annotated
+from typing import Annotated, assert_never
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,13 +20,16 @@ from app.api.schemas import (
     TicketSummaryOut,
 )
 from app.application.accounts import AuthContext
+from app.application.lifecycle import Moved
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.review import (
-    OfficerDecision,
-    OfficerOutcome,
+    QueueItem,
+    RawDecision,
     ReviewResult,
     decide_application,
     get_bank_card,
+    list_recent_applications,
+    parse_officer_decision,
     recent_audit,
     release_application,
     review_queue,
@@ -38,6 +40,7 @@ from app.application.support import (
     NameCorrection,
     NewTicket,
     SupportResult,
+    TicketSaved,
     close_ticket,
     correct_name,
     get_ticket,
@@ -52,7 +55,6 @@ from app.domain.base import InvariantError
 from app.domain.credit import ApplicationStatus
 from app.domain.dossier import User, UserRole
 from app.domain.identity import parse_person_name
-from app.domain.money import Money, TermMonths
 from app.domain.support import TicketTopic
 from app.web.deps import Deps
 
@@ -105,14 +107,19 @@ def bank_queue(
     auth: OfficerApi,
     status_filter: Annotated[ApplicationStatus | None, Query(alias="status")] = None,
 ) -> list[BankApplicationOut]:
-    queue = review_queue(deps.rt, auth.user)
-    if isinstance(queue, Forbidden):
+    found = (
+        _queue_items(deps.rt, auth.user)
+        if status_filter is None
+        else list_recent_applications(deps.rt, auth.user, status_filter)
+    )
+    if isinstance(found, Forbidden):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Действие не разрешено роли")
-    if status_filter is None:
-        items = (*queue.mine, *queue.waiting)
-    else:
-        items = tuple(i for i in queue.recent if i.application.status is status_filter)
-    return [_card(deps.rt, auth.user, item.application.id) for item in items]
+    return [_card(deps.rt, auth.user, item.application.id) for item in found]
+
+
+def _queue_items(rt: Runtime, user: User) -> tuple[QueueItem, ...] | Forbidden:
+    queue = review_queue(rt, user)
+    return queue if isinstance(queue, Forbidden) else (*queue.mine, *queue.waiting)
 
 
 @router.get(
@@ -129,13 +136,17 @@ def bank_application(deps: Deps, auth: OfficerApi, application_id: UUID) -> Bank
 def _reviewed(
     rt: Runtime, user: User, application_id: UUID, result: ReviewResult
 ) -> BankApplicationOut:
-    if isinstance(result, Forbidden):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Действие не разрешено роли")
-    if isinstance(result, NoAccess):
-        raise not_found()
-    if isinstance(result, Refused):
-        raise conflict(result.reason)
-    return _card(rt, user, application_id)
+    match result:
+        case Forbidden():
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Действие не разрешено роли")
+        case NoAccess():
+            raise not_found()
+        case Refused(reason=reason):
+            raise conflict(reason)
+        case Moved():
+            return _card(rt, user, application_id)
+        case _:
+            assert_never(result)
 
 
 @router.post(
@@ -162,20 +173,6 @@ def release(deps: Deps, auth: OfficerApi, application_id: UUID) -> BankApplicati
     return _reviewed(deps.rt, auth.user, application_id, result)
 
 
-def parse_decision(body: DecisionIn) -> OfficerDecision:
-    outcome = OfficerOutcome(body.outcome)
-    if outcome is not OfficerOutcome.COUNTER:
-        return OfficerDecision(outcome=outcome, note=body.note)
-    if body.amount is None or body.term_months is None:
-        raise InvariantError("Для других условий укажите сумму и срок")
-    try:
-        amount = Money(amount=Decimal(body.amount))
-    except InvalidOperation as error:
-        raise InvariantError("Сумма указывается числом") from error
-    term = TermMonths(value=body.term_months)
-    return OfficerDecision(outcome=outcome, note=body.note, amount=amount, term=term)
-
-
 @router.post(
     "/bank/applications/{application_id}/decision",
     operation_id="decideApplication",
@@ -186,8 +183,14 @@ def parse_decision(body: DecisionIn) -> OfficerDecision:
 def decide(
     deps: Deps, auth: OfficerApi, application_id: UUID, body: DecisionIn
 ) -> BankApplicationOut:
+    raw = RawDecision(
+        outcome=body.outcome,
+        note=body.note,
+        amount=body.amount or "",
+        term="" if body.term_months is None else str(body.term_months),
+    )
     try:
-        decision = parse_decision(body)
+        decision = parse_officer_decision(raw)
     except InvariantError as error:
         raise invalid(error) from error
     result = decide_application(deps.rt, auth.user, application_id, decision)
@@ -234,13 +237,17 @@ def _ticket(rt: Runtime, user: User, ticket_id: UUID) -> TicketOut:
 
 
 def _supported(rt: Runtime, user: User, ticket_id: UUID, result: SupportResult) -> TicketOut:
-    if isinstance(result, Forbidden):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Действие не разрешено роли")
-    if isinstance(result, NoAccess):
-        raise not_found()
-    if isinstance(result, Refused):
-        raise conflict(result.reason)
-    return _ticket(rt, user, ticket_id)
+    match result:
+        case Forbidden():
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Действие не разрешено роли")
+        case NoAccess():
+            raise not_found()
+        case Refused(reason=reason):
+            raise conflict(reason)
+        case TicketSaved():
+            return _ticket(rt, user, ticket_id)
+        case _:
+            assert_never(result)
 
 
 @router.post(

@@ -1297,7 +1297,7 @@
         "tags": [
           "Заявка"
         ],
-        "summary": "Подписать договор (смоделировано); выдача пройдёт в фоне",
+        "summary": "Подписать договор (смоделировано): agree=true подтверждает ознакомление",
         "operationId": "signContract",
         "security": [
           {
@@ -1316,6 +1316,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3529,6 +3539,19 @@
           "personal_data_consent"
         ],
         "title": "RegisterIn"
+      },
+      "SignIn": {
+        "properties": {
+          "agree": {
+            "type": "boolean",
+            "title": "Agree"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agree"
+        ],
+        "title": "SignIn"
       },
       "SubmissionIn": {
         "properties": {

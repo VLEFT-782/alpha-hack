@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import replace
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from uuid import UUID
 
@@ -18,7 +18,7 @@ from app.application.lifecycle import (
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.runtime import Runtime
 from app.domain.audit import AuditAction, AuditEvent
-from app.domain.base import require, value_object
+from app.domain.base import InvariantError, require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product
 from app.domain.dossier import Company, User, UserRole
 from app.domain.facts import FactCode
@@ -100,6 +100,20 @@ class BankCard:
     suggestion: Money | None
 
     @property
+    def payment_share(self) -> Decimal | None:
+        """Доля платежа в среднемесячной выручке, в процентах."""
+        if self.monthly_revenue <= 0:
+            return None
+        share = self.application.monthly_payment.amount / self.monthly_revenue * 100
+        return share.quantize(Decimal("0.1"))
+
+    @property
+    def show_suggestion(self) -> bool:
+        return (
+            self.suggestion is not None and self.suggestion.amount < self.application.amount.amount
+        )
+
+    @property
     def can_decide(self) -> bool:
         return self.application.status is ApplicationStatus.MANUAL_REVIEW
 
@@ -138,11 +152,10 @@ def review_queue(rt: Runtime, officer: User) -> ReviewQueue | Forbidden:
         return Forbidden()
     with rt.storage.transaction() as repos:
         manual = repos.applications.list_by_status((ApplicationStatus.MANUAL_REVIEW,), QUEUE_LIMIT)
-        everything = repos.applications.list_by_status(ALL_STATUSES, QUEUE_LIMIT)
         waiting = tuple(_item(repos, a) for a in manual if a.assignee_id is None)
         mine = tuple(_item(repos, a) for a in manual if a.assignee_id == officer.id)
         recent = tuple(
-            _item(repos, a) for a in sorted(everything, key=lambda a: a.updated_at, reverse=True)
+            _item(repos, a) for a in repos.applications.list_recent(ALL_STATUSES, QUEUE_LIMIT)
         )
     return ReviewQueue(waiting=waiting, mine=mine, recent=recent)
 
@@ -207,7 +220,14 @@ def _apply(rt: Runtime, officer: User, application_id: UUID, build: ChangeBuilde
     return Moved(application=change.after) if isinstance(change, Change) else change
 
 
-def _assignment(rt: Runtime, officer: User, *, take: bool) -> ChangeBuilder:
+class Assignment(StrEnum):
+    TAKE = "take"
+    RELEASE = "release"
+
+
+def _assignment(rt: Runtime, officer: User, assignment: Assignment) -> ChangeBuilder:
+    take = assignment is Assignment.TAKE
+
     def build(application: Application) -> Change | Refused:
         if application.status is not ApplicationStatus.MANUAL_REVIEW:
             return Refused(reason="Заявка уже не на ручном рассмотрении")
@@ -226,11 +246,11 @@ def _assignment(rt: Runtime, officer: User, *, take: bool) -> ChangeBuilder:
 
 
 def take_application(rt: Runtime, officer: User, application_id: UUID) -> ReviewResult:
-    return _apply(rt, officer, application_id, _assignment(rt, officer, take=True))
+    return _apply(rt, officer, application_id, _assignment(rt, officer, Assignment.TAKE))
 
 
 def release_application(rt: Runtime, officer: User, application_id: UUID) -> ReviewResult:
-    return _apply(rt, officer, application_id, _assignment(rt, officer, take=False))
+    return _apply(rt, officer, application_id, _assignment(rt, officer, Assignment.RELEASE))
 
 
 def _decided(rt: Runtime, application: Application, decision: OfficerDecision) -> Change | Refused:
@@ -287,9 +307,59 @@ def decide_application(
     return _apply(rt, officer, application_id, build)
 
 
+AUDIT_SCAN = 1000
+SUPPORT_ACTIONS = frozenset({AuditAction.NAME_CORRECTED})
+
+
+def _visible_to(staff: User, event: AuditEvent) -> bool:
+    """Детализация по роли: специалист видит заявки и компании, поддержка обращения и ФИО."""
+    if staff.role is UserRole.CREDIT_OFFICER:
+        return event.ticket_id is None
+    return event.ticket_id is not None or event.action in SUPPORT_ACTIONS
+
+
 def recent_audit(rt: Runtime, staff: User, limit: int) -> tuple[HistoryLine, ...] | Forbidden:
-    """Последние записи журнала аудита: видны только сотрудникам банка."""
+    """Последние записи журнала аудита, которые разрешено видеть роли сотрудника."""
     if not staff.is_staff:
         return Forbidden()
     with rt.storage.transaction() as repos:
-        return _history(repos, repos.audit.list_recent(limit))
+        events = tuple(e for e in repos.audit.list_recent(AUDIT_SCAN) if _visible_to(staff, e))
+        return _history(repos, events[:limit])
+
+
+def list_recent_applications(
+    rt: Runtime, officer: User, status: ApplicationStatus
+) -> tuple[QueueItem, ...] | Forbidden:
+    """Заявки в одном состоянии, сначала недавно изменённые (не больше QUEUE_LIMIT)."""
+    if not _is_officer(officer):
+        return Forbidden()
+    with rt.storage.transaction() as repos:
+        return tuple(
+            _item(repos, a) for a in repos.applications.list_recent((status,), QUEUE_LIMIT)
+        )
+
+
+@value_object
+class RawDecision:
+    """Решение специалиста как пришло из формы или API: строки без проверки."""
+
+    outcome: str
+    note: str
+    amount: str
+    term: str
+
+
+def parse_officer_decision(raw: RawDecision) -> OfficerDecision:
+    """Единственный разбор решения специалиста; сумма и срок нужны только для других условий."""
+    try:
+        outcome = OfficerOutcome(raw.outcome)
+    except ValueError as error:
+        raise InvariantError("Выберите исход: одобрить, другие условия или отказать") from error
+    if outcome is not OfficerOutcome.COUNTER:
+        return OfficerDecision(outcome=outcome, note=raw.note)
+    try:
+        amount = Money(amount=Decimal(raw.amount.replace(" ", "").replace("\u00a0", "")))
+        term = TermMonths(value=int(raw.term))
+    except (InvalidOperation, ValueError) as error:
+        raise InvariantError("Для других условий укажите сумму и срок цифрами") from error
+    return OfficerDecision(outcome=outcome, note=raw.note, amount=amount, term=term)

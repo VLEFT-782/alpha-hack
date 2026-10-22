@@ -25,6 +25,7 @@ from app.api.schemas import (
     OffersOut,
     RefusalOut,
     RegisterIn,
+    SignIn,
     SubmissionIn,
     TokenOut,
     UserOut,
@@ -67,6 +68,7 @@ from app.application.forms import (
     parse_finance,
 )
 from app.application.lifecycle import (
+    Acknowledgement,
     Moved,
     MoveResult,
     accept_counter_offer,
@@ -440,7 +442,9 @@ def _application_json(rt: Runtime, user: User, created: Application) -> Applicat
 
 def _title(rt: Runtime, user: User, application_id: UUID) -> str:
     card = get_application(rt, user, application_id)
-    return card.title if not isinstance(card, NoAccess) else ""
+    if isinstance(card, NoAccess):
+        raise not_found()
+    return card.title
 
 
 @router.get(
@@ -525,10 +529,11 @@ def decline(deps: Deps, auth: ClientApi, application_id: UUID) -> ApplicationOut
 @router.post(
     "/applications/{application_id}/sign",
     operation_id="signContract",
-    summary="Подписать договор (смоделировано); выдача пройдёт в фоне",
+    summary="Подписать договор (смоделировано): agree=true подтверждает ознакомление",
     tags=["Заявка"],
     responses=MOVE_RESPONSES,
 )
-def sign(deps: Deps, auth: ClientApi, application_id: UUID) -> ApplicationOut:
-    result = sign_contract(deps.rt, auth.user, application_id)
+def sign(deps: Deps, auth: ClientApi, application_id: UUID, body: SignIn) -> ApplicationOut:
+    acknowledgement = Acknowledgement(read_terms=body.agree)
+    result = sign_contract(deps.rt, auth.user, application_id, acknowledgement)
     return _move(deps.rt, auth.user, application_id, result)

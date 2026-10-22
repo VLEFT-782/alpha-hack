@@ -13,6 +13,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
@@ -152,6 +153,13 @@ applications = Table(
     Column("offer_payment", Numeric(18, 2), nullable=True),
     UniqueConstraint("company_id", "request_key", name="uq_applications_company_key"),
     Index("ix_applications_status_updated", "status", "updated_at"),
+    # У компании не больше одной незавершённой заявки (ADR-0017, решение 8).
+    Index(
+        "uq_applications_one_open",
+        "company_id",
+        unique=True,
+        postgresql_where=text("status NOT IN ('rejected', 'withdrawn', 'disbursed')"),
+    ),
 )
 
 audit_events = Table(
@@ -199,6 +207,7 @@ attachments = Table(
     Column("content_type", String(64), nullable=False),
     Column("content", LargeBinary, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("ix_attachments_ticket", "ticket_id"),
 )
 
 support_messages = Table(

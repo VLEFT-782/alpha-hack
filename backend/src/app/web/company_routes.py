@@ -1,4 +1,4 @@
-from types import MappingProxyType
+from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
 
@@ -6,9 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.application.access import (
-    answer_invitation,
-    answer_request,
-    find_pending_request,
+    Member,
+    accept_invitation,
+    decline_access,
+    decline_invitation,
+    grant_access,
+    has_pending_request,
     invite_member,
     list_invitations,
     list_members,
@@ -27,8 +30,10 @@ from app.application.company_steps import (
 from app.application.dossier import Dossier, load_dossier, refresh_stale_sources
 from app.application.forms import parse_company_details, parse_finance
 from app.application.queries import list_applications, list_companies
-from app.application.results import NoAccess, NotReady, Refused
+from app.application.results import NoAccess, NotReady, Refused, Saved
+from app.application.runtime import Runtime
 from app.domain.base import InvariantError, value_object
+from app.domain.dossier import User
 from app.domain.identity import parse_email
 from app.mocks.scenarios import SCENARIOS
 from app.web.deps import ClientAuth, Deps, check_csrf
@@ -48,6 +53,7 @@ from app.web.forms import (
     inn_form,
     parse_inn_field,
 )
+from app.web.labels import MEMBER_LABELS
 from app.web.render import page_context, render
 from app.web.views import DetailsValues, FinanceValues, build_company_view
 
@@ -55,16 +61,6 @@ router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
 TAKEN_ERROR = "Эта компания уже зарегистрирована другим пользователем."
 REQUEST_SENT = "Запрос доступа отправлен. Компания появится в кабинете, когда владелец его одобрит."
-MEMBER_LABELS = MappingProxyType(
-    {
-        "active": "доступ есть",
-        "requested": "запросил доступ",
-        "invited": "приглашён",
-        "declined": "отклонено",
-        "revoked": "доступ отозван",
-        "removed": "удалён",
-    }
-)
 GIVE = "give"
 DECLINE = "decline"
 
@@ -121,13 +117,17 @@ def _company_page(
 
 @router.get("/cabinet", include_in_schema=False)
 def cabinet(request: Request, deps: Deps, auth: ClientAuth) -> HTMLResponse:
-    context = page_context(
+    return render(deps, request, "cabinet.html", _cabinet_context(deps, auth))
+
+
+def _cabinet_context(deps: Deps, auth: ClientAuth, notice: str | None = None) -> dict[str, object]:
+    return page_context(
         auth,
         companies=list_companies(deps.rt, auth.user),
         applications=list_applications(deps.rt, auth.user),
         invitations=list_invitations(deps.rt, auth.user),
+        notice=notice,
     )
-    return render(deps, request, "cabinet.html", context)
 
 
 @router.get("/companies/new", include_in_schema=False)
@@ -157,7 +157,7 @@ def new_company_submit(
         return render(deps, request, "company_new.html", context, status.HTTP_400_BAD_REQUEST)
     result = start_company(deps.rt, auth.user, inn)
     if isinstance(result, CompanyTaken):
-        if find_pending_request(deps.rt, auth.user, inn):
+        if has_pending_request(deps.rt, auth.user, inn):
             context = _new_context(auth, form.inn, notice=REQUEST_SENT)
             return render(deps, request, "company_new.html", context, status.HTTP_409_CONFLICT)
         context = _new_context(auth, inn.value, error=TAKEN_ERROR, taken=True)
@@ -294,15 +294,21 @@ def consent(
 
 @router.post("/companies/{company_id}/consent/revoke", include_in_schema=False)
 def consent_revoke(
+    request: Request,
     deps: Deps,
     auth: ClientAuth,
     company_id: UUID,
     form: Annotated[CsrfForm, Depends(csrf_form)],
-) -> RedirectResponse:
+) -> Response:
     check_csrf(auth, form.csrf)
     result = revoke_bureau_consent(deps.rt, auth.user, company_id)
     if isinstance(result, NoAccess):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Компания не найдена")
+    if isinstance(result, NotReady):
+        problem = PageProblem(
+            message=result.reason, field="consent", status_code=status.HTTP_409_CONFLICT
+        )
+        return _company_page(deps, request, auth, _dossier(deps, auth, company_id), problem)
     return RedirectResponse(_company_url(company_id), status_code=SEE_OTHER)
 
 
@@ -326,13 +332,15 @@ def request_company_access(
     return render(deps, request, "company_new.html", _new_context(auth, "", notice=message))
 
 
+type MemberAnswer = Callable[[Runtime, User, Member], Saved | Refused | NoAccess]
+
+
 def _answer_member(
-    deps: Deps, auth: ClientAuth, company_id: UUID, member_id: UUID, *, grant: bool
+    deps: Deps, auth: ClientAuth, member: Member, answer: MemberAnswer
 ) -> RedirectResponse:
-    result = answer_request(deps.rt, auth.user, company_id, member_id, grant=grant)
-    if isinstance(result, NoAccess):
+    if isinstance(answer(deps.rt, auth.user, member), NoAccess):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Компания не найдена")
-    return RedirectResponse(_company_url(company_id), status_code=SEE_OTHER)
+    return RedirectResponse(_company_url(member.company_id), status_code=SEE_OTHER)
 
 
 @router.post("/companies/{company_id}/members/{member_id}/grant", include_in_schema=False)
@@ -344,7 +352,8 @@ def grant_member(
     form: Annotated[CsrfForm, Depends(csrf_form)],
 ) -> RedirectResponse:
     check_csrf(auth, form.csrf)
-    return _answer_member(deps, auth, company_id, member_id, grant=True)
+    member = Member(company_id=company_id, user_id=member_id)
+    return _answer_member(deps, auth, member, grant_access)
 
 
 @router.post("/companies/{company_id}/members/{member_id}/decline", include_in_schema=False)
@@ -356,7 +365,8 @@ def decline_member(
     form: Annotated[CsrfForm, Depends(csrf_form)],
 ) -> RedirectResponse:
     check_csrf(auth, form.csrf)
-    return _answer_member(deps, auth, company_id, member_id, grant=False)
+    member = Member(company_id=company_id, user_id=member_id)
+    return _answer_member(deps, auth, member, decline_access)
 
 
 @router.post("/companies/{company_id}/invite", include_in_schema=False)
@@ -381,16 +391,38 @@ def invite(
     return RedirectResponse(_company_url(company_id), status_code=SEE_OTHER)
 
 
-@router.post("/invitations/{company_id}/{answer}", include_in_schema=False)
-def invitation_answer(
+type InvitationAnswer = Callable[[Runtime, User, UUID], Saved | Refused | NoAccess]
+
+
+def _answer_invitation(
+    request: Request, deps: Deps, auth: ClientAuth, company_id: UUID, answer: InvitationAnswer
+) -> Response:
+    result = answer(deps.rt, auth.user, company_id)
+    if isinstance(result, Refused):
+        context = _cabinet_context(deps, auth, notice=result.reason)
+        return render(deps, request, "cabinet.html", context, status.HTTP_409_CONFLICT)
+    return RedirectResponse("/cabinet", status_code=SEE_OTHER)
+
+
+@router.post("/invitations/{company_id}/accept", include_in_schema=False)
+def invitation_accept(
+    request: Request,
     deps: Deps,
     auth: ClientAuth,
     company_id: UUID,
-    answer: str,
     form: Annotated[CsrfForm, Depends(csrf_form)],
-) -> RedirectResponse:
+) -> Response:
     check_csrf(auth, form.csrf)
-    if answer not in {"accept", "decline"}:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Действие не найдено")
-    answer_invitation(deps.rt, auth.user, company_id, accept=answer == "accept")
-    return RedirectResponse("/cabinet", status_code=SEE_OTHER)
+    return _answer_invitation(request, deps, auth, company_id, accept_invitation)
+
+
+@router.post("/invitations/{company_id}/decline", include_in_schema=False)
+def invitation_decline(
+    request: Request,
+    deps: Deps,
+    auth: ClientAuth,
+    company_id: UUID,
+    form: Annotated[CsrfForm, Depends(csrf_form)],
+) -> Response:
+    check_csrf(auth, form.csrf)
+    return _answer_invitation(request, deps, auth, company_id, decline_invitation)

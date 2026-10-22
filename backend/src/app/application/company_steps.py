@@ -152,7 +152,7 @@ def give_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved | No
         if membership is None:
             return NoAccess()
         if membership.role is not MembershipRole.OWNER:
-            return NotReady(reason="Согласие на запрос в БКИ даёт владелец компании")
+            return NotReady(reason=OWNER_ONLY)
         if not _is_confirmed(repos, company_id, rt):
             return NotReady(reason="Сначала подтвердите компанию")
         repos.consents.add(_consent(rt, user, company_id, given=True))
@@ -160,19 +160,34 @@ def give_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved | No
     return Saved()
 
 
-def decline_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved | NoAccess:
+OWNER_ONLY = "Согласие на запрос в БКИ даёт владелец компании"
+
+
+def _owner_problem(repos: Repositories, user: User, company_id: UUID) -> NoAccess | NotReady | None:
+    if find_active_membership(repos, user.id, company_id) is None:
+        return NoAccess()
+    if _find_owner(repos, user, company_id) is None:
+        return NotReady(reason=OWNER_ONLY)
+    return None
+
+
+def decline_bureau_consent(
+    rt: Runtime, user: User, company_id: UUID
+) -> Saved | NoAccess | NotReady:
     with rt.storage.transaction() as repos:
-        if _find_owner(repos, user, company_id) is None:
-            return NoAccess()
+        problem = _owner_problem(repos, user, company_id)
+        if problem is not None:
+            return problem
         repos.consents.add(_consent(rt, user, company_id, given=False))
     return Saved()
 
 
-def revoke_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved | NoAccess:
+def revoke_bureau_consent(rt: Runtime, user: User, company_id: UUID) -> Saved | NoAccess | NotReady:
     now = rt.clock.now()
     with rt.storage.transaction() as repos:
-        if _find_owner(repos, user, company_id) is None:
-            return NoAccess()
+        problem = _owner_problem(repos, user, company_id)
+        if problem is not None:
+            return problem
         active = [
             consent
             for consent in repos.consents.list_for(user.id, company_id, ConsentKind.CREDIT_BUREAU)

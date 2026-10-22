@@ -1,7 +1,6 @@
 """Рабочее место кредитного специалиста (/bank/applications) и журнал аудита (/bank/audit)."""
 
-from decimal import Decimal, InvalidOperation
-from typing import Annotated
+from typing import Annotated, assert_never
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -11,18 +10,17 @@ from app.application.lifecycle import Moved
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.review import (
     BankCard,
-    OfficerDecision,
-    OfficerOutcome,
+    RawDecision,
     ReviewResult,
     decide_application,
     get_bank_card,
+    parse_officer_decision,
     recent_audit,
     release_application,
     review_queue,
     take_application,
 )
 from app.domain.base import InvariantError
-from app.domain.money import Money, TermMonths
 from app.web.deps import Auth, Deps, OfficerAuth, check_csrf
 from app.web.forms import CsrfForm, DecisionForm, csrf_form, decision_form
 from app.web.render import page_context, render
@@ -88,13 +86,17 @@ def card_status(
 def _after(
     deps: Deps, request: Request, auth: OfficerAuth, application_id: UUID, result: ReviewResult
 ) -> Response:
-    if isinstance(result, Forbidden):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Раздел для кредитных специалистов")
-    if isinstance(result, NoAccess):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Заявка не найдена")
-    if isinstance(result, Refused):
-        return _card_page(deps, request, auth, application_id, result.reason)
-    return RedirectResponse(f"/bank/applications/{application_id}", status_code=SEE_OTHER)
+    match result:
+        case Forbidden():
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Раздел для кредитных специалистов")
+        case NoAccess():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Заявка не найдена")
+        case Refused(reason=reason):
+            return _card_page(deps, request, auth, application_id, reason)
+        case Moved():
+            return RedirectResponse(f"/bank/applications/{application_id}", status_code=SEE_OTHER)
+        case _:
+            assert_never(result)
 
 
 @router.post("/bank/applications/{application_id}/take", include_in_schema=False)
@@ -125,19 +127,6 @@ def release(
     return _after(deps, request, auth, application_id, result)
 
 
-def parse_decision(form: DecisionForm) -> OfficerDecision:
-    """Решение специалиста из формы; сумма и срок нужны только для других условий."""
-    outcome = OfficerOutcome(form.outcome)
-    if outcome is not OfficerOutcome.COUNTER:
-        return OfficerDecision(outcome=outcome, note=form.note)
-    try:
-        amount = Money(amount=Decimal(form.amount.replace(" ", "")))
-        term = TermMonths(value=int(form.term))
-    except (InvalidOperation, ValueError) as error:
-        raise InvariantError("Укажите сумму и срок цифрами") from error
-    return OfficerDecision(outcome=outcome, note=form.note, amount=amount, term=term)
-
-
 @router.post("/bank/applications/{application_id}/decision", include_in_schema=False)
 def decision(
     request: Request,
@@ -147,9 +136,10 @@ def decision(
     form: Annotated[DecisionForm, Depends(decision_form)],
 ) -> Response:
     check_csrf(auth, form.csrf)
+    raw = RawDecision(outcome=form.outcome, note=form.note, amount=form.amount, term=form.term)
     try:
-        parsed = parse_decision(form)
-    except (InvariantError, ValueError) as error:
+        parsed = parse_officer_decision(raw)
+    except InvariantError as error:
         return _card_page(deps, request, auth, application_id, str(error))
     result = decide_application(deps.rt, auth.user, application_id, parsed)
     return _after(deps, request, auth, application_id, result)

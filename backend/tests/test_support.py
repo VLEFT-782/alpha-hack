@@ -12,8 +12,9 @@ import pytest
 from world import LLC_INN, World, good_bureau, llc_record
 
 from app.application.access import (
-    answer_invitation,
-    answer_request,
+    Member,
+    accept_invitation,
+    grant_access,
     invite_member,
     list_invitations,
     request_access,
@@ -204,7 +205,8 @@ def test_access_request_granted_by_owner(world: World) -> None:
     assert isinstance(start_company(world.rt, colleague, LLC_INN), CompanyTaken)
     assert isinstance(request_access(world.rt, colleague, LLC_INN), Saved)
     assert isinstance(load_dossier(world.rt, colleague, company_id), NoAccess)
-    assert isinstance(answer_request(world.rt, owner, company_id, colleague.id, grant=True), Saved)
+    member = Member(company_id=company_id, user_id=colleague.id)
+    assert isinstance(grant_access(world.rt, owner, member), Saved)
     dossier = load_dossier(world.rt, colleague, company_id)
     assert not isinstance(dossier, NoAccess)
     assert not dossier.is_owner
@@ -215,7 +217,7 @@ def test_member_sees_dossier_but_cannot_submit(world: World) -> None:
     company_id = world.onboard(owner)
     colleague = world.register("boris@example.ru")
     request_access(world.rt, colleague, LLC_INN)
-    answer_request(world.rt, owner, company_id, colleague.id, grant=True)
+    grant_access(world.rt, owner, Member(company_id=company_id, user_id=colleague.id))
     need = NeedRequest(amount=Money(amount=Decimal(1_000_000)), term=TermMonths(value=24))
     request = SubmissionRequest(
         company_id=company_id, product_code="working-capital", need=need, request_key="k"
@@ -228,7 +230,7 @@ def test_only_owner_answers_requests(world: World) -> None:
     company_id = world.onboard(owner)
     colleague = world.register("boris@example.ru")
     request_access(world.rt, colleague, LLC_INN)
-    result = answer_request(world.rt, colleague, company_id, colleague.id, grant=True)
+    result = grant_access(world.rt, colleague, Member(company_id=company_id, user_id=colleague.id))
     assert isinstance(result, NoAccess)
 
 
@@ -241,7 +243,7 @@ def test_invitation_accepted(world: World) -> None:
     )
     invitations = list_invitations(world.rt, colleague)
     assert [i.company.id for i in invitations] == [company_id]
-    assert isinstance(answer_invitation(world.rt, colleague, company_id, accept=True), Saved)
+    assert isinstance(accept_invitation(world.rt, colleague, company_id), Saved)
     with world.storage.transaction() as repos:
         membership = repos.companies.find_membership(colleague.id, company_id)
     assert membership is not None

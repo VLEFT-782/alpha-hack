@@ -4,6 +4,8 @@
 переходов, сохраняется только если заявку никто не изменил (версия), и записывается в аудит.
 """
 
+import logging
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
@@ -14,12 +16,13 @@ from app.application.common import find_active_membership
 from app.application.results import NoAccess, Refused
 from app.application.runtime import Runtime, WorkerRuntime
 from app.domain.audit import AuditAction
-from app.domain.base import require, value_object
+from app.domain.base import InvariantError, require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import MembershipRole, User
 from app.domain.lifecycle import can_move
 from app.logic.decision import (
     APPROVED_NOTE,
+    WAIT_NOTE,
     AutoDecision,
     AutoOutcome,
     decide,
@@ -29,6 +32,7 @@ from app.logic.formatting import format_money, format_percent
 from app.ports.repositories import Repositories
 from app.ports.services import IdSource
 
+logger = logging.getLogger(__name__)
 DECISION_DELAY = timedelta(seconds=3)
 DISBURSEMENT_DELAY = timedelta(seconds=5)
 BATCH_SIZE = 10
@@ -110,7 +114,7 @@ def _auto_decision(application: Application, product: Product | None) -> AutoDec
         return AutoDecision(
             outcome=AutoOutcome.MANUAL,
             probability=None,
-            client_note="Ожидайте решения.",
+            client_note=WAIT_NOTE,
             bank_reasons=(NO_PRODUCT_REASON,),
         )
     return decide(decision_input(application, product))
@@ -148,19 +152,68 @@ def _disburse(rt: WorkerRuntime, repos: Repositories, application: Application) 
     return commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
 
 
-def process_applications(rt: WorkerRuntime) -> int:
-    """Фоновый шаг: решение по новым заявкам и выдача по подписанным. Возвращает число переходов."""
-    now = rt.clock.now()
+type Step = Callable[[WorkerRuntime, Repositories, Application], bool]
+RECOVERABLE = (InvariantError, ArithmeticError)
+FAILED_REASON = "Автоматическое решение не удалось рассчитать: нужно решение специалиста"
+
+
+def _one(rt: WorkerRuntime, status: ApplicationStatus, delay: timedelta, step: Step) -> UUID | None:
+    """Одна заявка в своей транзакции: сбой одной не откатывает и не задерживает остальные."""
+    with rt.storage.transaction() as repos:
+        due = repos.applications.claim_due(status, rt.clock.now() - delay, 1)
+        if not due:
+            return None
+        step(rt, repos, due[0])
+        return due[0].id
+
+
+def _to_specialist(rt: WorkerRuntime, application_id: UUID) -> None:
+    """Если правила не смогли посчитать решение, заявка не застревает: её решает человек."""
+    with rt.storage.transaction() as repos:
+        application = repos.applications.find_by_id(application_id)
+        if application is None or application.status is not ApplicationStatus.IN_PROCESSING:
+            return
+        after = replace(
+            advance(application, rt.clock.now()),
+            status=ApplicationStatus.MANUAL_REVIEW,
+            client_note=WAIT_NOTE,
+        )
+        audit = AuditDraft(
+            action=AuditAction.AUTO_DECISION,
+            summary="Автоматическое решение: передано специалисту",
+            reason=FAILED_REASON,
+        )
+        commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
+
+
+def _claimed_id(rt: WorkerRuntime) -> UUID | None:
     with rt.storage.transaction() as repos:
         due = repos.applications.claim_due(
-            ApplicationStatus.IN_PROCESSING, now - DECISION_DELAY, BATCH_SIZE
+            ApplicationStatus.IN_PROCESSING, rt.clock.now() - DECISION_DELAY, 1
         )
-        decided = sum(1 for application in due if _decide(rt, repos, application))
-    with rt.storage.transaction() as repos:
-        signed = repos.applications.claim_due(
-            ApplicationStatus.SIGNED, now - DISBURSEMENT_DELAY, BATCH_SIZE
-        )
-        paid = sum(1 for application in signed if _disburse(rt, repos, application))
+    return due[0].id if due else None
+
+
+def _decide_next(rt: WorkerRuntime) -> bool:
+    try:
+        return _one(rt, ApplicationStatus.IN_PROCESSING, DECISION_DELAY, _decide) is not None
+    except RECOVERABLE:
+        logger.exception("Автоматическое решение не рассчитано, заявка передана специалисту")
+        failed = _claimed_id(rt)
+        if failed is None:
+            return False
+        _to_specialist(rt, failed)
+        return True
+
+
+def process_applications(rt: WorkerRuntime) -> int:
+    """Фоновый шаг: решение по новым заявкам и выдача по подписанным. Возвращает число переходов."""
+    decided = sum(1 for _ in range(BATCH_SIZE) if _decide_next(rt))
+    paid = sum(
+        1
+        for _ in range(BATCH_SIZE)
+        if _one(rt, ApplicationStatus.SIGNED, DISBURSEMENT_DELAY, _disburse) is not None
+    )
     return decided + paid
 
 
@@ -225,6 +278,12 @@ def withdraw_application(rt: Runtime, user: User, application_id: UUID) -> MoveR
 
 
 def decline_counter_offer(rt: Runtime, user: User, application_id: UUID) -> MoveResult:
+    with rt.storage.transaction() as repos:
+        application = _owned(repos, user, application_id)
+    if application is None:
+        return NoAccess()
+    if application.status is not ApplicationStatus.COUNTER_OFFER:
+        return Refused(reason="Банк не предлагал других условий")
     move = ClientMove(
         target=ApplicationStatus.WITHDRAWN,
         action=AuditAction.WITHDRAWN,
@@ -251,7 +310,18 @@ def accept_counter_offer(rt: Runtime, user: User, application_id: UUID) -> MoveR
     return _client_move(rt, user, application_id, move)
 
 
-def sign_contract(rt: Runtime, user: User, application_id: UUID) -> MoveResult:
+@value_object
+class Acknowledgement:
+    """Отметка клиента «ознакомлен с условиями договора»: без неё подписать нельзя."""
+
+    read_terms: bool
+
+
+def sign_contract(
+    rt: Runtime, user: User, application_id: UUID, acknowledgement: Acknowledgement
+) -> MoveResult:
+    if not acknowledgement.read_terms:
+        return Refused(reason="Подтвердите, что ознакомились с условиями договора")
     move = ClientMove(
         target=ApplicationStatus.SIGNED,
         action=AuditAction.SIGNED,

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api import bank_api, client_api
@@ -103,9 +103,11 @@ def create_app(probe: ReadinessProbe, web: WebModule | None = None) -> FastAPI:
     return app
 
 
-def _invariant_error(_request: Request, error: Exception) -> Response:
-    """Данные не прошли проверку предметной области: 422 с понятным текстом."""
-    return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+def _invariant_error(request: Request, error: Exception) -> Response:
+    """Данные не прошли проверку предметной области: API отвечает 422, страница — 400."""
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+    return PlainTextResponse(f"Данные не прошли проверку: {error}", status.HTTP_400_BAD_REQUEST)
 
 
 def build_app() -> FastAPI:

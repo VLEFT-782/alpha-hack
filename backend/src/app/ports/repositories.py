@@ -18,7 +18,7 @@ from app.domain.dossier import (
 )
 from app.domain.facts import Fact, SourceKind
 from app.domain.identity import Email, Inn, PersonName
-from app.domain.support import Attachment, Message, Ticket
+from app.domain.support import Attachment, AttachmentInfo, Message, Ticket
 
 
 class DuplicateError(Exception):
@@ -120,6 +120,12 @@ class ApplicationRepository(Protocol):
         """Заявки в этих состояниях, сначала самые старые."""
         ...
 
+    def list_recent(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        """Заявки в этих состояниях, сначала недавно изменённые."""
+        ...
+
     def claim_due(
         self, status: ApplicationStatus, updated_before: datetime, limit: int
     ) -> tuple[Application, ...]:
@@ -163,6 +169,10 @@ class AttachmentRepository(Protocol):
     def add(self, attachment: Attachment) -> None: ...
 
     def find_by_id(self, attachment_id: UUID) -> Attachment | None: ...
+
+    def list_info_for_ticket(self, ticket_id: UUID) -> tuple[AttachmentInfo, ...]:
+        """Файлы обращения без содержимого."""
+        ...
 
 
 @value_object

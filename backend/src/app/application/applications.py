@@ -21,6 +21,7 @@ from app.logic.formatting import format_money
 from app.ports.repositories import DuplicateError
 
 NOT_ALLOWED_NOW = "Подать заявку сейчас нельзя"
+OPEN_APPLICATION = "По компании уже есть заявка в работе: дождитесь решения или отзовите её"
 
 
 @value_object
@@ -61,9 +62,7 @@ type SubmissionResult = ApplicationCreated | ApplicationExists | SubmissionRefus
 
 def _eligibility(dossier: Dossier) -> SubmissionRefused | None:
     if dossier.has_open_application:
-        return SubmissionRefused(
-            reasons=("По компании уже есть заявка в работе: дождитесь решения или отзовите её",)
-        )
+        return SubmissionRefused(reasons=(OPEN_APPLICATION,))
     if dossier.membership.role is not MembershipRole.OWNER:
         return SubmissionRefused(reasons=("Подать заявку может владелец компании",))
     if not dossier.readiness.can_submit:
@@ -167,7 +166,7 @@ def _create(
         with rt.storage.transaction() as repos:
             existing = repos.applications.find_by_key(submission.company_id, submission.request_key)
         if existing is None:
-            return SubmissionRefused(reasons=("Не удалось сохранить заявку, повторите отправку",))
+            return SubmissionRefused(reasons=(OPEN_APPLICATION,))
         return ApplicationExists(application=existing)
     return ApplicationCreated(application=application)
 

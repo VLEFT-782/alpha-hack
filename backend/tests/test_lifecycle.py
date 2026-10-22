@@ -18,6 +18,7 @@ from app.application.applications import (
 )
 from app.application.audit import SYSTEM, AuditDraft
 from app.application.lifecycle import (
+    Acknowledgement,
     Change,
     Moved,
     accept_counter_offer,
@@ -40,11 +41,13 @@ from app.domain.audit import AuditAction
 from app.domain.base import InvariantError
 from app.domain.credit import ApplicationStatus, NeedRequest
 from app.domain.dossier import User, UserRole
+from app.domain.facts import FactCode
 from app.domain.identity import parse_inn, with_checksum
 from app.domain.lifecycle import FINAL_STATUSES, TRANSITIONS, ActorKind, can_move
 from app.domain.money import Money, TermMonths
 
 NEW_INN = parse_inn(with_checksum("770812346"))
+READ = Acknowledgement(read_terms=True)
 BAD_INN = parse_inn(with_checksum("770812347"))
 
 
@@ -226,7 +229,7 @@ def test_signed_contract_is_disbursed_in_background(world: World) -> None:
     client = world.register()
     application = world.submit(client, world.onboard(client))
     world.decide_in_background()
-    assert isinstance(sign_contract(world.rt, client, application.id), Moved)
+    assert isinstance(sign_contract(world.rt, client, application.id, READ), Moved)
     assert world.application(application.id).status is ApplicationStatus.SIGNED
     world.decide_in_background()
     assert world.application(application.id).status is ApplicationStatus.DISBURSED
@@ -235,7 +238,7 @@ def test_signed_contract_is_disbursed_in_background(world: World) -> None:
 def test_sign_before_approval_is_refused(world: World) -> None:
     client = world.register()
     application = world.submit(client, world.onboard(client))
-    assert isinstance(sign_contract(world.rt, client, application.id), Refused)
+    assert isinstance(sign_contract(world.rt, client, application.id, READ), Refused)
 
 
 def test_client_withdraws_while_processing(world: World) -> None:
@@ -305,3 +308,39 @@ def test_only_named_actor_may_move() -> None:
     assert not can_move(
         ApplicationStatus.IN_PROCESSING, ApplicationStatus.APPROVED, ActorKind.CLIENT
     )
+
+
+def test_signing_needs_acknowledgement(world: World) -> None:
+    client = world.register()
+    application = world.submit(client, world.onboard(client))
+    world.decide_in_background()
+    unread = Acknowledgement(read_terms=False)
+    assert isinstance(sign_contract(world.rt, client, application.id, unread), Refused)
+    assert world.application(application.id).status is ApplicationStatus.APPROVED
+
+
+def test_declining_without_counter_offer_is_refused(world: World) -> None:
+    client = world.register()
+    application = world.submit(client, world.onboard(client))
+    world.decide_in_background()
+    assert isinstance(decline_counter_offer(world.rt, client, application.id), Refused)
+    assert world.application(application.id).status is ApplicationStatus.APPROVED
+
+
+def test_decision_failure_hands_application_to_specialist(world: World) -> None:
+    client = world.register()
+    first = world.submit(client, world.onboard(client))
+    broken = replace(
+        first,
+        snapshot=tuple(
+            replace(entry, value="не число") if entry.code is FactCode.REVENUE_12M else entry
+            for entry in first.snapshot
+        ),
+    )
+    world.tables.applications = [broken]
+    world.decide_in_background()
+    handed = world.application(first.id)
+    assert handed.status is ApplicationStatus.MANUAL_REVIEW
+    event = world.tables.audit[-1]
+    assert event.reason is not None
+    assert "не удалось" in event.reason
