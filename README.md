@@ -87,6 +87,8 @@ curl --fail http://localhost:18000/ready
 | [screens.md](docs/architecture/screens.md) | Экраны клиента и банка |
 | [sources.md](docs/architecture/sources.md) | Смоделированные реестр и БКИ |
 | [docs/decisions/](docs/decisions/) | Решения и упрощения (REQ-DOC-008), границы MVP в ADR-0017 |
+| [domain-rationale.md](docs/product/domain-rationale.md) | Почему такие пороги и что показывает оценка: польза для клиента и банка |
+| [presentation.md](docs/product/presentation.md) | Сценарий защиты на 7 минут и ответы на вопросы |
 
 Компоненты Compose: `server` (FastAPI: страницы, API, фоновый поток; миграции при старте), `mocks` (реестр и БКИ по HTTP, тот же образ), `db` (PostgreSQL 17.11, данные в именованном томе, порт наружу не открыт). Сервер слушает только `127.0.0.1`.
 
