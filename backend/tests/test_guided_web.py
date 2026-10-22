@@ -3,6 +3,7 @@
 import re
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from uuid import UUID
 
 from browser import Browser
@@ -22,6 +23,7 @@ from app.domain.credit import ApplicationStatus
 from app.domain.dossier import UserRole
 from app.domain.identity import parse_inn, with_checksum
 from app.domain.money import Money
+from app.domain.system import OpsConfig
 from app.ports.services import BureauFound, BureauRecord
 
 MEANING = "Что это значит для вашего бизнеса"
@@ -294,3 +296,86 @@ def test_officer_opening_the_card_is_in_client_history_once_per_fifteen_minutes(
     assert (
         client_page(world, first, "client0@example.ru").count("Сотрудник банка открыл заявку") == 2
     )
+
+
+def test_irreversible_actions_are_marked_for_a_confirmation_dialog() -> None:
+    world = World()
+    first, _second = two_waiting(world)
+    waiting = client_page(world, first, "client0@example.ru")
+    assert f'action="/applications/{first}/withdraw"' in waiting
+    withdraw_form = waiting.split(f'action="/applications/{first}/withdraw"', 1)[1].split(">", 1)[0]
+    assert "data-confirm=" in withdraw_form
+    officer = world.staff(UserRole.CREDIT_OFFICER, OFFICER)
+    take_application(world.rt, officer, first)
+    raw = RawDecision(outcome="counter", note="Меньше сумма", amount="300000", term="24")
+    assert isinstance(
+        decide_application(world.rt, officer, first, parse_officer_decision(raw)), Moved
+    )
+    offered = client_page(world, first, "client0@example.ru")
+    decline = offered.split(f'action="/applications/{first}/offer/decline"', 1)[1].split(">", 1)[0]
+    assert "data-confirm=" in decline
+
+
+def test_contract_signing_asks_for_confirmation() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    application = submit(world, browser, company)
+    world.decide_in_background()
+    page = browser.client.get(f"/applications/{application}/contract").text
+    sign_form = page.split(f'action="/applications/{application}/sign"', 1)[1].split(">", 1)[0]
+    assert "data-confirm=" in sign_form
+
+
+def test_toast_after_an_action_is_shown_once_from_the_closed_list() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    offers = f"/companies/{company}/offers"
+    response = browser.client.post(
+        f"/companies/{company}/applications",
+        data={
+            "csrf": browser.csrf(offers),
+            "product_code": "working-capital",
+            "amount": "1000000",
+            "term": "24",
+            "request_key": world.ids.new_token(),
+        },
+    )
+    page = browser.client.get(browser.location(response))
+    assert 'class="toast"' in page.text
+    assert "Заявка подана" in page.text
+    assert 'class="toast"' not in browser.client.get(browser.location(response)).text
+
+
+def test_unknown_toast_value_is_ignored() -> None:
+    world = World()
+    browser, _company = onboarded(world)
+    browser.client.cookies.set("toast", "<script>alert(1)</script>")
+    assert 'class="toast"' not in browser.client.get("/cabinet").text
+
+
+def test_company_form_explains_why_each_field_is_asked() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    page = browser.client.get(f"/companies/{company}").text
+    assert page.count('class="why"') >= 8
+    assert "Зачем:" in page
+
+
+def test_loading_registry_shows_placeholder_of_the_same_shape() -> None:
+    world = World()
+    browser = signed_in(world)
+    company = open_company(browser)
+    page = browser.client.get(f"/companies/{company}").text
+    assert 'aria-busy="true"' in page
+
+
+def test_hints_switch_exists_only_in_demo_mode() -> None:
+    shown = World(ops=OpsConfig(demo_tools=True))
+    hidden = World(ops=OpsConfig(demo_tools=False))
+    assert "data-hints-toggle" in signed_in(shown).client.get("/cabinet").text
+    assert "data-hints-toggle" not in signed_in(hidden).client.get("/cabinet").text
+
+
+def test_styles_respect_reduced_motion() -> None:
+    css = (Path(__file__).parents[1] / "src/app/web/static/app.css").read_text()
+    assert "prefers-reduced-motion: reduce" in css

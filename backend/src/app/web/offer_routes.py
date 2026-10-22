@@ -2,7 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse
 
 from app.application.applications import (
     ApplicationCreated,
@@ -28,6 +28,7 @@ from app.web.forms import (
     submission_form,
 )
 from app.web.render import page_context, render
+from app.web.toasts import Toast, redirect_with_toast
 from app.web.views import build_company_view, plan_guides
 
 router = APIRouter()
@@ -109,7 +110,7 @@ def create_application(
     result = submit_application(deps.rt, auth.user, submission)
     match result:
         case ApplicationCreated() | ApplicationExists():
-            return RedirectResponse(f"/applications/{result.application.id}", status_code=SEE_OTHER)
+            return redirect_with_toast(f"/applications/{result.application.id}", Toast.SUBMITTED)
         case SubmissionRefused():
             refusal = Refusal(reasons=result.reasons, need=need)
             return _refused(deps, request, auth, company_id, refusal)

@@ -26,6 +26,9 @@
         </form>
       {% endif %}
     {% elif view.registry_loading %}
+      <div class="skeleton" aria-busy="true" aria-label="Загрузка данных реестра">
+        <span class="skeleton-line wide"></span><span class="skeleton-line"></span><span class="skeleton-line"></span><span class="skeleton-line"></span>
+      </div>
       <p>Загружаем данные из реестра… Это займёт несколько секунд, страницу обновлять не нужно.</p>
     {% elif not view.stop %}
       <p class="muted">Данные реестра устарели, обновляем.</p>
@@ -46,6 +49,12 @@
       {% if view.offers_available %}
         <p class="muted small">Варианты кредитов можно смотреть уже сейчас, они будут ориентировочными.</p>
       {% endif %}
+    {% endif %}
+    {% if view.bureau_loading %}
+      <div class="skeleton" aria-busy="true" aria-label="Загрузка кредитной истории">
+        <span class="skeleton-line wide"></span><span class="skeleton-line"></span>
+      </div>
+      <p class="small muted">Запрашиваем кредитную историю…</p>
     {% endif %}
     {% if view.bureau %}
       <p class="small muted">Кредитная история: {{ view.bureau.history_label }}{% if view.bureau.score is not none %}, рейтинг {{ view.bureau.score }}, просрочек за год: {{ view.bureau.delinquencies }}{% endif %}.</p>

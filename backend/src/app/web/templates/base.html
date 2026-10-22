@@ -18,6 +18,7 @@
       </a>
       {% if user %}
       <div class="top-right">
+        {% if demo_tools %}<button type="button" class="secondary hints-toggle" data-hints-toggle aria-pressed="false" title="Пометки у мест, на которые стоит посмотреть">Подсказки для показа</button>{% endif %}
         {% if user.role.value == 'client' %}<span id="updates" class="updates" hx-get="/updates" hx-trigger="load, every 15s" hx-swap="outerHTML"></span>{% endif %}
         <div class="user-copy"><strong>{{ user.name.full }}</strong><small>{% if user.role.value == 'client' %}Кабинет предпринимателя{% elif user.role.value == 'credit_officer' %}Кредитный специалист{% else %}Поддержка клиентов{% endif %}</small></div>
         <form method="post" action="/logout">
@@ -28,6 +29,7 @@
       {% endif %}
     </div>
   </header>
+  {% if toast %}<div class="toast" role="status">{{ toast }}</div>{% endif %}
   <main>
     {% block content %}{% endblock %}
   </main>

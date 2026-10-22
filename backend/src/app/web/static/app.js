@@ -1,11 +1,98 @@
-// Небольшие улучшения поверх страниц: без этого файла всё работает, только без числа во вкладке.
+// Небольшие улучшения поверх страниц. Без этого файла всё работает: формы отправляются сразу,
+// уведомление скрывает CSS, число во вкладке и подсказки показа не появляются.
 (function () {
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Число непросмотренных обновлений в названии вкладки.
   var baseTitle = document.title.replace(/^\(\d+\)\s*/, "");
   function showCount() {
     var node = document.getElementById("updates");
     var count = node ? parseInt(node.getAttribute("data-count") || "0", 10) : 0;
     document.title = count > 0 ? "(" + count + ") " + baseTitle : baseTitle;
   }
-  document.addEventListener("htmx:afterSwap", showCount);
-  document.addEventListener("DOMContentLoaded", showCount);
+
+  // Подтверждение необратимых действий: форма с data-confirm спрашивает в диалоге.
+  var confirmed = new WeakSet();
+  function askConfirm(form) {
+    var dialog = document.createElement("dialog");
+    dialog.className = "confirm";
+    var text = document.createElement("p");
+    text.textContent = form.getAttribute("data-confirm");
+    var actions = document.createElement("div");
+    actions.className = "actions";
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "secondary";
+    cancel.textContent = "Отмена";
+    var proceed = document.createElement("button");
+    proceed.type = "button";
+    proceed.textContent = "Продолжить";
+    actions.append(cancel, proceed);
+    dialog.append(text, actions);
+    document.body.appendChild(dialog);
+    function close() { dialog.close(); dialog.remove(); }
+    cancel.addEventListener("click", close);
+    dialog.addEventListener("cancel", function () { dialog.remove(); });
+    proceed.addEventListener("click", function () {
+      close();
+      confirmed.add(form);
+      form.requestSubmit();
+    });
+    dialog.showModal();
+    cancel.focus();
+  }
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.hasAttribute || !form.hasAttribute("data-confirm") || confirmed.has(form)) { return; }
+    if (typeof HTMLDialogElement === "undefined") { return; }
+    event.preventDefault();
+    askConfirm(form);
+  });
+
+  // Уведомление скрывается через 5 секунд.
+  function hideToasts() {
+    document.querySelectorAll(".toast").forEach(function (toast) {
+      setTimeout(function () { toast.remove(); }, 5000);
+    });
+  }
+
+  // Число вероятности плавно доходит до значения; один раз на значение.
+  var counted = {};
+  function countUp() {
+    document.querySelectorAll("[data-count-to]").forEach(function (node) {
+      var target = parseInt(node.getAttribute("data-count-to"), 10);
+      var key = node.getAttribute("data-count-key") || "";
+      if (reduced || counted[key] === target || isNaN(target)) { return; }
+      counted[key] = target;
+      var start = performance.now();
+      function frame(now) {
+        var progress = Math.min((now - start) / 700, 1);
+        node.textContent = Math.round(target * progress) + "%";
+        if (progress < 1) { requestAnimationFrame(frame); }
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // Подсказки для показа: переключатель есть только в режиме показа; выбор помнит браузер.
+  function setupHints() {
+    var toggle = document.querySelector("[data-hints-toggle]");
+    if (!toggle) { return; }
+    function apply(on) {
+      document.body.classList.toggle("show-hints", on);
+      toggle.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    var stored = false;
+    try { stored = window.localStorage.getItem("hints") === "1"; } catch (error) { stored = false; }
+    apply(stored);
+    toggle.addEventListener("click", function () {
+      var on = !document.body.classList.contains("show-hints");
+      apply(on);
+      try { window.localStorage.setItem("hints", on ? "1" : "0"); } catch (error) { /* без памяти */ }
+    });
+  }
+
+  function refresh() { showCount(); hideToasts(); countUp(); }
+  document.addEventListener("htmx:afterSwap", refresh);
+  document.addEventListener("DOMContentLoaded", function () { refresh(); setupHints(); });
 })();

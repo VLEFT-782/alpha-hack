@@ -1,13 +1,13 @@
 <div id="application-status" {% if v.polling %}hx-get="/applications/{{ v.a.id }}/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   <section class="card">
     <ol class="steps" aria-label="Этапы заявки">
-      {% for step in v.steps %}<li class="step {{ step.state }}">{{ step.label }}</li>{% endfor %}
+      {% for step in v.steps %}<li id="step-{{ loop.index }}" class="step {{ step.state }}">{{ step.label }}</li>{% endfor %}
     </ol>
     <p><span class="badge {{ v.status.tone }}">{{ v.status.title }}</span></p>
     {% if v.is_calculating %}
       <p><strong>{{ v.calculating_text }}</strong></p>
     {% elif v.shows_probability %}
-      <p class="probability"><strong>{{ v.a.probability }}%</strong> ориентировочная вероятность одобрения</p>
+      <p class="probability"><strong data-count-to="{{ v.a.probability }}" data-count-key="{{ v.a.id }}">{{ v.a.probability }}%</strong> ориентировочная вероятность одобрения</p>
     {% endif %}
     {% if v.shows_note %}
       <div class="{% if v.status.tone == 'bad' %}error{% elif v.status.tone == 'ok' %}success{% else %}notice{% endif %}">{{ v.a.client_note }}</div>
@@ -41,7 +41,7 @@
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button type="submit">Принять условия</button>
         </form>
-        <form method="post" action="/applications/{{ v.a.id }}/offer/decline">
+        <form method="post" action="/applications/{{ v.a.id }}/offer/decline" data-confirm="Вы откажетесь от условий банка, заявка будет закрыта. Новую заявку можно будет подать в любой момент. Отказаться?">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button type="submit" class="secondary">Отказаться</button>
         </form>
@@ -62,7 +62,7 @@
     {% endif %}
 
     {% if v.can_withdraw %}
-      <form method="post" action="/applications/{{ v.a.id }}/withdraw" class="withdraw">
+      <form method="post" action="/applications/{{ v.a.id }}/withdraw" class="withdraw" data-confirm="Заявка будет отозвана и закрыта, это нельзя отменить. Новую заявку можно подать в любой момент. Отозвать заявку?">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button type="submit" class="link">Отозвать заявку</button>
       </form>
@@ -70,7 +70,7 @@
   </section>
 
   {% if v.progress and v.progress.history %}
-  <section class="card history" data-hint="history">
+  <section class="card history" data-hint="history" data-hint-text="История заявки для клиента: только закрытый список действий">
     <h2>История заявки</h2>
     <ol class="timeline">
       {% for item in v.progress.history %}

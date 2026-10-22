@@ -25,6 +25,7 @@ from app.domain.base import InvariantError
 from app.web.deps import Auth, Deps, OfficerAuth, check_csrf
 from app.web.forms import CsrfForm, DecisionForm, csrf_form, decision_form
 from app.web.render import page_context, render
+from app.web.toasts import Toast, redirect_with_toast
 from app.web.views import product_title, totals_of
 
 router = APIRouter()
@@ -145,6 +146,8 @@ def decision(
     except InvariantError as error:
         return _card_page(deps, request, auth, application_id, str(error))
     result = decide_application(deps.rt, auth.user, application_id, parsed)
+    if isinstance(result, Moved):
+        return redirect_with_toast(f"/bank/applications/{application_id}", Toast.DECISION_SAVED)
     return _after(deps, request, auth, application_id, result)
 
 

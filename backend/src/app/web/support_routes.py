@@ -47,6 +47,7 @@ from app.web.forms import (
     ticket_form,
 )
 from app.web.render import page_context, render
+from app.web.toasts import Toast, redirect_with_toast, remember_toast
 
 router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
@@ -118,7 +119,7 @@ def support_open(
         return _list_page(deps, request, auth, error.message, form.topic)
     if not isinstance(result, TicketSaved):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Обращение открыть нельзя")
-    return RedirectResponse(_client_url(result.ticket.id), status_code=SEE_OTHER)
+    return redirect_with_toast(_client_url(result.ticket.id), Toast.MESSAGE_SENT)
 
 
 def _view(rt: Runtime, user: User, ticket_id: UUID) -> TicketView:
@@ -181,11 +182,18 @@ def _send(
         return _ticket_page(deps, request, auth, ticket_id, str(error))
     except FieldError as error:
         return _ticket_page(deps, request, auth, ticket_id, error.message)
-    return _after(deps, request, auth, ticket_id, result)
+    response = _after(deps, request, auth, ticket_id, result)
+    if isinstance(result, TicketSaved):
+        remember_toast(response, Toast.MESSAGE_SENT)
+    return response
 
 
 def _after(
-    deps: Deps, request: Request, auth: AuthContext, ticket_id: UUID, result: SupportResult
+    deps: Deps,
+    request: Request,
+    auth: AuthContext,
+    ticket_id: UUID,
+    result: SupportResult,
 ) -> Response:
     match result:
         case NoAccess() | Forbidden():

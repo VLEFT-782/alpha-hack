@@ -26,6 +26,7 @@ from app.web.labels import (
     tax_label,
     time_text,
 )
+from app.web.toasts import clear_toast, read_toast
 
 TEMPLATES_DIR = Path(__file__).with_name("templates")
 STATIC_DIR = Path(__file__).with_name("static")
@@ -75,7 +76,13 @@ def render(
     context: dict[str, object],
     status_code: int = 200,
 ) -> HTMLResponse:
-    return deps.templates.TemplateResponse(request, name, context, status_code=status_code)
+    toast = read_toast(request)
+    context.setdefault("toast", toast)
+    context.setdefault("demo_tools", deps.rt.ops.demo_tools)
+    response = deps.templates.TemplateResponse(request, name, context, status_code=status_code)
+    if toast is not None:
+        clear_toast(response)
+    return response
 
 
 def set_session_cookie(response: Response, deps: WebDeps, token: str) -> None:
