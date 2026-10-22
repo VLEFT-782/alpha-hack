@@ -15,6 +15,7 @@ from app.application.accounts import (
     open_session,
     register_user,
 )
+from app.application.demo import DEMO_LOGINS
 from app.web.deps import (
     COOKIE_NAME,
     Auth,
@@ -51,6 +52,8 @@ def _page(
     status_code: int = status.HTTP_200_OK,
 ) -> HTMLResponse:
     token = deps.rt.ids.new_token()
+    if template == "login.html" and deps.rt.ops.demo_tools:
+        values = {**values, "demo_logins": DEMO_LOGINS}
     response = render(
         deps, request, template, page_context(None, form_token=token, **values), status_code
     )

@@ -118,7 +118,92 @@
     });
   }
 
+  // Опрос не должен мигать: если ответ совпал с прошлым, блок не заменяется вовсе.
+  var lastPolled = {};
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var trigger = event.detail.elt && event.detail.elt.getAttribute && event.detail.elt.getAttribute("hx-trigger");
+    if (!trigger || trigger.indexOf("every") === -1) { return; }
+    var key = event.detail.pathInfo && event.detail.pathInfo.requestPath;
+    var text = event.detail.xhr && event.detail.xhr.responseText;
+    if (!key || typeof text !== "string") { return; }
+    // Время последней сверки меняется при каждом ответе и содержимым не считается: при
+    // остальном совпадении обновляем только его, не трогая блок.
+    var stable = text.replace(/<span data-volatile>[^<]*<\/span>/g, "");
+    if (lastPolled[key] === stable) {
+      event.detail.shouldSwap = false;
+      var fresh = text.match(/<span data-volatile>([^<]*)<\/span>/);
+      var current = event.detail.elt.querySelector("[data-volatile]");
+      if (fresh && current) { current.textContent = fresh[1]; }
+      return;
+    }
+    lastPolled[key] = stable;
+  });
+
+  // После отправки формы страница остаётся там, где человек её оставил: к тому же блоку, а при
+  // ошибке — к сообщению об ошибке. Браузер сам прокручивает вверх, поэтому запоминаем место.
+  var KEY = "scroll-anchor";
+  function blockOf(node) {
+    var host = node.closest("[id]");
+    return host && host.id ? host : null;
+  }
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.method || form.method.toLowerCase() !== "post" || form.hasAttribute("hx-post")) { return; }
+    var block = blockOf(form);
+    var state = {
+      pages: [location.pathname, new URL(form.action, location.href).pathname],
+      id: block ? block.id : "",
+      top: block ? block.getBoundingClientRect().top : 0,
+      y: window.scrollY,
+      at: Date.now()
+    };
+    try { sessionStorage.setItem(KEY, JSON.stringify(state)); } catch (error) { /* без памяти */ }
+  }, true);
+  function restoreScroll() {
+    var state = null;
+    try {
+      state = JSON.parse(sessionStorage.getItem(KEY) || "null");
+      sessionStorage.removeItem(KEY);
+    } catch (error) { state = null; }
+    if (!state || Date.now() - state.at > 15000 || state.pages.indexOf(location.pathname) === -1) { return; }
+    if (location.hash) { return; }
+    var behavior = document.documentElement.style;
+    behavior.scrollBehavior = "auto";
+    var problem = document.querySelector('.error[role="alert"], .field-error');
+    var block = state.id ? document.getElementById(state.id) : null;
+    if (problem) {
+      problem.scrollIntoView({ block: "center" });
+    } else if (block) {
+      window.scrollTo(0, window.scrollY + block.getBoundingClientRect().top - state.top);
+    } else {
+      window.scrollTo(0, state.y);
+    }
+    behavior.scrollBehavior = "";
+  }
+
+  // Появление страницы: один раз при открытии, не при обновлении опрашиваемых блоков.
+  function intro() {
+    if (reduced) { return; }
+    document.body.classList.add("intro");
+    setTimeout(function () { document.body.classList.remove("intro"); }, 1200);
+  }
+
+  // Демо-доступ на странице входа: нажатие подставляет почту и пароль и входит сразу.
+  function setupDemoLogin() {
+    document.querySelectorAll("[data-demo-login]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var form = document.getElementById("login-form");
+        if (!form) { return; }
+        form.elements.email.value = button.getAttribute("data-email");
+        form.elements.password.value = button.getAttribute("data-password");
+        form.requestSubmit();
+      });
+    });
+  }
+
   function refresh() { showCount(); hideToasts(); countUp(); }
   document.addEventListener("htmx:afterSwap", refresh);
-  document.addEventListener("DOMContentLoaded", function () { refresh(); setupHints(); revealPasswords(); });
+  document.addEventListener("DOMContentLoaded", function () {
+    refresh(); setupHints(); revealPasswords(); setupDemoLogin(); restoreScroll(); intro();
+  });
 })();

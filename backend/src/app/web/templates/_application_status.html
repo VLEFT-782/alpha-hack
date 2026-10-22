@@ -14,7 +14,7 @@
     {% endif %}
     {% if v.progress %}{% set live = v.progress.live %}
       <p class="live small muted" data-live>
-        Статус изменён {{ live.changed_at|datetime_ru }} · страница сверилась с банком в {{ live.refreshed_at|time_ru }}
+        Статус изменён {{ live.changed_at|datetime_ru }} · страница сверилась с банком в <span data-volatile>{{ live.refreshed_at|time_ru }}</span>
       </p>
       {% if live.with_specialist %}
         <p class="live-note">Заявку рассматривает специалист банка.</p>

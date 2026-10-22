@@ -141,7 +141,8 @@ header.top .hints-toggle[aria-pressed="true"] { border-color: var(--gold); backg
 }
 .nav-item:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
 .nav-item.active { background: rgba(255, 255, 255, 0.14); color: #ffffff; }
-.nav-mark { font-size: 15px; line-height: 1; opacity: 0.85; }
+.nav-mark { width: 18px; height: 18px; opacity: 0.85; transition: transform 160ms ease, opacity 160ms ease; }
+.nav-item:hover .nav-mark { opacity: 1; transform: translateY(-1px); }
 
 main {
   display: grid;
@@ -192,7 +193,6 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--info-bg); font-si
 label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
 .field { margin-bottom: 16px; }
 .hint { margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
-.why { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 .field-error { margin-top: 4px; color: var(--bad); font-size: 13px; }
 
 input[type="text"], input[type="email"], input[type="password"], input[type="tel"],
@@ -352,7 +352,8 @@ dl.facts, .facts { display: grid; grid-template-columns: minmax(140px, max-conte
 .company-copy h2 a:hover { color: var(--accent); }
 .company-copy p { margin: 0; }
 .company-open { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; text-decoration: none; }
-.company-open span { font-size: 18px; }
+.company-open .icon { transition: transform 160ms ease; }
+.company-card:hover .company-open .icon { transform: translateX(4px); }
 .empty-state { display: grid; justify-items: center; padding: 40px 24px; text-align: center; }
 .empty-state .empty-icon { width: 60px; height: 60px; margin-bottom: 12px; font-size: 26px; }
 .empty-state p { margin-bottom: 16px; }
@@ -364,7 +365,8 @@ dl.facts, .facts { display: grid; grid-template-columns: minmax(140px, max-conte
 #progress { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 #progress .card { height: 100%; }
 .progress-card, .readiness-card { min-width: 0; }
-.htmx-request { opacity: 0.6; }
+/* Блоки, которые сами опрашивают сервер, при запросе не тускнеют: иначе экран мигает. */
+.htmx-request:not([hx-trigger*="every"]) { opacity: 0.6; }
 
 /* Подбор продукта */
 .offer-layout { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); align-items: start; gap: 20px; }
@@ -394,7 +396,8 @@ dl.facts, .facts { display: grid; grid-template-columns: minmax(140px, max-conte
 .application-row:hover { border-color: var(--line-strong); box-shadow: 0 1px 2px rgba(13, 36, 24, 0.06), 0 18px 36px -18px rgba(13, 36, 24, 0.25); }
 .application-row-main, .application-row-amount { display: grid; gap: 4px; }
 .application-row-main .muted, .application-row-amount .muted { font-size: 12px; }
-.application-row-arrow { color: var(--accent); font-size: 20px; }
+.application-row-arrow { color: var(--accent); transition: transform 160ms ease; }
+.application-row:hover .application-row-arrow { transform: translateX(4px); }
 
 .auth-card { width: 100%; max-width: 560px; justify-self: center; margin-top: 24px; padding: 36px; }
 .auth-card h1 { margin-bottom: 8px; }
@@ -546,7 +549,7 @@ ol.steps li.current::before { animation: pulse 2s ease-out infinite; }
   .nav-item { min-height: 48px; flex: 1; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 4px; color: var(--muted); font-size: 11px; text-align: center; }
   .nav-item:hover { background: var(--info-bg); color: var(--text); }
   .nav-item.active { background: var(--accent-soft); color: var(--accent-hover); }
-  .nav-mark { font-size: 19px; }
+  .nav-mark { width: 22px; height: 22px; }
   main { min-height: calc(100vh - 150px); gap: 14px; padding: 20px 16px 120px; scroll-padding-bottom: 96px; }
   .site-foot { padding: 0 16px 96px; }
   h1 { font-size: 25px; }
@@ -588,3 +591,124 @@ ol.steps li.current::before { animation: pulse 2s ease-out infinite; }
 .password-wrap input { padding-right: 96px; }
 .password-wrap .reveal { position: absolute; top: 50%; right: 6px; min-height: 36px; padding: 4px 12px; transform: translateY(-50%); border: none; background: none; color: var(--accent); font-size: 13px; font-weight: 650; box-shadow: none; }
 .password-wrap .reveal:hover:not(:disabled) { background: var(--accent-soft); box-shadow: none; }
+
+/* Значки: общий набор линейных иконок из спрайта в base.html. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.icon { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.2em; }
+.company-icon .icon, .empty-icon .icon { width: 26px; height: 26px; }
+.empty-state .empty-icon .icon { width: 30px; height: 30px; }
+.attach { display: flex; align-items: center; gap: 6px; }
+.attach .icon { color: var(--muted); }
+
+/* Подсказки к полям: всплывают под полем, когда вы в него встали, и ничего не сдвигают. */
+.field { position: relative; }
+.field:has(> .why) > label:first-child::after,
+.field:has(> .why) > .field-label::after {
+  content: "i";
+  display: inline-grid;
+  width: 15px;
+  height: 15px;
+  margin-left: 7px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--info-bg);
+  color: var(--muted);
+  font-size: 10px;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: 1px;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.field:has(> .why):focus-within > label:first-child::after,
+.field:has(> .why):hover > label:first-child::after { background: var(--accent); color: var(--accent-text); }
+.why {
+  position: absolute;
+  z-index: 15;
+  top: calc(100% - 14px);
+  left: 12px;
+  display: flex;
+  max-width: min(420px, calc(100% - 24px));
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 14px 34px -10px rgba(13, 36, 24, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px) scale(0.96);
+  transform-origin: 24px 0;
+  transition: opacity 180ms ease, transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+.why::before { content: ""; position: absolute; top: -5px; left: 18px; width: 12px; height: 12px; border-radius: 3px 0 0 0; background: var(--ink); transform: rotate(45deg); }
+.why .icon { margin-top: 1px; color: var(--gold); }
+.field:focus-within > .why,
+.field:hover > .why { opacity: 1; transform: none; }
+.field:has(> .radio-row) > .why { top: calc(100% - 8px); }
+
+/* Вход: тёмная панель с обещанием слева, форма справа, демо-доступ под формой. */
+.auth-layout { display: grid; width: 100%; max-width: 1000px; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); align-items: stretch; justify-self: center; margin-top: 20px; overflow: hidden; border-radius: 20px; background: var(--surface); box-shadow: 0 2px 4px rgba(13, 36, 24, 0.05), 0 30px 70px -30px rgba(13, 36, 24, 0.35); }
+.auth-layout .auth-card { max-width: none; margin: 0; border: none; border-radius: 0; box-shadow: none; }
+.auth-aside { position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; padding: 40px; background: radial-gradient(120% 120% at 100% 0%, #1f6a43 0%, var(--ink-2) 50%, var(--ink) 100%); color: #ffffff; }
+.auth-aside .aside-mark { position: absolute; top: -30px; right: 24px; color: rgba(214, 179, 112, 0.2); font-family: Georgia, "Times New Roman", serif; font-size: 320px; font-weight: 700; line-height: 1; animation: drift 9s ease-in-out infinite; }
+.auth-aside h2 { position: relative; margin-bottom: 20px; font-size: 26px; letter-spacing: -0.03em; }
+.auth-aside ul { position: relative; display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; color: rgba(255, 255, 255, 0.82); }
+.auth-aside li { display: flex; align-items: center; gap: 10px; }
+.auth-aside li .icon { padding: 3px; border-radius: 50%; background: rgba(214, 179, 112, 0.22); color: var(--gold); width: 22px; height: 22px; }
+.demo-access { margin-top: 26px; padding-top: 20px; border-top: 1px dashed var(--line-strong); }
+.demo-title { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+.demo-title span { margin-right: 6px; padding: 3px 9px; border-radius: 999px; background: var(--gold); color: var(--ink); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.demo-access ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+button.demo-login { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); background: #fbfcfa; color: var(--text); font-weight: 500; text-align: left; box-shadow: none; }
+button.demo-login:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); color: var(--text); box-shadow: 0 8px 20px -12px rgba(29, 122, 59, 0.6); transform: translateY(-1px); }
+.demo-ico { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 11px; background: var(--ink); color: var(--gold); }
+.demo-ico .icon { width: 20px; height: 20px; }
+.demo-copy { display: grid; gap: 2px; min-width: 0; }
+.demo-copy strong { font-size: 14px; }
+.demo-copy small { color: var(--muted); font-size: 12px; }
+.demo-creds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.demo-copy code { display: inline; margin-right: 4px; padding: 1px 6px; background: #ffffff; border: 1px solid var(--line); color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.demo-go { color: var(--accent); transition: transform 160ms ease; }
+button.demo-login:hover .demo-go { transform: translateX(4px); }
+
+/* Живость: страница выезжает при открытии, карточки приподнимаются, γ и значки дышат. */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes drift { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(14px) rotate(2deg); } }
+@keyframes sheen { from { transform: translateX(-120%); } to { transform: translateX(220%); } }
+@keyframes pop { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.08); } 100% { transform: none; opacity: 1; } }
+body.intro main > * { animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+body.intro main > *:nth-child(2) { animation-delay: 0.06s; }
+body.intro main > *:nth-child(3) { animation-delay: 0.12s; }
+body.intro main > *:nth-child(4) { animation-delay: 0.18s; }
+body.intro main > *:nth-child(5) { animation-delay: 0.24s; }
+body.intro main > *:nth-child(n+6) { animation-delay: 0.3s; }
+.card { transition: box-shadow 200ms ease, transform 200ms ease, border-color 200ms ease; }
+.company-card:hover, .application-row:hover { transform: translateY(-2px); }
+.hero { isolation: isolate; }
+.hero::after { content: ""; position: absolute; inset: 0; z-index: 0; background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.07) 50%, transparent 65%); animation: sheen 7s ease-in-out infinite; pointer-events: none; }
+.hero-art { animation: drift 9s ease-in-out infinite; }
+.brand-mark { transition: transform 300ms cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+a.brand:hover .brand-mark { transform: rotate(-8deg) scale(1.08); }
+.company-icon, .empty-icon { transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1.3), background-color 200ms ease, color 200ms ease; }
+.company-card:hover .company-icon { background: var(--accent); color: #ffffff; transform: rotate(-6deg) scale(1.06); }
+.empty-icon { animation: drift 6s ease-in-out infinite; }
+.badge.ok::before, .badge.warn::before, .badge.bad::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.nav-item { position: relative; }
+.nav-item.active::after { content: ""; position: absolute; right: 14px; bottom: 3px; left: 14px; height: 2px; border-radius: 2px; background: var(--gold); animation: pop 0.3s ease-out; }
+.toast::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 10px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 0 rgba(214, 179, 112, 0.7); animation: presence 1.6s ease-out 2; }
+
+@media (max-width: 760px) {
+  .auth-layout { grid-template-columns: 1fr; margin-top: 4px; }
+  .auth-aside { min-height: 150px; padding: 24px; }
+  .auth-aside h2 { margin-bottom: 0; font-size: 20px; }
+  .auth-aside ul { display: none; }
+  .auth-aside .aside-mark { top: -30px; font-size: 200px; }
+  .auth-layout .auth-card { padding: 24px 20px; }
+  .why { left: 6px; max-width: calc(100% - 12px); }
+}
+#application-status .meaning, #progress .meaning { animation: none; }

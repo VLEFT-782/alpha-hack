@@ -50,18 +50,18 @@
               <option value="{{ value }}" {% if d.role == value %}selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
-          <p class="why">Зачем: банк проверяет, что вы вправе действовать от имени компании.</p>
+          <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Чтобы убедиться, что вы вправе действовать от имени компании. Чужими делами не интересуемся.</span></p>
         </div>
       {% endif %}
       <div class="field">
         <label for="city">Город ведения дел</label>
         <input id="city" name="city" type="text" value="{{ d.city }}" required>
-        <p class="why">Зачем: от города зависит, какие региональные условия применимы.</p>
+        <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>От города зависят региональные условия. Точный адрес не нужен: мы не курьеры.</span></p>
       </div>
       <div class="field">
         <label for="employees">Число сотрудников</label>
         <input id="employees" name="employees" type="number" min="0" value="{{ d.employees }}" required>
-        <p class="why">Зачем: размер штата показывает масштаб бизнеса; сведения может заполнить реестр, если они там есть.</p>
+        <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Показывает масштаб бизнеса. Если реестр уже знает цифру, подставим её сами.</span></p>
       </div>
       <div class="field">
         <label for="tax_system">Система налогообложения</label>
@@ -71,7 +71,7 @@
             <option value="{{ value }}" {% if d.tax_system == value %}selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
-        <p class="why">Зачем: от системы налогообложения зависит, как банк читает вашу выручку.</p>
+        <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>От налогового режима зависит, как банк читает вашу выручку.</span></p>
       </div>
     </div>
     <div class="actions"><button type="submit">Сохранить</button></div>
@@ -110,12 +110,12 @@
       <div class="field">
         <label for="revenue_12m">Выручка за последние 12 месяцев, ₽</label>
         <input id="revenue_12m" name="revenue_12m" type="text" inputmode="numeric" value="{{ f.revenue }}" required>
-        <p class="why">Зачем: банк подбирает платёж, который бизнес выдержит: не больше 40% среднемесячной выручки.</p>
+        <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Подберём платёж, который не задушит бизнес: не больше 40% среднемесячной выручки. Цифры остаются между вами и банком.</span></p>
       </div>
       <div class="field">
         <label for="revenue_previous_12m">Выручка за предыдущие 12 месяцев, ₽ <span class="hint">(если бизнесу больше года)</span></label>
         <input id="revenue_previous_12m" name="revenue_previous_12m" type="text" inputmode="numeric" value="{{ f.previous }}">
-        <p class="why">Зачем: рост или падение выручки показывает устойчивость бизнеса; сведения могут прийти сами, если источник подключён.</p>
+        <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Рост или падение выручки говорит об устойчивости. Если источник подключён, цифра придёт сама.</span></p>
       </div>
     </div>
     <div class="field">
@@ -124,7 +124,7 @@
         <label><input type="radio" name="has_tax_debt" value="no" {% if f.tax_debt == 'no' %}checked{% endif %} required> Нет</label>
         <label><input type="radio" name="has_tax_debt" value="yes" {% if f.tax_debt == 'yes' %}checked{% endif %}> Да</label>
       </div>
-      <p class="why">Зачем: долг по налогам снижает оценку риска; сведения могут прийти сами, если источник подключён.</p>
+      <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Долг по налогам влияет на оценку риска. Если источник подключён, сведения придут сами.</span></p>
     </div>
     <div class="field">
       <label>Есть ли действующие кредиты и займы?</label>
@@ -132,18 +132,18 @@
         <label><input type="radio" name="has_loans" value="no" {% if f.has_loans == 'no' %}checked{% endif %} required> Нет</label>
         <label><input type="radio" name="has_loans" value="yes" {% if f.has_loans == 'yes' %}checked{% endif %}> Да</label>
       </div>
-      <p class="why">Зачем: текущие платежи уменьшают остаток выручки; по кредитной истории банк увидит их сам.</p>
+      <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Текущие платежи уменьшают остаток выручки. Кредитную историю банк всё равно увидит сам, так что отвечайте как есть.</span></p>
     </div>
     <div class="grid-2">
       <div class="field">
         <label for="monthly_payments">Платежи по кредитам в месяц, ₽</label>
         <input id="monthly_payments" name="monthly_payments" type="text" inputmode="numeric" value="{{ f.payments }}">
-        <p class="why">Зачем: чтобы посчитать, сколько выручки останется после нового платежа; при наличии кредитной истории данные придут из неё.</p>
+        <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Так посчитаем, сколько выручки останется после нового платежа. Если есть кредитная история, данные возьмём оттуда.</span></p>
       </div>
       <div class="field">
         <label for="debt_balance">Остаток долга по кредитам, ₽</label>
         <input id="debt_balance" name="debt_balance" type="text" inputmode="numeric" value="{{ f.balance }}">
-        <p class="why">Зачем: общий долг показывает нагрузку на бизнес; данные бюро кредитных историй могут прийти сами.</p>
+        <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Общий долг показывает нагрузку на бизнес. Данные бюро могут прийти сами.</span></p>
       </div>
     </div>
     {% if view.bureau and view.bureau.payments %}

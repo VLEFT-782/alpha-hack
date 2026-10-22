@@ -207,6 +207,15 @@ def test_waiting_client_sees_how_many_are_ahead_and_when_taken_the_specialist() 
     assert "Перед вашей заявкой" not in taken
     assert "Статус изменён" in taken
     assert "сверилась с банком" in taken
+    assert "<span data-volatile>" in taken
+
+
+def test_polled_blocks_do_not_dim_or_repaint_when_nothing_changed() -> None:
+    web = Path(__file__).parents[1] / "src/app/web/static"
+    css = (web / "app.css").read_text()
+    script = (web / "app.js").read_text()
+    assert '.htmx-request:not([hx-trigger*="every"])' in css
+    assert "shouldSwap = false" in script
 
 
 def test_decision_label_tells_who_decided() -> None:
@@ -361,7 +370,7 @@ def test_company_form_explains_why_each_field_is_asked() -> None:
     browser, company = onboarded(world)
     page = browser.client.get(f"/companies/{company}").text
     assert page.count('class="why"') >= 8
-    assert "Зачем:" in page
+    assert "Зачем:" not in page
 
 
 def test_loading_registry_shows_placeholder_of_the_same_shape() -> None:
@@ -606,3 +615,21 @@ def test_company_page_shows_which_step_of_five_the_client_is_on() -> None:
     assert "всё готово к подаче заявки" in ready
     for anchor in ("step-details", "step-consent", "step-finance", "step-offers"):
         assert f'id="{anchor}"' in ready
+
+
+def test_login_page_lists_demo_accounts_only_in_demo_mode() -> None:
+    shown = Browser(World(ops=OpsConfig(demo_tools=True))).client.get("/login").text
+    hidden = Browser(World(ops=OpsConfig(demo_tools=False))).client.get("/login").text
+    for email in ("anna@example.ru", "credit@example.ru", "support@example.ru"):
+        assert email in shown
+        assert email not in hidden
+    assert "example-demo-password" in shown
+    assert "example-demo-password" not in hidden
+
+
+def test_form_hints_are_friendly_notes_not_labelled_reasons() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    page = browser.client.get(f"/companies/{company}").text
+    assert 'role="note"' in page
+    assert "Зачем:" not in page

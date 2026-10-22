@@ -1,24 +1,52 @@
 {% extends "base.html" %}
 {% block title %}Вход · Гамма Банк{% endblock %}
 {% block content %}
-<section class="card auth-card">
-  <h1>Вход в кабинет</h1>
-  <p class="muted">Подберите кредит для бизнеса и отслеживайте заявку в одном месте.</p>
-  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
-  <form method="post" action="/login">
-    <input type="hidden" name="form_token" value="{{ form_token }}">
-    <div class="field">
-      <label for="email">Электронная почта</label>
-      <input id="email" name="email" type="email" value="{{ email }}" autocomplete="username" required>
+<div class="auth-layout">
+  <aside class="auth-aside" aria-hidden="true">
+    <span class="aside-mark">γ</span>
+    <h2>Кредит для бизнеса без очередей и звонков</h2>
+    <ul>
+      <li><svg class="icon"><use href="#i-check"/></svg>Подбор условий за пару минут</li>
+      <li><svg class="icon"><use href="#i-check"/></svg>Статус заявки без перезвонов</li>
+      <li><svg class="icon"><use href="#i-check"/></svg>Живая поддержка в кабинете</li>
+    </ul>
+  </aside>
+  <section class="card auth-card">
+    <h1>Вход в кабинет</h1>
+    <p class="muted">Подберите кредит для бизнеса и отслеживайте заявку в одном месте.</p>
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+    <form id="login-form" method="post" action="/login">
+      <input type="hidden" name="form_token" value="{{ form_token }}">
+      <div class="field">
+        <label for="email">Электронная почта</label>
+        <input id="email" name="email" type="email" value="{{ email }}" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="password">Пароль</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="actions">
+        <button type="submit">Войти</button>
+        <a class="button secondary" href="/register">Зарегистрироваться</a>
+      </div>
+    </form>
+    {% if demo_logins %}
+    <div class="demo-access" aria-label="Демонстрационный доступ">
+      <p class="demo-title"><span>Демо-доступ</span> нажмите на роль — войдём сразу</p>
+      <ul>
+        {% for item in demo_logins %}
+        <li>
+          <button type="button" class="demo-login" data-demo-login data-email="{{ item.email }}" data-password="{{ item.password }}">
+            <span class="demo-ico"><svg class="icon" aria-hidden="true"><use href="#i-{{ item.icon }}"/></svg></span>
+            <span class="demo-copy"><strong>{{ item.title }}</strong><small>{{ item.hint }}</small>
+              <span class="demo-creds"><code>{{ item.email }}</code><code>{{ item.password }}</code></span></span>
+            <svg class="icon demo-go" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </button>
+        </li>
+        {% endfor %}
+      </ul>
     </div>
-    <div class="field">
-      <label for="password">Пароль</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
-    </div>
-    <div class="actions">
-      <button type="submit">Войти</button>
-      <a class="button secondary" href="/register">Зарегистрироваться</a>
-    </div>
-  </form>
-</section>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

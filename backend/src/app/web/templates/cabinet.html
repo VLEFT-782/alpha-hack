@@ -52,7 +52,7 @@
 <div class="company-list">
 {% for item in companies %}
 <section class="card company-card">
-  <div class="company-icon" aria-hidden="true">{{ item.title[0] }}</div>
+  <div class="company-icon" aria-hidden="true"><svg class="icon"><use href="#i-building"/></svg></div>
   <div class="company-copy">
     <h2><a href="/companies/{{ item.company.id }}">{{ item.title }}</a></h2>
     <p class="muted small">ИНН {{ item.company.inn.value }}</p>
@@ -64,11 +64,11 @@
   {% else %}
     <span class="badge warn">Нужно шагов: {{ item.blockers_count }}</span>
   {% endif %}
-  <a class="company-open" href="/companies/{{ item.company.id }}">Открыть <span aria-hidden="true">→</span></a>
+  <a class="company-open" href="/companies/{{ item.company.id }}">Открыть <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
 </section>
 {% else %}
 <section class="card empty-state">
-  <div class="empty-icon" aria-hidden="true">＋</div>
+  <div class="empty-icon" aria-hidden="true"><svg class="icon"><use href="#i-plus"/></svg></div>
   <h2>Компаний пока нет</h2>
   <p class="muted">Добавьте компанию по ИНН, чтобы начать подбор предложения.</p>
   <a class="button" href="/companies/new">Добавить компанию</a>
