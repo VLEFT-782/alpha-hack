@@ -379,3 +379,22 @@ def test_hints_switch_exists_only_in_demo_mode() -> None:
 def test_styles_respect_reduced_motion() -> None:
     css = (Path(__file__).parents[1] / "src/app/web/static/app.css").read_text()
     assert "prefers-reduced-motion: reduce" in css
+
+
+def test_hint_marks_are_on_every_place_from_the_list() -> None:
+    world = World()
+    applicant, company = onboarded(world)
+    first, _second = two_waiting(world)
+    officer = staff_browser(world, UserRole.CREDIT_OFFICER, "hints@example.ru")
+    card = officer.client.get(f"/bank/applications/{first}").text
+    system = officer.client.get("/bank/system").text
+    assert 'data-hint="decision"' in card
+    assert 'data-hint="trace"' in card
+    assert 'data-hint="system"' in system
+    client = client_page(world, first, "client0@example.ru")
+    assert 'data-hint="history"' in client
+    offers = f"/companies/{company}/offers"
+    unsuitable = applicant.client.get(f"{offers}?amount=5000000&term=6").text
+    assert 'data-hint="plan"' in unsuitable
+    suitable = applicant.client.get(f"{offers}?amount=1000000&term=24").text
+    assert 'data-hint="meaning"' in suitable
