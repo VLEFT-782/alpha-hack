@@ -6,7 +6,14 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from app.domain.audit import AuditAction, AuditEvent, AuditScope
+from app.domain.audit import (
+    GENESIS_HASH,
+    AuditAction,
+    AuditEvent,
+    AuditScope,
+    ChainLink,
+    chain_hash,
+)
 from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import (
     Company,
@@ -22,6 +29,7 @@ from app.domain.facts import Fact, SourceKind
 from app.domain.identity import Email, Inn, PersonName
 from app.domain.lifecycle import FINAL_STATUSES
 from app.domain.support import Attachment, AttachmentInfo, Message, Ticket, TicketStatus
+from app.domain.system import Heartbeat, QueueStat
 from app.ports.repositories import DuplicateError, Repositories
 from app.ports.services import (
     BureauReply,
@@ -46,6 +54,9 @@ class Tables:
         self.tickets: list[Ticket] = []
         self.messages: list[Message] = []
         self.attachments: list[Attachment] = []
+        self.chain: list[ChainLink] = []
+        self.heartbeats: dict[str, Heartbeat] = {}
+        self.seen: dict[tuple[UUID, UUID], str] = {}
 
     def clone(self) -> "Tables":
         other = Tables()
@@ -67,6 +78,9 @@ class Tables:
         self.tickets = list(saved.tickets)
         self.messages = list(saved.messages)
         self.attachments = list(saved.attachments)
+        self.chain = list(saved.chain)
+        self.heartbeats = dict(saved.heartbeats)
+        self.seen = dict(saved.seen)
 
 
 class FakeUsers:
@@ -318,7 +332,35 @@ class FakeAudit:
         self._tables = tables
 
     def add(self, event: AuditEvent) -> None:
+        prev = self.last_hash() or GENESIS_HASH
+        link = ChainLink(
+            seq=len(self._tables.chain) + 1,
+            event=event,
+            prev_hash=prev,
+            hash=chain_hash(prev, event),
+        )
+        self._tables.chain.append(link)
         self._tables.audit.append(event)
+
+    def last_hash(self) -> str | None:
+        return self._tables.chain[-1].hash if self._tables.chain else None
+
+    def list_for_request(self, request_id: str) -> tuple[AuditEvent, ...]:
+        return tuple(e for e in self._tables.audit if e.request_id == request_id)
+
+    def list_chain(self, after_seq: int, limit: int) -> tuple[ChainLink, ...]:
+        return tuple(link for link in self._tables.chain if link.seq > after_seq)[:limit]
+
+    def has_since(
+        self, application_id: UUID, actor_id: UUID, action: AuditAction, since: datetime
+    ) -> bool:
+        return any(
+            e.application_id == application_id
+            and e.actor_id == actor_id
+            and e.action is action
+            and e.at >= since
+            for e in self._tables.audit
+        )
 
     def list_for_application(self, application_id: UUID) -> tuple[AuditEvent, ...]:
         return tuple(e for e in self._tables.audit if e.application_id == application_id)
@@ -335,6 +377,88 @@ def _in_scope(event: AuditEvent, scope: AuditScope) -> bool:
     if scope is AuditScope.APPLICATIONS:
         return event.application_id is not None
     return event.ticket_id is not None or event.action is AuditAction.NAME_CORRECTED
+
+
+class FakeHeartbeats:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def start(self, name: str, at: datetime) -> None:
+        self._tables.heartbeats[name] = Heartbeat(
+            name=name, started_at=at, last_tick_at=at, ticks=0
+        )
+
+    def beat(self, name: str, at: datetime, error: str | None) -> None:
+        current = self._tables.heartbeats[name]
+        self._tables.heartbeats[name] = replace(
+            current,
+            last_tick_at=at,
+            ticks=current.ticks + 1,
+            last_error=error if error is not None else current.last_error,
+            last_error_at=at if error is not None else current.last_error_at,
+        )
+
+    def set_paused(self, name: str, paused: bool) -> None:  # noqa: FBT001
+        current = self._tables.heartbeats[name]
+        self._tables.heartbeats[name] = replace(current, paused=paused)
+
+    def find(self, name: str) -> Heartbeat | None:
+        return self._tables.heartbeats.get(name)
+
+
+class FakeMonitor:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def applications_by_status(self) -> tuple[tuple[str, int], ...]:
+        counts: dict[str, int] = {}
+        for application in self._tables.applications:
+            counts[application.status.value] = counts.get(application.status.value, 0) + 1
+        return tuple(counts.items())
+
+    def source_queues(self) -> tuple[QueueStat, ...]:
+        stats = []
+        for kind in (SourceKind.REGISTRY, SourceKind.BUREAU):
+            open_requests = [r for r in self._tables.requests if r.source is kind and r.is_open]
+            oldest = min((r.created_at for r in open_requests), default=None)
+            stats.append(QueueStat(source=kind, depth=len(open_requests), oldest_created_at=oldest))
+        return tuple(stats)
+
+    def count_stuck(self, status: ApplicationStatus, updated_before: datetime) -> int:
+        return sum(
+            1
+            for a in self._tables.applications
+            if a.status is status and a.updated_at < updated_before
+        )
+
+    def oldest_waiting_review(self) -> datetime | None:
+        waiting = [
+            a.updated_at
+            for a in self._tables.applications
+            if a.status is ApplicationStatus.MANUAL_REVIEW and a.assignee_id is None
+        ]
+        return min(waiting, default=None)
+
+    def audit_by_action(self) -> tuple[tuple[str, int], ...]:
+        counts: dict[str, int] = {}
+        for event in self._tables.audit:
+            counts[event.action.value] = counts.get(event.action.value, 0) + 1
+        return tuple(counts.items())
+
+
+class FakeSeen:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def mark(self, user_id: UUID, application_id: UUID, status: str, at: datetime) -> None:
+        self._tables.seen[(user_id, application_id)] = status
+
+    def statuses_for(self, user_id: UUID) -> tuple[tuple[UUID, str], ...]:
+        return tuple(
+            (application_id, status)
+            for (owner, application_id), status in self._tables.seen.items()
+            if owner == user_id
+        )
 
 
 class FakeTickets:
@@ -410,6 +534,9 @@ class FakeStorage:
             tickets=FakeTickets(self.tables),
             messages=FakeMessages(self.tables),
             attachments=FakeAttachments(self.tables),
+            heartbeats=FakeHeartbeats(self.tables),
+            monitor=FakeMonitor(self.tables),
+            seen=FakeSeen(self.tables),
         )
 
     @contextmanager
@@ -420,6 +547,9 @@ class FakeStorage:
         except BaseException:
             self.tables.restore(backup)
             raise
+
+    def wipe(self) -> None:
+        self.tables.restore(Tables())
 
 
 class FakeClock:

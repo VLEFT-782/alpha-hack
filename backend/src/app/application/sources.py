@@ -123,6 +123,12 @@ def _store(rt: WorkerRuntime, request: SourceRequest, outcome: FetchOutcome) -> 
         repos.requests.save(finished)
 
 
+def _note_call(rt: WorkerRuntime, request: SourceRequest, *, ok: bool) -> None:
+    """Страница системы показывает, как отвечают источники: учёт в памяти процесса."""
+    if rt.monitor is not None:
+        rt.monitor.record(request.source, rt.clock.now(), ok=ok)
+
+
 def _process(rt: WorkerRuntime, request: SourceRequest) -> None:
     with rt.storage.transaction() as repos:
         company = repos.companies.find_by_id(request.company_id)
@@ -134,8 +140,10 @@ def _process(rt: WorkerRuntime, request: SourceRequest) -> None:
         else:
             outcome = _fetch_bureau(rt, company.inn)
     except SourceUnavailableError:
+        _note_call(rt, request, ok=False)
         _retry_later(rt, request)
         return
+    _note_call(rt, request, ok=True)
     _store(rt, request, outcome)
 
 

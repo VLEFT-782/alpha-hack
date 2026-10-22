@@ -16,11 +16,20 @@ from sqlalchemy import (
     insert,
     or_,
     select,
+    text,
     update,
 )
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
-from app.domain.audit import AuditAction, AuditEvent, AuditScope
+from app.domain.audit import (
+    GENESIS_HASH,
+    AuditAction,
+    AuditEvent,
+    AuditScope,
+    ChainLink,
+    chain_hash,
+)
 from app.domain.base import InvariantError
 from app.domain.credit import Application, ApplicationStatus, SnapshotEntry, Terms
 from app.domain.dossier import (
@@ -50,6 +59,7 @@ from app.domain.support import (
     TicketStatus,
     TicketTopic,
 )
+from app.domain.system import Heartbeat, QueueStat
 from app.ports.repositories import DuplicateError, Repositories
 from app.storage import tables
 
@@ -719,7 +729,14 @@ def _audit(row: RowMapping) -> AuditEvent:
         company_id=row["company_id"],
         ticket_id=row["ticket_id"],
         subject_user_id=row["subject_user_id"],
+        request_id=row["request_id"],
+        from_status=row["from_status"],
+        to_status=row["to_status"],
+        rules_version=row["rules_version"],
     )
+
+
+AUDIT_CHAIN_LOCK = 7_204_100_002
 
 
 class PgAudit:
@@ -728,7 +745,17 @@ class PgAudit:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
+    def last_hash(self) -> str | None:
+        columns = tables.audit_events.c
+        statement = select(columns.hash).order_by(columns.seq.desc()).limit(1)
+        return self._connection.execute(statement).scalar_one_or_none()
+
     def add(self, event: AuditEvent) -> None:
+        # Записи цепочки пишутся строго по одной: следующий номер и хэш зависят от последней записи.
+        self._connection.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": AUDIT_CHAIN_LOCK}
+        )
+        prev_hash = self.last_hash() or GENESIS_HASH
         self._connection.execute(
             insert(tables.audit_events).values(
                 id=event.id,
@@ -742,8 +769,48 @@ class PgAudit:
                 company_id=event.company_id,
                 ticket_id=event.ticket_id,
                 subject_user_id=event.subject_user_id,
+                request_id=event.request_id,
+                from_status=event.from_status,
+                to_status=event.to_status,
+                rules_version=event.rules_version,
+                prev_hash=prev_hash,
+                hash=chain_hash(prev_hash, event),
             )
         )
+
+    def list_for_request(self, request_id: str) -> tuple[AuditEvent, ...]:
+        columns = tables.audit_events.c
+        return self._list(columns.request_id == request_id, None)
+
+    def list_chain(self, after_seq: int, limit: int) -> tuple[ChainLink, ...]:
+        columns = tables.audit_events.c
+        statement = (
+            select(tables.audit_events)
+            .where(columns.seq > after_seq)
+            .order_by(columns.seq)
+            .limit(limit)
+        )
+        rows = self._connection.execute(statement).mappings()
+        return tuple(
+            ChainLink(
+                seq=row["seq"], event=_audit(row), prev_hash=row["prev_hash"], hash=row["hash"]
+            )
+            for row in rows
+        )
+
+    def has_since(
+        self, application_id: UUID, actor_id: UUID, action: AuditAction, since: datetime
+    ) -> bool:
+        columns = tables.audit_events.c
+        statement = (
+            select(columns.id)
+            .where(columns.application_id == application_id)
+            .where(columns.actor_id == actor_id)
+            .where(columns.action == action.value)
+            .where(columns.at >= since)
+            .limit(1)
+        )
+        return self._connection.execute(statement).first() is not None
 
     def _list(self, condition: ColumnElement[bool], limit: int | None) -> tuple[AuditEvent, ...]:
         statement = select(tables.audit_events).where(condition)
@@ -946,6 +1013,152 @@ class PgAttachments:
         )
 
 
+class PgHeartbeats:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def start(self, name: str, at: datetime) -> None:
+        columns = tables.worker_heartbeats.c
+        values = {
+            "name": name,
+            "started_at": at,
+            "last_tick_at": at,
+            "ticks": 0,
+            "paused": False,
+            "last_error": None,
+            "last_error_at": None,
+        }
+        statement = pg_insert(tables.worker_heartbeats).values(**values)
+        update_values = {key: value for key, value in values.items() if key != "name"}
+        self._connection.execute(
+            statement.on_conflict_do_update(index_elements=[columns.name], set_=update_values)
+        )
+
+    def beat(self, name: str, at: datetime, error: str | None) -> None:
+        values: dict[str, object] = {
+            "last_tick_at": at,
+            "ticks": tables.worker_heartbeats.c.ticks + 1,
+        }
+        if error is not None:
+            values["last_error"] = error
+            values["last_error_at"] = at
+        self._connection.execute(
+            update(tables.worker_heartbeats)
+            .where(tables.worker_heartbeats.c.name == name)
+            .values(**values)
+        )
+
+    def set_paused(self, name: str, paused: bool) -> None:  # noqa: FBT001 — состояние, а не режим
+        self._connection.execute(
+            update(tables.worker_heartbeats)
+            .where(tables.worker_heartbeats.c.name == name)
+            .values(paused=paused)
+        )
+
+    def find(self, name: str) -> Heartbeat | None:
+        row = (
+            self._connection.execute(
+                select(tables.worker_heartbeats).where(tables.worker_heartbeats.c.name == name)
+            )
+            .mappings()
+            .first()
+        )
+        if row is None:
+            return None
+        return Heartbeat(
+            name=row["name"],
+            started_at=row["started_at"],
+            last_tick_at=row["last_tick_at"],
+            ticks=row["ticks"],
+            paused=row["paused"],
+            last_error=row["last_error"],
+            last_error_at=row["last_error_at"],
+        )
+
+
+OPEN_REQUESTS = (RequestStatus.PENDING.value, RequestStatus.RETRYING.value)
+
+
+class PgMonitor:
+    """Сводные величины для страницы системы и метрик: только чтение."""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def applications_by_status(self) -> tuple[tuple[str, int], ...]:
+        column = tables.applications.c.status
+        rows = self._connection.execute(select(column, func.count()).group_by(column))
+        return tuple((status, count) for status, count in rows)
+
+    def source_queues(self) -> tuple[QueueStat, ...]:
+        columns = tables.source_requests.c
+        rows = self._connection.execute(
+            select(columns.source, func.count(), func.min(columns.created_at))
+            .where(columns.status.in_(OPEN_REQUESTS))
+            .group_by(columns.source)
+        )
+        found = {SourceKind(source): (count, oldest) for source, count, oldest in rows}
+        return tuple(
+            QueueStat(
+                source=kind,
+                depth=found.get(kind, (0, None))[0],
+                oldest_created_at=found.get(kind, (0, None))[1],
+            )
+            for kind in (SourceKind.REGISTRY, SourceKind.BUREAU)
+        )
+
+    def count_stuck(self, status: ApplicationStatus, updated_before: datetime) -> int:
+        columns = tables.applications.c
+        statement = (
+            select(func.count())
+            .where(columns.status == status.value)
+            .where(columns.updated_at < updated_before)
+        )
+        return int(self._connection.execute(statement).scalar_one())
+
+    def oldest_waiting_review(self) -> datetime | None:
+        columns = tables.applications.c
+        statement = select(func.min(columns.updated_at)).where(
+            columns.status == ApplicationStatus.MANUAL_REVIEW.value,
+            columns.assignee_id.is_(None),
+        )
+        oldest = self._connection.execute(statement).scalar_one()
+        return oldest if isinstance(oldest, datetime) else None
+
+    def audit_by_action(self) -> tuple[tuple[str, int], ...]:
+        column = tables.audit_events.c.action
+        rows = self._connection.execute(select(column, func.count()).group_by(column))
+        return tuple((action, count) for action, count in rows)
+
+
+class PgSeen:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def mark(self, user_id: UUID, application_id: UUID, status: str, at: datetime) -> None:
+        columns = tables.application_seen.c
+        values = {
+            "user_id": user_id,
+            "application_id": application_id,
+            "status": status,
+            "seen_at": at,
+        }
+        statement = pg_insert(tables.application_seen).values(**values)
+        self._connection.execute(
+            statement.on_conflict_do_update(
+                index_elements=[columns.user_id, columns.application_id],
+                set_={"status": status, "seen_at": at},
+            )
+        )
+
+    def statuses_for(self, user_id: UUID) -> tuple[tuple[UUID, str], ...]:
+        columns = tables.application_seen.c
+        rows = self._connection.execute(
+            select(columns.application_id, columns.status).where(columns.user_id == user_id)
+        )
+        return tuple((application_id, status) for application_id, status in rows)
+
+
 def repositories_for(connection: Connection) -> Repositories:
     return Repositories(
         users=PgUsers(connection),
@@ -961,6 +1174,9 @@ def repositories_for(connection: Connection) -> Repositories:
         tickets=PgTickets(connection),
         messages=PgMessages(connection),
         attachments=PgAttachments(connection),
+        heartbeats=PgHeartbeats(connection),
+        monitor=PgMonitor(connection),
+        seen=PgSeen(connection),
     )
 
 
@@ -974,3 +1190,10 @@ class PostgresStorage:
     def transaction(self) -> Iterator[Repositories]:
         with self._engine.begin() as connection:
             yield repositories_for(connection)
+
+    def wipe(self) -> None:
+        """Сброс демонстрации: единственный путь, где база пропускает `TRUNCATE` журнала."""
+        names = ", ".join(table.name for table in tables.metadata.sorted_tables)
+        with self._engine.begin() as connection:
+            connection.execute(text("SET LOCAL app.demo_reset = 'on'"))
+            connection.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))

@@ -42,6 +42,8 @@ from app.domain.identity import (
     with_checksum,
 )
 from app.domain.money import Money, TermMonths
+from app.domain.system import Faults, OpsConfig
+from app.observability.monitor import InMemorySourceMonitor
 from app.ports.repositories import Storage
 from app.ports.services import (
     BureauFound,
@@ -99,8 +101,27 @@ def good_bureau() -> BureauFound:
     return BureauFound(record=record, raw="{}")
 
 
+class FakeFaults:
+    """Управление сбоями без моков: хранит выбранные режимы."""
+
+    def __init__(self) -> None:
+        self.current = Faults()
+
+    def get(self) -> Faults:
+        return self.current
+
+    def set(self, faults: Faults) -> None:
+        self.current = faults
+
+
 class World:
-    def __init__(self, storage: Storage | None = None, *, extended_process: bool = True) -> None:
+    def __init__(
+        self,
+        storage: Storage | None = None,
+        *,
+        extended_process: bool = True,
+        ops: OpsConfig | None = None,
+    ) -> None:
         if storage is None:
             self._fake: FakeStorage | None = FakeStorage()
             self.storage: Storage = self._fake
@@ -111,6 +132,9 @@ class World:
         self.ids = FakeIds()
         self.registry = FakeRegistry()
         self.bureau = FakeBureau()
+        self.monitor = InMemorySourceMonitor()
+        self.faults = FakeFaults()
+        settings = ops or OpsConfig(demo_tools=True)
         self.rt = Runtime(
             storage=self.storage,
             hasher=FakeHasher(),
@@ -118,6 +142,9 @@ class World:
             ids=self.ids,
             products=load_products(),
             extended_process=extended_process,
+            ops=settings,
+            monitor=self.monitor,
+            faults=self.faults,
         )
         self.worker = WorkerRuntime(
             storage=self.storage,
@@ -127,6 +154,8 @@ class World:
             ids=self.ids,
             products=self.rt.products,
             extended_process=extended_process,
+            ops=settings,
+            monitor=self.monitor,
         )
         self.registry.replies[LLC_INN.value] = llc_record()
         self.bureau.replies[LLC_INN.value] = good_bureau()

@@ -3,8 +3,10 @@ from typing import Protocol
 from uuid import UUID
 
 from app.domain.base import value_object
+from app.domain.facts import SourceKind
 from app.domain.identity import Inn
 from app.domain.money import Money
+from app.domain.system import Faults, SourceCalls
 
 
 class SourceUnavailableError(Exception):
@@ -79,3 +81,27 @@ class RegistrySource(Protocol):
 
 class BureauSource(Protocol):
     def fetch(self, inn: Inn) -> BureauReply: ...
+
+
+class SourceMonitor(Protocol):
+    """Учёт ответов внешних источников для страницы системы и `/status`."""
+
+    def record(self, source: SourceKind, at: datetime, *, ok: bool) -> None: ...
+
+    def calls(self, since: datetime) -> tuple[SourceCalls, ...]: ...
+
+
+class FaultControl(Protocol):
+    """Сбои смоделированных источников в режиме показа."""
+
+    def get(self) -> Faults: ...
+
+    def set(self, faults: Faults) -> None: ...
+
+
+class RateLimiter(Protocol):
+    """Ограничение частоты действий: скользящее окно на ключ (пользователь и действие)."""
+
+    def hit(self, key: str, limit: int, now: datetime) -> int | None:
+        """Учитывает действие; возвращает через сколько секунд повторить, если лимит превышен."""
+        ...

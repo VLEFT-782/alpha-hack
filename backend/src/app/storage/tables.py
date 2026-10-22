@@ -4,6 +4,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     LargeBinary,
@@ -176,7 +177,17 @@ audit_events = Table(
     Column("company_id", UUID(as_uuid=True), ForeignKey("companies.id"), nullable=True),
     Column("ticket_id", UUID(as_uuid=True), ForeignKey("support_tickets.id"), nullable=True),
     Column("subject_user_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=True),
+    # Наблюдаемость и целостность (ADR-0020): номер в цепочке, номер запроса, переход, правила.
+    Column("seq", BigInteger, Identity(always=False), nullable=False),
+    Column("request_id", String(64), nullable=True),
+    Column("from_status", String(32), nullable=True),
+    Column("to_status", String(32), nullable=True),
+    Column("rules_version", String(32), nullable=True),
+    Column("prev_hash", String(64), nullable=False),
+    Column("hash", String(64), nullable=False),
     Index("ix_audit_events_application", "application_id", "at"),
+    Index("ix_audit_events_request", "request_id"),
+    UniqueConstraint("seq", name="uq_audit_events_seq"),
     Index("ix_audit_events_ticket", "ticket_id", "at"),
     Index("ix_audit_events_at", "at"),
 )
@@ -221,4 +232,25 @@ support_messages = Table(
     Column("attachment_id", UUID(as_uuid=True), ForeignKey("attachments.id"), nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Index("ix_support_messages_ticket", "ticket_id", "created_at"),
+)
+
+worker_heartbeats = Table(
+    "worker_heartbeats",
+    metadata,
+    Column("name", String(64), primary_key=True),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("last_tick_at", DateTime(timezone=True), nullable=False),
+    Column("ticks", BigInteger, nullable=False),
+    Column("paused", Boolean, nullable=False, server_default=text("false")),
+    Column("last_error", Text, nullable=True),
+    Column("last_error_at", DateTime(timezone=True), nullable=True),
+)
+
+application_seen = Table(
+    "application_seen",
+    metadata,
+    Column("user_id", UUID(as_uuid=True), ForeignKey("users.id"), primary_key=True),
+    Column("application_id", UUID(as_uuid=True), ForeignKey("applications.id"), primary_key=True),
+    Column("status", String(32), nullable=False),
+    Column("seen_at", DateTime(timezone=True), nullable=False),
 )
