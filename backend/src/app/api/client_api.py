@@ -80,13 +80,13 @@ from app.application.offers import OffersView, calculate_offers, default_need
 from app.application.queries import get_application, list_applications, list_companies
 from app.application.results import NoAccess, NotReady, Saved
 from app.application.runtime import Runtime
-from app.application.throttle import Limited
+from app.application.throttle import submission_wait
 from app.domain.base import InvariantError
 from app.domain.credit import Application, NeedRequest
 from app.domain.dossier import User
 from app.domain.identity import parse_email, parse_inn, parse_person_name, parse_phone
 from app.domain.money import Money, TermMonths
-from app.web.deps import Deps, enforce_rate
+from app.web.deps import Deps, refuse_after
 
 router = APIRouter(prefix="/api/v1")
 bearer = HTTPBearer(auto_error=False, description="Токен из POST /api/v1/auth/login")
@@ -421,7 +421,7 @@ def submit(
         need=need,
         request_key=idempotency_key,
     )
-    enforce_rate(deps.rt, auth.user, Limited.SUBMISSION)
+    refuse_after(submission_wait(deps.rt, auth.user, request))
     match submit_application(deps.rt, auth.user, request):
         case NoAccess():
             raise not_found()

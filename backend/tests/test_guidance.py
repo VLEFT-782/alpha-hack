@@ -171,7 +171,7 @@ def meaning_for_share(share: Decimal, obligations: Decimal = Decimal(0)) -> Busi
 
 @pytest.mark.parametrize(
     ("share", "index"),
-    [(Decimal("0.15"), 0), (Decimal("0.25"), 1), (Decimal("0.35"), 2)],
+    [(Decimal("0.15"), 0), (Decimal("0.3"), 1), (Decimal("0.38"), 2)],
 )
 def test_conclusion_comes_from_the_closed_list_by_share_band(share: Decimal, index: int) -> None:
     result = meaning_for_share(share)
@@ -215,3 +215,36 @@ def test_no_longer_term_when_product_maximum_is_reached() -> None:
 
 def _money(value: Money) -> str:
     return format_money(value)
+
+
+def test_conclusion_does_not_change_at_the_hidden_automation_share() -> None:
+    below = meaning_for_share(Decimal("0.29"))
+    above = meaning_for_share(Decimal("0.31"))
+    assert below is not None
+    assert above is not None
+    assert below.conclusion.split(":")[0] == above.conclusion.split(":")[0]
+
+
+def test_rejection_step_never_offers_more_than_was_requested() -> None:
+    steps = rejection_plan(decision_data(), ())
+    target = steps[0].target
+    assert target is not None
+    assert target.amount.amount <= Decimal(1_500_000)
+    assert "оценкой риска" in steps[0].text
+
+
+def test_rejection_step_lowers_the_amount_when_the_payment_does_not_fit() -> None:
+    wc = product("working-capital")
+    terms = terms_for(wc, 30, Money(amount=Decimal(5_000_000)), TermMonths(value=6))
+    data = DecisionInput(
+        product=wc,
+        terms=terms,
+        risk_points=30,
+        monthly_revenue=REVENUE,
+        has_history=True,
+        delinquencies=0,
+    )
+    step = rejection_plan(data, ())[0]
+    assert step.text.startswith("Снизьте сумму до")
+    assert step.target is not None
+    assert step.target.amount.amount < Decimal(5_000_000)

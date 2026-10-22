@@ -32,6 +32,9 @@ class BackgroundWorker:
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="source-worker", daemon=True)
         self._ticks = 0
+        # Счётчик тактов начинается заново при каждом запуске, а аудит хранится в базе:
+        # метка запуска не даёт номеру «worker-12» совпасть с таким же из прошлого запуска.
+        self._launch = runtime.ids.new_id().hex[-8:]
         self._failure: str | None = None
 
     def start(self) -> None:
@@ -51,7 +54,7 @@ class BackgroundWorker:
         self._failure = None
         if self._on_tick is not None:
             self._on_tick()
-        with request_scope(f"worker-{self._ticks}"):
+        with request_scope(f"worker-{self._launch}-{self._ticks}"):
             done = 0 if self._paused() else self._steps()
             self._beat()
         return done

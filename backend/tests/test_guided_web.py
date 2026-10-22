@@ -11,6 +11,7 @@ from test_bank_web import manual_case, staff_browser, submit
 from test_web import open_company, signed_in
 from world import LLC_INN, World, bad_bureau, llc_record, no_history
 
+from app.application.audit import SYSTEM, AuditDraft, write_audit
 from app.application.lifecycle import Moved
 from app.application.review import (
     RawDecision,
@@ -19,6 +20,7 @@ from app.application.review import (
     release_application,
     take_application,
 )
+from app.domain.audit import AuditAction
 from app.domain.credit import ApplicationStatus
 from app.domain.dossier import UserRole
 from app.domain.identity import parse_inn, with_checksum
@@ -143,7 +145,7 @@ def test_rejection_by_risk_offers_amount_step_and_factor_advice() -> None:
     assert world.application(application).status is ApplicationStatus.REJECTED
     page = browser.client.get(f"/applications/{application}").text
     assert PLAN in page
-    assert "Ориентир по критериям подбора" in page
+    assert "отказ связан с оценкой риска" in page
     assert OFFER_LINK.search(page) is not None
     assert "Платите без просрочек" in page
     assert 'href="/support"' in page
@@ -159,7 +161,8 @@ def test_rejection_by_delinquencies_advises_to_wait_without_amount_step() -> Non
     page = browser.client.get(f"/applications/{application}").text
     assert PLAN in page
     assert "Подайте заявку позже" in page
-    assert "Ориентир по критериям подбора" not in page
+    assert "По критериям подбора" not in page
+    assert "Снизьте сумму" not in page
     assert 'href="/support"' in page
 
 
@@ -398,3 +401,85 @@ def test_hint_marks_are_on_every_place_from_the_list() -> None:
     assert 'data-hint="plan"' in unsuitable
     suitable = applicant.client.get(f"{offers}?amount=1000000&term=24").text
     assert 'data-hint="meaning"' in suitable
+
+
+def test_application_page_shows_what_the_terms_mean_for_the_business() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    application = submit(world, browser, company)
+    page = browser.client.get(f"/applications/{application}").text
+    assert MEANING in page
+    assert "среднемесячной выручки" in page
+
+
+def test_waiting_page_names_no_automation_limit_of_any_product() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    # Запрошенная сумма не совпадает ни с одним лимитом каталога: 1 200 000 ₽.
+    application = submit(world, browser, company, amount="1200000")
+    page = browser.client.get(f"/applications/{application}").text.replace(" ", " ")
+    assert "30%" not in page
+    assert "лимит" not in page.lower()
+    for item in world.rt.products:
+        limit = f"{int(item.auto_approve_limit.amount):,}".replace(",", " ")
+        assert f"{limit} ₽" not in page, item.code
+
+
+def test_status_and_updates_poll_at_the_promised_pace() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    application = submit(world, browser, company)
+    page = browser.client.get(f"/applications/{application}").text
+    assert 'hx-trigger="every 2s"' in page
+    assert 'hx-trigger="load, every 15s"' in page
+    assert 'hx-trigger="every 15s"' in browser.client.get("/updates").text
+
+
+def test_history_hides_internal_reasons_support_actions_and_demo_faults() -> None:
+    world = World()
+    first, _second = two_waiting(world)
+    stored = world.application(first)
+    hidden = (
+        AuditDraft(
+            action=AuditAction.STUCK_HANDED_OVER,
+            summary="Передана по таймауту",
+            reason="секретная причина сторожа",
+            application_id=first,
+            company_id=stored.company_id,
+        ),
+        AuditDraft(
+            action=AuditAction.DEMO_FAULT_CHANGED,
+            summary="Реестр выключен",
+            application_id=first,
+            company_id=stored.company_id,
+        ),
+        AuditDraft(
+            action=AuditAction.TICKET_TAKEN,
+            summary="Поддержка взяла обращение",
+            application_id=first,
+            company_id=stored.company_id,
+        ),
+    )
+    with world.storage.transaction() as repos:
+        for draft in hidden:
+            write_audit(repos, world.ids, world.clock.now(), SYSTEM, draft)
+    page = client_page(world, first, "client0@example.ru")
+    history = page.split('class="card history"', 1)[1].split("</section>", 1)[0]
+    for text in ("секретная причина", "Реестр выключен", "Поддержка взяла", "Нет кредитной"):
+        assert text not in history
+
+
+def test_decision_and_message_show_their_toasts() -> None:
+    world = World()
+    first, _second = two_waiting(world)
+    officer = staff_browser(world, UserRole.CREDIT_OFFICER, "toaster@example.ru")
+    card = f"/bank/applications/{first}"
+    officer.post(f"{card}/take", card)
+    saved = officer.post(
+        f"{card}/decision", card, outcome="approve", note="Одобряем", amount="", term=""
+    )
+    assert "Решение сохранено" in officer.client.get(officer.location(saved)).text
+    client = Browser(world)
+    assert client.login("client0@example.ru").status_code == 303
+    opened = client.post("/support", "/support", topic="question", subject="", text="Вопрос")
+    assert "Сообщение отправлено" in client.client.get(client.location(opened)).text

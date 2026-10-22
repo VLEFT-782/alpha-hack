@@ -1,6 +1,7 @@
 """Ход заявки для клиента: живой статус, история, отметка обновлений (проводник, разделы 3–5)."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
 from uuid import UUID
@@ -49,6 +50,7 @@ AUTO_TEXT: Mapping[str, str] = MappingProxyType(
         ApplicationStatus.MANUAL_REVIEW.value: HANDED_TEXT,
     }
 )
+AUTO_DECIDED = frozenset({ApplicationStatus.APPROVED, ApplicationStatus.REJECTED})
 DECIDED_STATUSES = frozenset(
     {
         ApplicationStatus.APPROVED,
@@ -95,6 +97,15 @@ def _entry(event: AuditEvent) -> HistoryEntry | None:
     return HistoryEntry(at=event.at, text=text, detail=detail)
 
 
+def _with_note(entry: HistoryEntry, application: Application) -> HistoryEntry:
+    """У действующего автоматического решения основание — пояснение, которое клиент и так видит
+    в статусе; причины банка из записи аудита сюда не попадают."""
+    automatic = entry.text in AUTO_TEXT.values() and entry.text != HANDED_TEXT
+    if automatic and entry.detail is None and application.status in AUTO_DECIDED:
+        return replace(entry, detail=application.client_note)
+    return entry
+
+
 def _decider(events: tuple[AuditEvent, ...]) -> Decider | None:
     event = last_decision(events)
     return decided_by(event) if event is not None else None
@@ -133,7 +144,8 @@ def client_progress(rt: Runtime, application: Application) -> ClientProgress:
         ),
         decided_by=decided,
     )
-    return ClientProgress(history=tuple(e for e in entries if e is not None), live=live)
+    history = tuple(_with_note(e, application) for e in entries if e is not None)
+    return ClientProgress(history=history, live=live)
 
 
 def mark_seen(rt: Runtime, user: User, application: Application) -> None:

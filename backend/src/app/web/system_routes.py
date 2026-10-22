@@ -25,7 +25,7 @@ from app.domain.facts import SourceKind
 from app.domain.system import FaultMode
 from app.observability.http import Observer, overall_text
 from app.web.deps import Auth, Deps, OfficerAuth, SupportAuth, check_csrf
-from app.web.forms import FaultForm, ResetForm, fault_form, reset_form
+from app.web.forms import CsrfForm, FaultForm, ResetForm, csrf_form, fault_form, reset_form
 from app.web.render import page_context, render
 
 router = APIRouter()
@@ -82,8 +82,11 @@ def system_panel(request: Request, deps: Deps, auth: Auth) -> HTMLResponse:
 
 
 @router.post("/bank/system/chain", include_in_schema=False)
-def chain_check(request: Request, deps: Deps, auth: Auth) -> HTMLResponse:
+def chain_check(
+    request: Request, deps: Deps, auth: Auth, form: Annotated[CsrfForm, Depends(csrf_form)]
+) -> HTMLResponse:
     _require_staff(auth)
+    check_csrf(auth, form.csrf)
     result = check_audit_chain(deps.rt)
     return render(deps, request, "_chain_result.html", page_context(auth, chain=result))
 
@@ -169,6 +172,8 @@ def lookup_page(
         found = lookup_request(deps.rt, auth.user, candidate)
         if isinstance(found, RequestTrace):
             trace = found
-            lines = _observer(request).logs.by_request(candidate)
+            # Есть записи по заявкам, которые роль не видит: строки журнала того же запроса
+            # раскрыли бы их адреса и ошибки, поэтому поддержка их тоже не видит.
+            lines = () if found.hidden else _observer(request).logs.by_request(candidate)
     context = page_context(auth, query=candidate, trace=trace, lines=lines, problem=problem)
     return render(deps, request, "lookup.html", context)

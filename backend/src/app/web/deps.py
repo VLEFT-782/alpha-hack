@@ -110,15 +110,19 @@ def check_form_token(request: Request, token: str) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Страница устарела, обновите её")
 
 
-LIMIT_TEXT = "Слишком часто: подождите немного и повторите."
+LIMIT_TEXT = "Слишком часто, попробуйте через минуту."
 
 
 def enforce_rate(rt: Runtime, user: User, action: Limited) -> None:
     """Если лимит действия исчерпан, прерывает запрос ответом 429 с `Retry-After`."""
-    wait = seconds_to_wait(rt, user, action)
+    refuse_after(seconds_to_wait(rt, user, action))
+
+
+def refuse_after(wait: int | None) -> None:
+    """Ответ 429 с `Retry-After`, если нужно подождать."""
     if wait is not None:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
-            f"{LIMIT_TEXT} Повторите через {wait} с.",
+            LIMIT_TEXT,
             headers={"Retry-After": str(wait)},
         )

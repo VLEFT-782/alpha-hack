@@ -7,7 +7,10 @@ from browser import Browser
 from fastapi import FastAPI
 from world import LLC_INN, World
 
+from app.application.applications import SubmissionRequest
+from app.application.throttle import Limited, seconds_to_wait, submission_wait
 from app.domain.audit import AuditAction
+from app.domain.credit import NeedRequest
 from app.domain.dossier import UserRole
 from app.domain.system import FaultMode, Faults, OpsConfig
 
@@ -315,3 +318,50 @@ def test_faults_can_be_set_for_both_sources(mode: FaultMode) -> None:
     browser.post("/bank/system/faults", "/bank/system", target="bureau", mode=mode.value)
     assert world.faults.get().bureau is mode
     assert world.faults.get().registry is FaultMode.OK
+
+
+def test_support_lookup_hides_server_lines_when_application_actions_are_hidden() -> None:
+    from test_api import onboard, register  # noqa: PLC0415 — общие помощники API-тестов
+
+    world = World()
+    client = Browser(world).client
+    auth = register(client)
+    company = onboard(world, client, auth, LLC_INN.value)
+    body = {"product_code": "working-capital", "amount": "1000000", "term_months": 24}
+    headers = {**auth, "Idempotency-Key": "key-hidden-lines", REQUEST_ID: "api-hidden-1"}
+    assert (
+        client.post(
+            f"/api/v1/companies/{company}/applications", json=body, headers=headers
+        ).status_code
+        == 201
+    )
+    support = staff_browser(world, UserRole.SUPPORT, SUPPORT)
+    found = support.client.get("/bank/support/lookup", params={"request_id": "api-hidden-1"})
+    assert "обратитесь к нему" in found.text
+    assert "Журнал сервера" not in found.text
+
+
+def test_chain_check_needs_the_csrf_token() -> None:
+    world = World()
+    officer = staff_browser(world, UserRole.CREDIT_OFFICER, "csrf-officer@example.ru")
+    response = officer.client.post("/bank/system/chain", data={"csrf": "wrong"})
+    assert response.status_code == 403
+
+
+def test_limit_does_not_apply_to_staff_and_repeat_does_not_spend_it() -> None:
+    world = World(ops=OpsConfig(demo_tools=True, submissions_per_minute=1, messages_per_minute=1))
+    staff = world.staff(UserRole.SUPPORT, "limitless@example.ru")
+    for _ in range(3):
+        assert seconds_to_wait(world.rt, staff, Limited.MESSAGE) is None
+    client_user = world.register("limited@example.ru")
+    company = world.onboard(client_user)
+    first = world.submit(client_user, company)
+    request = SubmissionRequest(
+        company_id=company,
+        product_code=first.product_code,
+        need=NeedRequest(amount=first.amount, term=first.term),
+        request_key=first.request_key,
+    )
+    assert submission_wait(world.rt, client_user, request) is None
+    assert seconds_to_wait(world.rt, client_user, Limited.SUBMISSION) is None
+    assert seconds_to_wait(world.rt, client_user, Limited.SUBMISSION) is not None

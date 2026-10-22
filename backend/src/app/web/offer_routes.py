@@ -14,10 +14,10 @@ from app.application.applications import (
 from app.application.dossier import Dossier, load_dossier, refresh_stale_sources
 from app.application.offers import OffersView, calculate_offers
 from app.application.results import NoAccess
-from app.application.throttle import Limited
+from app.application.throttle import submission_wait
 from app.domain.base import value_object
 from app.domain.credit import NeedRequest
-from app.web.deps import ClientAuth, Deps, check_csrf, enforce_rate
+from app.web.deps import ClientAuth, Deps, check_csrf, refuse_after
 from app.web.forms import (
     FieldError,
     NeedQuery,
@@ -106,7 +106,7 @@ def create_application(
         need=need,
         request_key=form.request_key,
     )
-    enforce_rate(deps.rt, auth.user, Limited.SUBMISSION)
+    refuse_after(submission_wait(deps.rt, auth.user, submission))
     result = submit_application(deps.rt, auth.user, submission)
     match result:
         case ApplicationCreated() | ApplicationExists():

@@ -402,3 +402,11 @@ def test_new_actions_can_be_written_to_the_audit(action: AuditAction) -> None:
             AuditDraft(action=action, summary="Проверка"),
         )
     assert world.tables.audit[-1].action is action
+
+
+def test_tick_request_ids_differ_between_launches_of_the_worker() -> None:
+    world = World()
+    first = BackgroundWorker(world.worker)
+    second = BackgroundWorker(world.worker)
+    assert first._launch != second._launch  # noqa: SLF001
+    assert first._launch  # noqa: SLF001

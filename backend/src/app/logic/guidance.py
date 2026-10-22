@@ -38,7 +38,9 @@ from app.logic.scoring import (
 AMOUNT_STEP = Decimal(10_000)
 LONGER_BY_MONTHS = 12
 LIGHT_SHARE = Decimal("0.2")
-NOTICEABLE_SHARE = Decimal("0.3")
+# Граница 35%, а не 30%: 30% — скрытый порог автоматического одобрения (ADR-0020), смена
+# формулировки ровно на нём выдала бы его клиенту.
+NOTICEABLE_SHARE = Decimal("0.35")
 
 DELAY_ADVICE = (
     "Подайте заявку позже: когда платежи год будут идти без просрочек, банк рассмотрит её иначе."
@@ -226,24 +228,36 @@ def offers_plan(
     return tuple(steps)
 
 
+def _rejection_amount_step(data: DecisionInput) -> PlanStep:
+    """Шаг с суммой после отказа: никогда не больше запрошенной суммы."""
+    terms = data.terms
+    fitting = largest_fitting_amount(
+        data.product, terms.annual_rate, terms.term, data.monthly_revenue
+    )
+    if fitting is not None and fitting.amount < terms.amount.amount:
+        return PlanStep(
+            text=(
+                f"Снизьте сумму до {format_money(fitting)} на {terms.term.value} мес.: "
+                "платёж войдёт в 40% среднемесячной выручки."
+            ),
+            target=NeedRequest(amount=fitting, term=terms.term),
+        )
+    return PlanStep(
+        text=(
+            f"По критериям подбора сумма {format_money(terms.amount)} подходит: платёж не больше "
+            "40% среднемесячной выручки, отказ связан с оценкой риска, а не с суммой. "
+            "На экране подбора видно, как меньшая сумма уменьшит платёж."
+        ),
+        target=NeedRequest(amount=terms.amount, term=terms.term),
+    )
+
+
 def rejection_plan(data: DecisionInput, reasons: tuple[str, ...]) -> tuple[PlanStep, ...]:
     """Шаги для отказанной заявки: сумма по критериям подбора и совет по факторам оценки;
     при отказе по просрочкам суммой ничего не изменить, остаётся совет подать заявку позже."""
     if data.delinquencies >= REJECT_DELINQUENCIES:
         return (PlanStep(text=DELAY_ADVICE),)
-    steps: list[PlanStep] = []
-    product, terms = data.product, data.terms
-    amount = largest_fitting_amount(product, terms.annual_rate, terms.term, data.monthly_revenue)
-    if amount is not None:
-        steps.append(
-            PlanStep(
-                text=(
-                    f"Ориентир по критериям подбора: сумма до {format_money(amount)} "
-                    f"на {terms.term.value} мес., платёж не больше 40% среднемесячной выручки."
-                ),
-                target=NeedRequest(amount=amount, term=terms.term),
-            )
-        )
+    steps = [_rejection_amount_step(data)]
     advice = (FACTOR_ADVICE[reason] for reason in reasons if reason in FACTOR_ADVICE)
     steps.extend(PlanStep(text=text) for text in advice)
     return tuple(steps)

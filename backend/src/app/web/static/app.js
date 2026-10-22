@@ -35,8 +35,13 @@
     dialog.addEventListener("cancel", function () { dialog.remove(); });
     proceed.addEventListener("click", function () {
       close();
-      confirmed.add(form);
-      form.requestSubmit();
+      // Пока диалог открыт, опрос статуса мог заменить блок вместе с формой: тогда ищем
+      // ту же форму по адресу; если её больше нет, состояние изменилось — показываем новое.
+      var action = form.getAttribute("action");
+      var target = form.isConnected ? form : document.querySelector('form[action="' + action + '"]');
+      if (!target) { window.location.reload(); return; }
+      confirmed.add(target);
+      target.requestSubmit();
     });
     dialog.showModal();
     cancel.focus();
