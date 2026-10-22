@@ -490,6 +490,9 @@ a:focus-visible {
 .offer-card .numbers strong { display: block; color: var(--text); font-size: 19px; }
 .offer-card form { grid-column: 2; grid-row: 3; }
 .offer-card ul { grid-column: 1 / -1; }
+.offer-card .meaning, .offer-card .plan { grid-column: 1 / -1; grid-row: auto; margin-top: 0; }
+.offer-card .meaning { order: 5; }
+.offer-card form { order: 4; }
 .offer-card > .badge { width: fit-content; }
 
 .application-card,

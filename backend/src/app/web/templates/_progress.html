@@ -40,6 +40,7 @@
     {% for notice in view.notices %}<div class="notice">{{ notice }}</div>{% endfor %}
     {% if view.can_submit %}
       <div class="success">Всё готово: можно выбрать продукт и подать заявку.</div>
+      <div class="actions"><a class="button" href="/companies/{{ view.company_id }}/offers">Подобрать продукт</a></div>
     {% elif view.stop %}
       <p class="muted">Дальше продолжить нельзя.</p>
     {% else %}
