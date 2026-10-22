@@ -654,12 +654,16 @@ class PgApplications:
         return tuple(_application(row) for row in rows)
 
     def save(self, application: Application, expected_version: int) -> bool:
-        result = self._connection.execute(
-            update(tables.applications)
-            .where(tables.applications.c.id == application.id)
-            .where(tables.applications.c.version == expected_version)
-            .values(**_application_values(application))
-        )
+        try:
+            result = self._connection.execute(
+                update(tables.applications)
+                .where(tables.applications.c.id == application.id)
+                .where(tables.applications.c.version == expected_version)
+                .values(**_application_values(application))
+            )
+        except IntegrityError as error:
+            # Индекс «одна открытая заявка»: другая заявка компании уже занимает её.
+            raise DuplicateError from error
         return result.rowcount == 1
 
     def list_by_status(

@@ -4,7 +4,9 @@ from decimal import Decimal
 
 import pytest
 
+from app.application.review import RawDecision, parse_officer_decision
 from app.catalog.products import load_products
+from app.domain.base import InvariantError
 from app.domain.credit import Product
 from app.domain.money import Money, TermMonths
 from app.logic.decision import (
@@ -87,6 +89,28 @@ def test_suggested_amount_keeps_payment_within_share(product: Product) -> None:
     requested = terms_for(product, 55, Money(amount=Decimal(5_000_000)), TermMonths(value=12))
     small_revenue = Decimal(600_000)
     suggestion = suggest_amount(product, requested, small_revenue)
+    assert suggestion is not None
     suggested = terms_for(product, 55, suggestion, TermMonths(value=12))
     assert suggestion.amount < requested.amount.amount
     assert suggested.monthly_payment.amount <= small_revenue * AUTO_PAYMENT_SHARE
+
+
+def test_no_suggestion_when_even_minimal_amount_does_not_fit(product: Product) -> None:
+    requested = terms_for(product, 55, Money(amount=Decimal(5_000_000)), TermMonths(value=12))
+    assert suggest_amount(product, requested, Decimal(1_000)) is None
+
+
+@pytest.mark.parametrize(
+    ("amount", "term"),
+    [("100000.555", "12"), ("5e5", "12"), ("abc", "12"), ("500000", "x"), ("1 000 000,50", "1.5")],
+)
+def test_officer_amount_and_term_are_parsed_strictly(amount: str, term: str) -> None:
+    raw = RawDecision(outcome="counter", note="Условия", amount=amount, term=term)
+    with pytest.raises(InvariantError):
+        parse_officer_decision(raw)
+
+
+def test_officer_amount_accepts_spaces_and_comma() -> None:
+    raw = RawDecision(outcome="counter", note="Условия", amount="500 000,50", term="24")
+    decision = parse_officer_decision(raw)
+    assert decision.amount == Money(amount=Decimal("500000.50"))

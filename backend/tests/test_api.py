@@ -100,6 +100,7 @@ def test_full_path_through_api(world: World) -> None:
     world.decide_in_background()
     approved = client.get(f"/api/v1/applications/{application}", headers=auth).json()
     assert approved["status"] == "approved"
+    assert approved["probability"] is None
     unconfirmed = client.post(
         f"/api/v1/applications/{application}/sign", json={"agree": False}, headers=auth
     )

@@ -16,7 +16,7 @@ from app.application.common import find_active_membership
 from app.application.results import NoAccess, Refused
 from app.application.runtime import Runtime, WorkerRuntime
 from app.domain.audit import AuditAction
-from app.domain.base import InvariantError, require, value_object
+from app.domain.base import require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import MembershipRole, User
 from app.domain.lifecycle import can_move, is_open
@@ -29,7 +29,7 @@ from app.logic.decision import (
     decision_input,
 )
 from app.logic.formatting import format_money, format_percent
-from app.ports.repositories import Repositories
+from app.ports.repositories import DuplicateError, Repositories
 from app.ports.services import IdSource
 
 logger = logging.getLogger(__name__)
@@ -181,7 +181,6 @@ def _disburse(rt: WorkerRuntime, repos: Repositories, application: Application) 
 
 
 type Step = Callable[[WorkerRuntime, Repositories, Application], bool]
-RECOVERABLE = (InvariantError, ArithmeticError)
 FAILED_REASON = "Автоматическое решение не удалось рассчитать: нужно решение специалиста"
 NO_AUTO_DECISIONS = "Автоматических решений нет: каждую заявку рассматривает специалист"
 EXTENDED_ONLY = "Эта возможность входит в расширенный режим процесса и сейчас выключена"
@@ -227,7 +226,7 @@ def _claimed_id(rt: WorkerRuntime) -> UUID | None:
 def _decide_next(rt: WorkerRuntime) -> bool:
     try:
         return _one(rt, ApplicationStatus.IN_PROCESSING, DECISION_DELAY, _decide) is not None
-    except RECOVERABLE:
+    except Exception:
         logger.exception("Автоматическое решение не рассчитано, заявка передана специалисту")
         failed = _claimed_id(rt)
         if failed is None:
@@ -236,14 +235,18 @@ def _decide_next(rt: WorkerRuntime) -> bool:
         return True
 
 
+def _disburse_next(rt: WorkerRuntime) -> bool:
+    try:
+        return _one(rt, ApplicationStatus.SIGNED, DISBURSEMENT_DELAY, _disburse) is not None
+    except Exception:
+        logger.exception("Выдача не выполнена, повторим на следующем такте")
+        return False
+
+
 def process_applications(rt: WorkerRuntime) -> int:
     """Фоновый шаг: решение по новым заявкам и выдача по подписанным. Возвращает число переходов."""
     decided = sum(1 for _ in range(BATCH_SIZE) if _decide_next(rt))
-    paid = sum(
-        1
-        for _ in range(BATCH_SIZE)
-        if _one(rt, ApplicationStatus.SIGNED, DISBURSEMENT_DELAY, _disburse) is not None
-    )
+    paid = sum(1 for _ in range(BATCH_SIZE) if _disburse_next(rt))
     return decided + paid
 
 
@@ -282,16 +285,40 @@ def _client_after(application: Application, move: ClientMove, now: datetime) -> 
     return replace(base, status=move.target, client_note=move.note, offer=None, assignee_id=None)
 
 
+OFFER_CLOSED = "Предложение банка уже закрыто: условия приняты, отклонены или не предлагались"
+OTHER_OPEN_APPLICATION = "По компании уже есть другая заявка в работе: завершите или отзовите её"
+
+
 def _client_move(rt: Runtime, user: User, application_id: UUID, move: ClientMove) -> MoveResult:
+    try:
+        return _client_move_in_transaction(rt, user, application_id, move)
+    except DuplicateError:
+        return Refused(reason=OTHER_OPEN_APPLICATION)
+
+
+def _early_result(
+    rt: Runtime, application: Application, move: ClientMove, actor: Actor
+) -> MoveResult | None:
+    """Повтор уже выполненного действия не ошибка; недопустимый переход отклоняется."""
+    if application.status is move.target:
+        return Moved(application=application)
+    allowed = can_move(application.status, move.target, actor.kind)
+    if not allowed or not is_open(application.status, extended=rt.extended_process):
+        return Refused(reason="Сейчас это действие недоступно")
+    return None
+
+
+def _client_move_in_transaction(
+    rt: Runtime, user: User, application_id: UUID, move: ClientMove
+) -> MoveResult:
     with rt.storage.transaction() as repos:
         application = _owned(repos, user, application_id)
         if application is None:
             return NoAccess()
         actor = actor_of(user)
-        if not can_move(application.status, move.target, actor.kind) or not is_open(
-            application.status, extended=rt.extended_process
-        ):
-            return Refused(reason="Сейчас это действие недоступно")
+        early = _early_result(rt, application, move, actor)
+        if early is not None:
+            return early
         after = _client_after(application, move, rt.clock.now())
         audit = AuditDraft(action=move.action, summary=move.summary)
         if not commit(repos, rt.ids, actor, Change(before=application, after=after, audit=audit)):
@@ -315,7 +342,7 @@ def decline_counter_offer(rt: Runtime, user: User, application_id: UUID) -> Move
     if application is None:
         return NoAccess()
     if application.status is not ApplicationStatus.COUNTER_OFFER:
-        return Refused(reason="Банк не предлагал других условий")
+        return Refused(reason=OFFER_CLOSED)
     move = ClientMove(
         target=ApplicationStatus.WITHDRAWN,
         action=AuditAction.WITHDRAWN,
@@ -331,7 +358,7 @@ def accept_counter_offer(rt: Runtime, user: User, application_id: UUID) -> MoveR
     if application is None:
         return NoAccess()
     if application.offer is None:
-        return Refused(reason="Банк не предлагал других условий")
+        return Refused(reason=OFFER_CLOSED)
     move = ClientMove(
         target=ApplicationStatus.APPROVED,
         action=AuditAction.COUNTER_ACCEPTED,

@@ -1,5 +1,6 @@
 """Проверка хранилища на настоящей PostgreSQL: те же сценарии, что на заглушке."""
 
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -23,6 +24,8 @@ from app.application.applications import (
 )
 from app.application.company_steps import CompanyOpened, CompanyTaken, start_company
 from app.application.dossier import Dossier, load_dossier
+from app.application.lifecycle import Acknowledgement, sign_contract
+from app.application.results import Refused
 from app.domain.credit import NeedRequest
 from app.domain.dossier import Company
 from app.domain.facts import FactCode
@@ -228,3 +231,19 @@ def test_database_allows_a_new_application_after_approval_only(postgres_engine: 
         )
     second = world.submit(user, company_id)
     assert second.id != first.id
+
+
+def test_signing_into_a_busy_company_is_refused_not_a_server_error(postgres_engine: Engine) -> None:
+    # Режим переключили на той же базе: одобренная заявка не занимала компанию, подали вторую.
+    manual = World(storage=PostgresStorage(postgres_engine), extended_process=False)
+    user = manual.register()
+    company_id = manual.onboard(user)
+    first = manual.submit(user, company_id)
+    with postgres_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE applications SET status = 'approved' WHERE id = :id"), {"id": first.id}
+        )
+    manual.submit(user, company_id)
+    extended_rt = replace(manual.rt, extended_process=True)
+    refused = sign_contract(extended_rt, user, first.id, Acknowledgement(read_terms=True))
+    assert isinstance(refused, Refused)

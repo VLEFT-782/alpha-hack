@@ -1,8 +1,9 @@
 """Рабочее место кредитного специалиста: очередь ручного рассмотрения и решение (REQ-FUN-017)."""
 
+import re
 from collections.abc import Callable
 from dataclasses import replace
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
@@ -23,7 +24,7 @@ from app.domain.base import InvariantError, require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import Company, User, UserRole
 from app.domain.facts import FactCode
-from app.domain.money import Money, TermMonths
+from app.domain.money import Money, TermMonths, parse_money
 from app.logic.decision import (
     AutoDecision,
     decide,
@@ -173,7 +174,8 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
     data = decision_input(application, product) if product else None
     revenue = data.monthly_revenue if data else Decimal(0)
     # Правила автоматического решения и подсказка суммы нужны только расширенному режиму.
-    decision = decide(data) if data and rt.extended_process else None
+    manual = application.status is ApplicationStatus.MANUAL_REVIEW
+    decision = decide(data) if data and rt.extended_process and manual else None
     suggestion = (
         suggest_amount(product, application.terms, revenue)
         if product and revenue > 0 and rt.extended_process
@@ -284,6 +286,8 @@ def _counter_terms(
         problem = "Для других условий нужен продукт из каталога, сумма и срок"
     elif not product.fits(decision.amount, decision.term):
         problem = "Сумма или срок вне пределов продукта"
+    elif decision.amount.amount > application.amount.amount:
+        problem = "Другие условия не могут предполагать сумму больше запрошенной"
     if problem is not None or product is None or decision.amount is None or decision.term is None:
         return Refused(reason=problem or "Для других условий нужны сумма и срок")
     offer = terms_for(product, application.risk_points, decision.amount, decision.term)
@@ -358,6 +362,23 @@ class RawDecision:
     term: str
 
 
+AMOUNT_PATTERN = re.compile(r"\d{1,12}([.,]\d{1,2})?")
+
+
+def _amount_text(raw: str) -> str:
+    text = raw.replace(" ", "").replace("\u00a0", "")
+    if AMOUNT_PATTERN.fullmatch(text) is None:
+        raise InvariantError("Сумма в рублях цифрами, не больше двух знаков после запятой")
+    return text
+
+
+def _whole_months(raw: str) -> int:
+    try:
+        return int(raw)
+    except ValueError as error:
+        raise InvariantError("Срок: целое число месяцев") from error
+
+
 def parse_officer_decision(raw: RawDecision) -> OfficerDecision:
     """Единственный разбор решения специалиста; сумма и срок нужны только для других условий."""
     try:
@@ -366,9 +387,6 @@ def parse_officer_decision(raw: RawDecision) -> OfficerDecision:
         raise InvariantError("Выберите исход: одобрить, другие условия или отказать") from error
     if outcome is not OfficerOutcome.COUNTER:
         return OfficerDecision(outcome=outcome, note=raw.note)
-    try:
-        amount = Money(amount=Decimal(raw.amount.replace(" ", "").replace("\u00a0", "")))
-        term = TermMonths(value=int(raw.term))
-    except (InvalidOperation, ValueError) as error:
-        raise InvariantError("Для других условий укажите сумму и срок цифрами") from error
+    amount = parse_money(_amount_text(raw.amount))
+    term = TermMonths(value=_whole_months(raw.term))
     return OfficerDecision(outcome=outcome, note=raw.note, amount=amount, term=term)

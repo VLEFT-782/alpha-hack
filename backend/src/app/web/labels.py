@@ -138,7 +138,7 @@ CLIENT_STATUS = MappingProxyType(
         _S.REJECTED: StatusLabel(
             title="Отказ",
             tone="bad",
-            next_step="Причина указана ниже. Можно подать новую заявку на другой продукт.",
+            next_step="Причина указана выше. Можно подать новую заявку на другой продукт.",
         ),
         _S.SIGNED: StatusLabel(
             title="Договор подписан",

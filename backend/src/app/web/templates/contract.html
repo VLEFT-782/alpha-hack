@@ -20,7 +20,7 @@
     <dt>Всего выплат</dt><dd>{{ v.totals.total|money }}, из них проценты {{ v.totals.overpayment|money }}</dd>
     <dt>Выдача</dt><dd>на расчётный счёт заёмщика после подписания</dd>
   </dl>
-  <p class="small muted">Досрочное погашение без комиссии. Платёж списывается со счёта компании в дату выдачи каждого месяца.</p>
+  <p class="small muted">Демонстрационный договор: условия выше те, что одобрил банк; других условий в нём нет.</p>
   <form method="post" action="/applications/{{ v.a.id }}/sign">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field">

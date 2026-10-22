@@ -242,7 +242,11 @@ class ApplicationView:
 
     @property
     def shows_note(self) -> bool:
-        waiting = {ApplicationStatus.IN_PROCESSING, ApplicationStatus.MANUAL_REVIEW}
+        waiting = {
+            ApplicationStatus.IN_PROCESSING,
+            ApplicationStatus.MANUAL_REVIEW,
+            ApplicationStatus.WITHDRAWN,
+        }
         return bool(self.application.client_note) and self.application.status not in waiting
 
     @property

@@ -20,7 +20,7 @@ from app.application.dossier import Dossier
 from app.application.offers import OffersView
 from app.application.review import BankCard, HistoryLine
 from app.application.support import TicketView
-from app.domain.credit import Application, OfferVerdict, Suitable, Terms
+from app.domain.credit import Application, ApplicationStatus, OfferVerdict, Suitable, Terms
 from app.domain.dossier import User
 from app.domain.facts import definition_of
 from app.domain.support import Ticket
@@ -126,7 +126,9 @@ def application_out(application: Application, title: str, *, extended: bool) -> 
         next_step=label.next_step,
         terms=terms_out(application.terms),
         offer=terms_out(application.offer) if application.offer else None,
-        probability=application.probability,
+        probability=application.probability
+        if application.status is ApplicationStatus.MANUAL_REVIEW
+        else None,
         client_note=application.client_note,
         risk_points=application.risk_points,
         created_at=application.created_at,

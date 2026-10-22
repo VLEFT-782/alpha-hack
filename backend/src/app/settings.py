@@ -62,5 +62,5 @@ def load_app_settings() -> AppSettings:
         cookie_secure=_flag("COOKIE_SECURE", default=False),
         worker_enabled=_flag("WORKER_ENABLED", default=True),
         seed_demo=_flag("SEED_DEMO", default=False),
-        extended_process=_flag("PROCESS_EXTENDED", default=False),
+        extended_process=_flag("PROCESS_EXTENDED", default=True),
     )

@@ -19,7 +19,6 @@ from app.application.lifecycle import (
 from app.application.queries import ApplicationCard, get_application, list_applications
 from app.application.results import NoAccess
 from app.application.runtime import Runtime
-from app.domain.credit import ApplicationStatus
 from app.domain.dossier import User
 from app.web.deps import ClientAuth, Deps, check_csrf
 from app.web.forms import CsrfForm, SignForm, csrf_form, sign_form
@@ -125,9 +124,9 @@ def decline_offer(
 @router.get("/applications/{application_id}/contract", include_in_schema=False)
 def contract_page(request: Request, deps: Deps, auth: ClientAuth, application_id: UUID) -> Response:
     card = _card(deps, auth, application_id)
-    if card.application.status is not ApplicationStatus.APPROVED or not deps.rt.extended_process:
-        return RedirectResponse(f"/applications/{application_id}", status_code=SEE_OTHER)
     view = build_application_view(card, deps.rt.products, extended=deps.rt.extended_process)
+    if not view.can_sign:
+        return RedirectResponse(f"/applications/{application_id}", status_code=SEE_OTHER)
     return render(deps, request, "contract.html", page_context(auth, v=view, error=None))
 
 

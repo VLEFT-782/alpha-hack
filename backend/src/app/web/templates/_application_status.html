@@ -35,6 +35,8 @@
       </div>
     {% elif v.can_sign %}
       <div class="actions"><a class="button" href="/applications/{{ v.a.id }}/contract">Перейти к оформлению</a></div>
+    {% elif not v.is_owner and (v.a.offer or v.a.status.value == 'approved') %}
+      <p class="muted">Решение по заявке принимает владелец компании.</p>
     {% elif v.is_stopped %}
       <div class="actions"><a class="button" href="/companies/{{ v.company_id }}/offers">Подобрать другой продукт</a></div>
     {% endif %}

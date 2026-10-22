@@ -29,8 +29,10 @@
   <p>Оценка риска <strong>{{ a.risk_points }} из 100</strong>{% if a.probability is not none %}, ориентировочная вероятность одобрения <strong>{{ a.probability }}%</strong>{% endif %}.</p>
   {% if a.risk_reasons %}<p class="small muted">Что повлияло на оценку: {{ a.risk_reasons|join('; ') }}.</p>{% endif %}
   {% if card.decision %}
-    <p class="small"><strong>Почему не решено автоматически / основание:</strong></p>
+    <p class="small"><strong>Почему заявка у специалиста:</strong></p>
     <ul class="small">{% for reason in card.decision.bank_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+  {% elif card.extended %}
+    <p class="small muted">Автоматическое решение и его основание записаны в истории ниже.</p>
   {% else %}
     <p class="small muted">Автоматических решений нет: каждую заявку рассматривает специалист. Оценка риска помогает, но не решает за вас.</p>
   {% endif %}
@@ -60,7 +62,7 @@
         <div class="field">
           <label for="amount">Сумма для других условий, ₽</label>
           <input id="amount" name="amount" type="text" inputmode="numeric" value="{% if card.show_suggestion %}{{ card.suggestion.amount|int }}{% endif %}">
-          {% if card.show_suggestion %}<p class="hint">Подсказка: до {{ card.suggestion|money }} правила одобрили бы заявку автоматически (лимит продукта, платёж не больше 30% выручки).</p>{% endif %}
+          {% if card.show_suggestion %}<p class="hint">Ориентир по платежу и лимиту: до {{ card.suggestion|money }} (платёж не больше 30% выручки, лимит автоодобрения продукта); оценка риска и кредитная история в ориентире не учтены.</p>{% endif %}
         </div>
         <div class="field">
           <label for="term">Срок, месяцев</label>

@@ -344,3 +344,55 @@ def test_decision_failure_hands_application_to_specialist(world: World) -> None:
     event = world.tables.audit[-1]
     assert event.reason is not None
     assert "не удалось" in event.reason
+
+
+def test_unexpected_failure_does_not_block_decisions_or_disbursement(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = world.register()
+    signed_application = world.submit(client, world.onboard(client))
+    world.decide_in_background()
+    assert isinstance(sign_contract(world.rt, client, signed_application.id, READ), Moved)
+    other = world.register("boris@example.ru")
+    waiting = world.submit(other, world.onboard(other, NEW_INN))
+
+    def broken(*_args: object) -> bool:
+        raise TypeError("сбой расчёта")
+
+    monkeypatch.setattr("app.application.lifecycle._decide", broken)
+    world.decide_in_background()
+    assert world.application(signed_application.id).status is ApplicationStatus.DISBURSED
+    assert world.application(waiting.id).status is ApplicationStatus.MANUAL_REVIEW
+
+
+def test_repeated_signing_is_not_an_error(world: World) -> None:
+    client = world.register()
+    application = world.submit(client, world.onboard(client))
+    world.decide_in_background()
+    assert isinstance(sign_contract(world.rt, client, application.id, READ), Moved)
+    assert isinstance(sign_contract(world.rt, client, application.id, READ), Moved)
+    assert len([e for e in world.tables.audit if e.action is AuditAction.SIGNED]) == 1
+
+
+def test_repeated_acceptance_explains_that_the_offer_is_closed(world: World) -> None:
+    client, application_id = manual_application(world)
+    counter(world, application_id)
+    assert isinstance(accept_counter_offer(world.rt, client, application_id), Moved)
+    again = accept_counter_offer(world.rt, client, application_id)
+    assert isinstance(again, Refused)
+    assert "уже закрыто" in again.reason
+
+
+def test_counter_offer_above_requested_amount_is_refused(world: World) -> None:
+    _client, application_id = manual_application(world)
+    officer = world.staff(UserRole.CREDIT_OFFICER, "first@example.ru")
+    take_application(world.rt, officer, application_id)
+    decision = OfficerDecision(
+        outcome=OfficerOutcome.COUNTER,
+        note="Больше",
+        amount=Money(amount=Decimal(2_000_000)),
+        term=TermMonths(value=24),
+    )
+    refused = decide_application(world.rt, officer, application_id, decision)
+    assert isinstance(refused, Refused)
+    assert "больше запрошенной" in refused.reason

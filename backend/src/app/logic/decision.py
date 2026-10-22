@@ -158,9 +158,10 @@ def terms_for(product: Product, risk_points: int, amount: Money, term: TermMonth
     )
 
 
-def suggest_amount(product: Product, terms: Terms, monthly_revenue: Decimal) -> Money:
+def suggest_amount(product: Product, terms: Terms, monthly_revenue: Decimal) -> Money | None:
     """Подсказка специалисту: наибольшая сумма на том же сроке, которую правила одобрили бы
-    автоматически по платежу и лимиту продукта (платёж не больше 30% выручки)."""
+    автоматически по платежу и лимиту продукта (платёж не больше 30% выручки); пусто, если
+    даже минимальная сумма продукта не укладывается в платёж."""
     budget = monthly_revenue * AUTO_PAYMENT_SHARE
     monthly_rate = terms.annual_rate / PERCENT / MONTHS_IN_YEAR
     months = terms.term.value
@@ -170,4 +171,6 @@ def suggest_amount(product: Product, terms: Terms, monthly_revenue: Decimal) -> 
         present = budget * (1 - (1 + monthly_rate) ** -months) / monthly_rate
     capped = min(present, product.auto_approve_limit.amount, terms.amount.amount)
     rounded = (capped / SUGGESTION_STEP).to_integral_value(rounding=ROUND_DOWN) * SUGGESTION_STEP
-    return Money(amount=max(rounded, product.min_amount.amount))
+    if rounded < product.min_amount.amount:
+        return None
+    return Money(amount=rounded)

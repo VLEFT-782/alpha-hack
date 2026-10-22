@@ -2,8 +2,9 @@
 
 Запускается, только если задан SMOKE_BASE_URL, например http://127.0.0.1:8000.
 Сервер должен работать с моками источников и демо-пользователем (SEED_DEMO=1).
-Сценарии до выдачи и коллекция запросов идут в расширенном режиме процесса: сервер запускают
-с PROCESS_EXTENDED=1, а тестам сообщают об этом переменной SMOKE_EXTENDED=1.
+Сервер по умолчанию в расширенном режиме процесса: сценарии до выдачи и коллекция запросов идут
+в нём. Если сервер запущен с PROCESS_EXTENDED=0, тестам сообщают об этом переменной SMOKE_MANUAL=1:
+тогда выполняется только сценарий режима из спецификации.
 """
 
 import json
@@ -21,7 +22,7 @@ from app.application.demo import DEMO_EMAIL, DEMO_PASSWORD
 from app.mocks.scenarios import SCENARIOS
 
 BASE_URL_VARIABLE = "SMOKE_BASE_URL"
-EXTENDED_VARIABLE = "SMOKE_EXTENDED"
+MANUAL_VARIABLE = "SMOKE_MANUAL"
 TIMEOUT_SECONDS = 40
 POLL_SECONDS = 1.0
 CSRF = re.compile(r'name="csrf" value="([^"]+)"')
@@ -34,9 +35,13 @@ def scenario_inn(prefix: str) -> str:
     return next(s.inn for s in SCENARIOS if s.description.startswith(prefix))
 
 
+def server_is_manual() -> bool:
+    return os.environ.get(MANUAL_VARIABLE) == "1"
+
+
 def require_extended() -> None:
-    if os.environ.get(EXTENDED_VARIABLE) != "1":
-        pytest.skip(f"{EXTENDED_VARIABLE}=1 не задана: сценарий для расширенного режима процесса")
+    if server_is_manual():
+        pytest.skip(f"{MANUAL_VARIABLE}=1: сервер без расширенного режима процесса")
 
 
 @pytest.fixture
@@ -122,8 +127,8 @@ def submit_application(client: httpx.Client) -> str:
 
 
 def test_default_mode_sends_the_application_to_a_specialist(client: httpx.Client) -> None:
-    if os.environ.get(EXTENDED_VARIABLE) == "1":
-        pytest.skip(f"{EXTENDED_VARIABLE}=1: сервер в расширенном режиме")
+    if not server_is_manual():
+        pytest.skip(f"{MANUAL_VARIABLE}=1 не задана: сервер в расширенном режиме")
     application = submit_application(client)
     page = wait_for(client, application, "Ожидайте решения")
     assert "Перейти к оформлению" not in page
