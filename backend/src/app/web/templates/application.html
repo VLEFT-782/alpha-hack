@@ -24,6 +24,16 @@
   {% if v.a.risk_reasons %}<p class="small muted">Что повлияло на оценку: {{ v.a.risk_reasons|join('; ') }}.</p>{% endif %}
 </section>
 
+{% if v.meaning %}
+<section class="card">
+  {% with m=v.meaning %}{% include "_meaning.html" %}{% endwith %}
+  {% if v.offer_meaning %}
+    <h3>Другие условия, которые предлагает банк</h3>
+    {% with m=v.offer_meaning %}{% include "_meaning.html" %}{% endwith %}
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <details>
     <summary>Данные, на которых сделан расчёт</summary>

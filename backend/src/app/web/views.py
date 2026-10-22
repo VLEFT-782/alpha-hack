@@ -1,13 +1,18 @@
+from collections.abc import Mapping
 from decimal import Decimal
+from types import MappingProxyType
 from uuid import UUID
 
 from app.application.dossier import Dossier
+from app.application.guidance import application_guide, offers_guides
+from app.application.offers import OffersUnavailable, OffersView
 from app.application.queries import ApplicationCard
 from app.domain.base import value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.facts import FactCode
 from app.domain.lifecycle import ActorKind, can_move, is_open
 from app.domain.money import KOPECK, Money
+from app.logic.guidance import BusinessMeaning, PlanStep
 from app.logic.readiness import BlockerKind, ConsentState, SourceState
 from app.logic.snapshot import Snapshot
 from app.web.labels import (
@@ -206,6 +211,49 @@ class Step:
 
 
 @value_object
+class PlanItem:
+    """Шаг плана для страницы: текст и ссылка на подбор с подставленными суммой и сроком."""
+
+    text: str
+    href: str | None
+
+
+def plan_items(steps: tuple[PlanStep, ...], company_id: UUID) -> tuple[PlanItem, ...]:
+    return tuple(
+        PlanItem(
+            text=step.text,
+            href=(
+                f"/companies/{company_id}/offers"
+                f"?amount={int(step.target.amount.amount)}&term={step.target.term.value}"
+                if step.target is not None
+                else None
+            ),
+        )
+        for step in steps
+    )
+
+
+@value_object
+class OfferGuideView:
+    steps: tuple[PlanItem, ...]
+    meaning: BusinessMeaning | None
+
+
+def plan_guides(
+    result: OffersView | OffersUnavailable, company_id: UUID
+) -> Mapping[str, OfferGuideView]:
+    """Подсказки по карточкам продуктов экрана подбора; ключ — код продукта."""
+    if not isinstance(result, OffersView):
+        return MappingProxyType({})
+    return MappingProxyType(
+        {
+            code: OfferGuideView(steps=plan_items(guide.steps, company_id), meaning=guide.meaning)
+            for code, guide in offers_guides(result).items()
+        }
+    )
+
+
+@value_object
 class Totals:
     total: Money
     overpayment: Money
@@ -226,6 +274,9 @@ class ApplicationView:
     can_withdraw: bool
     is_owner: bool
     extended: bool
+    plan: tuple[PlanItem, ...] | None = None
+    meaning: BusinessMeaning | None = None
+    offer_meaning: BusinessMeaning | None = None
 
     @property
     def a(self) -> Application:
@@ -302,6 +353,9 @@ def build_application_view(
 ) -> ApplicationView:
     application = card.application
     offer = application.offer
+    guide = application_guide(
+        application, next((p for p in products if p.code == application.product_code), None)
+    )
     return ApplicationView(
         application=application,
         company_id=card.company.id,
@@ -318,4 +372,7 @@ def build_application_view(
         and can_move(application.status, ApplicationStatus.WITHDRAWN, ActorKind.CLIENT),
         is_owner=card.is_owner,
         extended=extended,
+        plan=plan_items(guide.plan, card.company.id) if guide.plan is not None else None,
+        meaning=guide.meaning,
+        offer_meaning=guide.offer_meaning,
     )

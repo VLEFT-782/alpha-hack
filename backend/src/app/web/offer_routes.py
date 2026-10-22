@@ -28,7 +28,7 @@ from app.web.forms import (
     submission_form,
 )
 from app.web.render import page_context, render
-from app.web.views import build_company_view
+from app.web.views import build_company_view, plan_guides
 
 router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
@@ -49,6 +49,7 @@ def _offers_context(
         auth,
         view=build_company_view(dossier),
         offers=result if isinstance(result, OffersView) else None,
+        guides=plan_guides(result, dossier.company.id),
         need=need,
         bounds=deps.bounds,
         request_key=deps.rt.ids.new_token(),

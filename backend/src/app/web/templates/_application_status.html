@@ -41,6 +41,13 @@
       <div class="actions"><a class="button" href="/companies/{{ v.company_id }}/offers">Подобрать другой продукт</a></div>
     {% endif %}
 
+    {% if v.plan is not none %}
+      {% with items=v.plan, heading="Что можно сделать" %}{% include "_plan.html" %}{% endwith %}
+      <div class="actions"><a class="button secondary" href="/support">Спросить в чате поддержки</a></div>
+    {% elif v.status.title == 'В обработке' %}
+      <div class="actions"><a class="button secondary" href="/support">Задать вопрос в чате поддержки</a></div>
+    {% endif %}
+
     {% if v.can_withdraw %}
       <form method="post" action="/applications/{{ v.a.id }}/withdraw" class="withdraw">
         <input type="hidden" name="csrf" value="{{ csrf }}">

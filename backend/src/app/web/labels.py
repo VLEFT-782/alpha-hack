@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from types import MappingProxyType
 
 from app.domain.audit import AuditAction
@@ -63,6 +63,11 @@ def tax_label(raw: str) -> str:
 def money_text(value: Money | Decimal | str) -> str:
     amount = value.amount if isinstance(value, Money) else Decimal(value)
     return format_money(Money(amount=amount))
+
+
+def share_text(share: Decimal) -> str:
+    """Доля выручки в процентах, целым числом: «27%»."""
+    return f"{(share * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)}%"
 
 
 def date_text(raw: str) -> str:

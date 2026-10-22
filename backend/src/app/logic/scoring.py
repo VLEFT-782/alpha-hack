@@ -30,6 +30,10 @@ BUREAU_MAX_POINTS = 20
 BUREAU_MAX_REASON = "Отличный кредитный рейтинг"
 DELINQUENCY_PENALTY = 10
 DELINQUENCY_MAX_PENALTY = 30
+REASON_DELINQUENCIES = "Есть просрочки за последний год"
+REASON_HEAVY_DEBT = "Высокая долговая нагрузка"
+REASON_MODERATE_DEBT = "Заметная долговая нагрузка"
+REASON_TAX_DEBT = "Есть задолженность по налогам"
 HEAVY_DEBT_LOAD = Decimal("0.5")
 MODERATE_DEBT_LOAD = Decimal("0.3")
 TAX_DEBT_PENALTY = 10
@@ -86,7 +90,7 @@ def _delinquencies(snapshot: Snapshot) -> Adjustment:
     if count == 0:
         return Adjustment(points=0, reason="")
     penalty = min(count * DELINQUENCY_PENALTY, DELINQUENCY_MAX_PENALTY)
-    return Adjustment(points=-penalty, reason="Есть просрочки за последний год")
+    return Adjustment(points=-penalty, reason=REASON_DELINQUENCIES)
 
 
 def monthly_obligations(snapshot: Snapshot) -> Decimal:
@@ -102,15 +106,15 @@ def _debt_load(snapshot: Snapshot, monthly_revenue: Decimal) -> Adjustment:
         return Adjustment(points=0, reason="")
     load = monthly_obligations(snapshot) / monthly_revenue
     if load > HEAVY_DEBT_LOAD:
-        return Adjustment(points=-HEAVY_DEBT_PENALTY, reason="Высокая долговая нагрузка")
+        return Adjustment(points=-HEAVY_DEBT_PENALTY, reason=REASON_HEAVY_DEBT)
     if load > MODERATE_DEBT_LOAD:
-        return Adjustment(points=-MODERATE_DEBT_PENALTY, reason="Заметная долговая нагрузка")
+        return Adjustment(points=-MODERATE_DEBT_PENALTY, reason=REASON_MODERATE_DEBT)
     return Adjustment(points=0, reason="")
 
 
 def _tax_debt(snapshot: Snapshot) -> Adjustment:
     if snapshot.find_bool(FactCode.HAS_TAX_DEBT):
-        return Adjustment(points=-TAX_DEBT_PENALTY, reason="Есть задолженность по налогам")
+        return Adjustment(points=-TAX_DEBT_PENALTY, reason=REASON_TAX_DEBT)
     return Adjustment(points=0, reason="")
 
 
