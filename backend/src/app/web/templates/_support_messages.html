@@ -1,9 +1,0 @@
-<div class="support-thread" aria-live="polite">
-  {% if conversation.messages %}
-    {% for message in conversation.messages %}
-      <article class="support-message {% if message.author_id == user.id %}own{% endif %}"><p class="small muted">{% if user.role.value == 'client' %}{% if message.author_id == user.id %}Вы{% else %}Поддержка{% endif %}{% else %}{% if message.author_id == conversation.case.user_id %}Клиент{% else %}{{ conversation.customer_name }}{% endif %}{% endif %} · {{ message.created_at.strftime('%d.%m.%Y %H:%M') }}</p><p>{{ message.body }}</p>{% if message.file_name %}<a href="/support/attachments/{{ message.id }}">📎 {{ message.file_name }}</a>{% endif %}</article>
-    {% endfor %}
-  {% else %}
-    <p class="muted">Напишите вопрос — сотрудник поддержки ответит в этом чате.</p>
-  {% endif %}
-</div>

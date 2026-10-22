@@ -6,7 +6,7 @@ from app.application.results import NoAccess
 from app.application.runtime import Runtime
 from app.domain.base import value_object
 from app.domain.credit import Application
-from app.domain.dossier import Company, User
+from app.domain.dossier import Company, MembershipRole, User
 from app.domain.facts import FactCode
 
 
@@ -24,6 +24,7 @@ class ApplicationCard:
     application: Application
     company: Company
     title: str
+    is_owner: bool
 
 
 def list_companies(rt: Runtime, user: User) -> tuple[CompanySummary, ...]:
@@ -52,7 +53,8 @@ def get_application(rt: Runtime, user: User, application_id: UUID) -> Applicatio
         application = repos.applications.find_by_id(application_id)
         if application is None:
             return NoAccess()
-        if find_active_membership(repos, user.id, application.company_id) is None:
+        membership = find_active_membership(repos, user.id, application.company_id)
+        if membership is None:
             return NoAccess()
         company = repos.companies.find_by_id(application.company_id)
     if company is None:
@@ -61,28 +63,36 @@ def get_application(rt: Runtime, user: User, application_id: UUID) -> Applicatio
         (e.value for e in application.snapshot if e.code is FactCode.LEGAL_NAME),
         f"Компания, ИНН {company.inn.value}",
     )
-    return ApplicationCard(application=application, company=company, title=str(name))
+    return ApplicationCard(
+        application=application,
+        company=company,
+        title=str(name),
+        is_owner=membership.role is MembershipRole.OWNER,
+    )
 
 
-def list_applications(rt: Runtime, user: User) -> tuple[ApplicationCard, ...]:
+@value_object
+class ApplicationSummary:
+    application: Application
+    title: str
+
+
+def list_applications(rt: Runtime, user: User) -> tuple[ApplicationSummary, ...]:
+    """Заявки по всем компаниям пользователя, сначала новые."""
     with rt.storage.transaction() as repos:
-        memberships = repos.companies.list_memberships(user.id)
-        company_ids = tuple(m.company_id for m in memberships if m.is_active)
-        cards = []
-        for company_id in company_ids:
-            company = repos.companies.find_by_id(company_id)
-            if company is None:
-                continue
-            for application in repos.applications.list_for_company(company_id):
-                name = next(
-                    (
-                        entry.value
-                        for entry in application.snapshot
-                        if entry.code is FactCode.LEGAL_NAME
-                    ),
-                    f"Компания, ИНН {company.inn.value}",
-                )
-                cards.append(
-                    ApplicationCard(application=application, company=company, title=str(name))
-                )
-    return tuple(sorted(cards, key=lambda card: card.application.created_at, reverse=True))
+        memberships = [m for m in repos.companies.list_memberships(user.id) if m.is_active]
+        found = [
+            application
+            for membership in memberships
+            for application in repos.applications.list_for_company(membership.company_id)
+        ]
+    found.sort(key=lambda application: application.created_at, reverse=True)
+    return tuple(
+        ApplicationSummary(application=application, title=_snapshot_title(application))
+        for application in found
+    )
+
+
+def _snapshot_title(application: Application) -> str:
+    name = next((e.value for e in application.snapshot if e.code is FactCode.LEGAL_NAME), None)
+    return str(name) if name is not None else "Компания"

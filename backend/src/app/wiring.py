@@ -3,7 +3,7 @@ from sqlalchemy import create_engine
 from app.adapters.sources import HttpBureauSource, HttpRegistrySource, new_client
 from app.adapters.system import ScryptPasswordHasher, SecureIds, SystemClock
 from app.api.application import WebModule
-from app.application.demo import ensure_demo_staff, ensure_demo_user
+from app.application.demo import ensure_demo_users
 from app.application.offers import need_bounds
 from app.application.runtime import Runtime, WorkerRuntime
 from app.application.worker import BackgroundWorker
@@ -39,6 +39,7 @@ def build_web_module() -> WebModule:
         clock=clock,
         ids=ids,
         products=products,
+        extended_process=settings.extended_process,
     )
     client = new_client()
     worker_runtime = WorkerRuntime(
@@ -47,6 +48,8 @@ def build_web_module() -> WebModule:
         bureau=HttpBureauSource(settings.bureau_url, client),
         clock=clock,
         ids=ids,
+        products=products,
+        extended_process=settings.extended_process,
     )
     deps = WebDeps(
         rt=runtime,
@@ -60,5 +63,4 @@ def build_web_module() -> WebModule:
 
 
 def _seed(runtime: Runtime) -> None:
-    ensure_demo_user(runtime)
-    ensure_demo_staff(runtime)
+    ensure_demo_users(runtime)

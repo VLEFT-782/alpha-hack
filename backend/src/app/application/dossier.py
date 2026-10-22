@@ -10,11 +10,13 @@ from app.domain.dossier import (
     Consent,
     ConsentKind,
     Membership,
+    MembershipRole,
     RequestStatus,
     SourceRequest,
     User,
 )
 from app.domain.facts import Fact, FactCode, SourceKind
+from app.domain.lifecycle import is_open
 from app.logic.readiness import (
     ConsentState,
     DossierState,
@@ -45,6 +47,11 @@ class Dossier:
     registry: SourceState
     bureau: SourceState
     consent: ConsentState
+    has_open_application: bool = False
+
+    @property
+    def is_owner(self) -> bool:
+        return self.membership.role is MembershipRole.OWNER
 
 
 def source_state(request: SourceRequest | None) -> SourceState:
@@ -73,7 +80,9 @@ def load_dossier(rt: Runtime, user: User, company_id: UUID) -> Dossier | NoAcces
         if membership is None or company is None:
             return NoAccess()
         facts = repos.facts.list_for_company(company_id)
-        consents = repos.consents.list_for(user.id, company_id, ConsentKind.CREDIT_BUREAU)
+        owner_id = _owner_id(repos.companies.list_members(company_id)) or user.id
+        consents = repos.consents.list_for(owner_id, company_id, ConsentKind.CREDIT_BUREAU)
+        applications = repos.applications.list_for_company(company_id)
         registry = source_state(repos.requests.find_latest(company_id, SourceKind.REGISTRY))
         bureau = source_state(repos.requests.find_latest(company_id, SourceKind.BUREAU))
     consent = consent_state(consents)
@@ -93,7 +102,19 @@ def load_dossier(rt: Runtime, user: User, company_id: UUID) -> Dossier | NoAcces
         registry=registry,
         bureau=bureau,
         consent=consent,
+        has_open_application=any(
+            is_open(a.status, extended=rt.extended_process) for a in applications
+        ),
     )
+
+
+def _owner_id(members: tuple[Membership, ...]) -> UUID | None:
+    """Согласие на запрос в БКИ даёт владелец компании: оно действует для всех участников."""
+    owner = next(
+        (m for m in members if m.role is MembershipRole.OWNER and m.is_active),
+        None,
+    )
+    return owner.user_id if owner is not None else None
 
 
 def refresh_stale_sources(rt: Runtime, dossier: Dossier) -> None:

@@ -6,21 +6,23 @@ from typing import NoReturn
 from uuid import UUID
 
 from psycopg.errors import UniqueViolation
-from sqlalchemy import Connection, Engine, RowMapping, delete, func, insert, select, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Engine,
+    RowMapping,
+    delete,
+    func,
+    insert,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 
-from app.domain.audit import AuditAction, AuditEvent, AuditSubject
-from app.domain.banking import (
-    ApplicationDecision,
-    DecisionOutcome,
-    NameChangeAudit,
-    SupportCase,
-    SupportCaseStatus,
-    SupportMessage,
-)
+from app.domain.audit import AuditAction, AuditEvent, AuditScope
 from app.domain.base import InvariantError
-from app.domain.credit import Application, ApplicationStatus, SnapshotEntry
+from app.domain.credit import Application, ApplicationStatus, SnapshotEntry, Terms
 from app.domain.dossier import (
     Company,
     Consent,
@@ -37,7 +39,17 @@ from app.domain.dossier import (
 )
 from app.domain.facts import Fact, FactCode, FactValue, SourceKind, Trust
 from app.domain.identity import Email, Inn, PersonName, Phone
+from app.domain.lifecycle import ActorKind
 from app.domain.money import Money, TermMonths
+from app.domain.support import (
+    Attachment,
+    AttachmentInfo,
+    AuthorKind,
+    Message,
+    Ticket,
+    TicketStatus,
+    TicketTopic,
+)
 from app.ports.repositories import DuplicateError, Repositories
 from app.storage import tables
 
@@ -86,6 +98,17 @@ class PgUsers:
         except IntegrityError as error:
             _duplicate_or_raise(error)
 
+    def update_name(self, user_id: UUID, name: PersonName) -> None:
+        self._connection.execute(
+            update(tables.users)
+            .where(tables.users.c.id == user_id)
+            .values(
+                last_name=name.last_name,
+                first_name=name.first_name,
+                patronymic=name.patronymic,
+            )
+        )
+
     def find_by_email(self, email: Email) -> User | None:
         row = (
             self._connection.execute(
@@ -103,17 +126,6 @@ class PgUsers:
             .first()
         )
         return _user(row) if row is not None else None
-
-    def update_name(self, user_id: UUID, name: PersonName) -> None:
-        self._connection.execute(
-            update(tables.users)
-            .where(tables.users.c.id == user_id)
-            .values(
-                last_name=name.last_name,
-                first_name=name.first_name,
-                patronymic=name.patronymic,
-            )
-        )
 
 
 class PgSessions:
@@ -257,6 +269,14 @@ class PgCompanies:
         rows = self._connection.execute(
             select(tables.memberships)
             .where(tables.memberships.c.user_id == user_id)
+            .order_by(tables.memberships.c.created_at)
+        ).mappings()
+        return tuple(_membership(row) for row in rows)
+
+    def list_members(self, company_id: UUID) -> tuple[Membership, ...]:
+        rows = self._connection.execute(
+            select(tables.memberships)
+            .where(tables.memberships.c.company_id == company_id)
             .order_by(tables.memberships.c.created_at)
         ).mappings()
         return tuple(_membership(row) for row in rows)
@@ -514,6 +534,27 @@ def _snapshot_entries(raw: list[dict[str, object]]) -> tuple[SnapshotEntry, ...]
     )
 
 
+def _optional_money(raw: Decimal | None) -> Money | None:
+    return Money(amount=Decimal(raw)) if raw is not None else None
+
+
+def _offer(row: RowMapping) -> Terms | None:
+    amount = _optional_money(row["offer_amount"])
+    payment = _optional_money(row["offer_payment"])
+    if amount is None or payment is None:
+        return None
+    return Terms(
+        amount=amount,
+        term=TermMonths(value=row["offer_term_months"]),
+        annual_rate=Decimal(row["offer_rate"]),
+        monthly_payment=payment,
+    )
+
+
+def _reasons(raw: list[object]) -> tuple[str, ...]:
+    return tuple(str(item) for item in raw)
+
+
 def _application(row: RowMapping) -> Application:
     return Application(
         id=row["id"],
@@ -525,12 +566,41 @@ def _application(row: RowMapping) -> Application:
         annual_rate=Decimal(row["annual_rate"]),
         monthly_payment=Money(amount=Decimal(row["monthly_payment"])),
         risk_points=row["risk_points"],
+        risk_reasons=_reasons(row["risk_reasons"]),
         snapshot=_snapshot_entries(row["snapshot"]),
         status=ApplicationStatus(row["status"]),
         request_key=row["request_key"],
         created_at=row["created_at"],
-        assigned_to=row["assigned_to"],
+        updated_at=row["updated_at"],
+        version=row["version"],
+        probability=row["probability"],
+        client_note=row["client_note"],
+        assignee_id=row["assignee_id"],
+        offer=_offer(row),
     )
+
+
+def _application_values(application: Application) -> dict[str, object]:
+    offer = application.offer
+    return {
+        "product_code": application.product_code,
+        "amount": application.amount.amount,
+        "term_months": application.term.value,
+        "annual_rate": application.annual_rate,
+        "monthly_payment": application.monthly_payment.amount,
+        "risk_points": application.risk_points,
+        "risk_reasons": list(application.risk_reasons),
+        "status": application.status.value,
+        "updated_at": application.updated_at,
+        "version": application.version,
+        "probability": application.probability,
+        "client_note": application.client_note,
+        "assignee_id": application.assignee_id,
+        "offer_amount": offer.amount.amount if offer else None,
+        "offer_term_months": offer.term.value if offer else None,
+        "offer_rate": offer.annual_rate if offer else None,
+        "offer_payment": offer.monthly_payment.amount if offer else None,
+    }
 
 
 class PgApplications:
@@ -544,17 +614,10 @@ class PgApplications:
                     id=application.id,
                     company_id=application.company_id,
                     created_by=application.created_by,
-                    product_code=application.product_code,
-                    amount=application.amount.amount,
-                    term_months=application.term.value,
-                    annual_rate=application.annual_rate,
-                    monthly_payment=application.monthly_payment.amount,
-                    risk_points=application.risk_points,
                     snapshot=_snapshot_json(application.snapshot),
-                    status=application.status.value,
                     request_key=application.request_key,
                     created_at=application.created_at,
-                    assigned_to=application.assigned_to,
+                    **_application_values(application),
                 )
             )
         except IntegrityError as error:
@@ -590,250 +653,78 @@ class PgApplications:
         ).mappings()
         return tuple(_application(row) for row in rows)
 
-    def list_all(self) -> tuple[Application, ...]:
+    def save(self, application: Application, expected_version: int) -> bool:
+        try:
+            result = self._connection.execute(
+                update(tables.applications)
+                .where(tables.applications.c.id == application.id)
+                .where(tables.applications.c.version == expected_version)
+                .values(**_application_values(application))
+            )
+        except IntegrityError as error:
+            # Индекс «одна открытая заявка»: другая заявка компании уже занимает её.
+            raise DuplicateError from error
+        return result.rowcount == 1
+
+    def list_by_status(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
         rows = self._connection.execute(
-            select(tables.applications).order_by(tables.applications.c.created_at)
+            select(tables.applications)
+            .where(tables.applications.c.status.in_([status.value for status in statuses]))
+            .order_by(tables.applications.c.created_at)
+            .limit(limit)
         ).mappings()
         return tuple(_application(row) for row in rows)
 
-    def assign_to(self, application_id: UUID, user_id: UUID) -> Application | None:
-        row = (
-            self._connection.execute(
-                update(tables.applications)
-                .where(tables.applications.c.id == application_id)
-                .where(tables.applications.c.status == ApplicationStatus.IN_PROCESSING.value)
-                .where(
-                    (tables.applications.c.assigned_to.is_(None))
-                    | (tables.applications.c.assigned_to == user_id)
-                )
-                .values(assigned_to=user_id)
-                .returning(tables.applications)
-            )
-            .mappings()
-            .first()
-        )
-        return _application(row) if row is not None else None
-
-    def release_by(self, application_id: UUID, user_id: UUID) -> Application | None:
-        row = (
-            self._connection.execute(
-                update(tables.applications)
-                .where(tables.applications.c.id == application_id)
-                .where(tables.applications.c.status == ApplicationStatus.IN_PROCESSING.value)
-                .where(tables.applications.c.assigned_to == user_id)
-                .values(assigned_to=None)
-                .returning(tables.applications)
-            )
-            .mappings()
-            .first()
-        )
-        return _application(row) if row is not None else None
-
-    def save_decision(self, decision: ApplicationDecision) -> bool:
-        status = "approved" if decision.outcome is DecisionOutcome.APPROVED else "rejected"
-        result = self._connection.execute(
-            update(tables.applications)
-            .where(tables.applications.c.id == decision.application_id)
-            .where(tables.applications.c.status == ApplicationStatus.IN_PROCESSING.value)
-            .where(tables.applications.c.assigned_to == decision.actor_id)
-            .values(status=status)
-        )
-        if result.rowcount != 1:
-            return False
-        self._connection.execute(
-            insert(tables.application_decisions).values(
-                id=decision.id,
-                application_id=decision.application_id,
-                actor_id=decision.actor_id,
-                outcome=decision.outcome.value,
-                reason=decision.reason,
-                created_at=decision.created_at,
-            )
-        )
-        return True
-
-    def decisions_for(self, application_id: UUID) -> tuple[ApplicationDecision, ...]:
+    def list_recent(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
         rows = self._connection.execute(
-            select(tables.application_decisions)
-            .where(tables.application_decisions.c.application_id == application_id)
-            .order_by(tables.application_decisions.c.created_at)
+            select(tables.applications)
+            .where(tables.applications.c.status.in_([status.value for status in statuses]))
+            .order_by(tables.applications.c.updated_at.desc())
+            .limit(limit)
         ).mappings()
-        return tuple(
-            ApplicationDecision(
-                id=row["id"],
-                application_id=row["application_id"],
-                actor_id=row["actor_id"],
-                outcome=DecisionOutcome(row["outcome"]),
-                reason=row["reason"],
-                created_at=row["created_at"],
+        return tuple(_application(row) for row in rows)
+
+    def claim_due(
+        self, status: ApplicationStatus, updated_before: datetime, limit: int
+    ) -> tuple[Application, ...]:
+        rows = (
+            self._connection.execute(
+                select(tables.applications)
+                .where(tables.applications.c.status == status.value)
+                .where(tables.applications.c.updated_at <= updated_before)
+                .order_by(tables.applications.c.updated_at)
+                .limit(limit)
+                .with_for_update(skip_locked=True)
             )
-            for row in rows
+            .mappings()
+            .all()
         )
+        return tuple(_application(row) for row in rows)
 
 
-def _support_case(row: RowMapping) -> SupportCase:
-    return SupportCase(
+def _audit(row: RowMapping) -> AuditEvent:
+    return AuditEvent(
         id=row["id"],
-        user_id=row["user_id"],
-        created_at=row["created_at"],
-        updated_at=row["updated_at"],
-        status=SupportCaseStatus(row["status"]),
-        assigned_to=row["assigned_to"],
+        at=row["at"],
+        actor_kind=ActorKind(row["actor_kind"]),
+        actor_id=row["actor_id"],
+        action=AuditAction(row["action"]),
+        summary=row["summary"],
+        reason=row["reason"],
+        application_id=row["application_id"],
+        company_id=row["company_id"],
+        ticket_id=row["ticket_id"],
+        subject_user_id=row["subject_user_id"],
     )
 
 
-def _support_message(row: RowMapping) -> SupportMessage:
-    return SupportMessage(
-        id=row["id"],
-        case_id=row["case_id"],
-        author_id=row["author_id"],
-        body=row["body"],
-        created_at=row["created_at"],
-        file_name=row["file_name"],
-        media_type=row["media_type"],
-        file_content=row["file_content"],
-    )
+class PgAudit:
+    """Журнал аудита только дополняется."""
 
-
-class PgSupportCases:
-    def __init__(self, connection: Connection) -> None:
-        self._connection = connection
-
-    def find_for_user(self, user_id: UUID) -> SupportCase | None:
-        row = (
-            self._connection.execute(
-                select(tables.support_cases).where(tables.support_cases.c.user_id == user_id)
-            )
-            .mappings()
-            .first()
-        )
-        return _support_case(row) if row is not None else None
-
-    def find_by_id(self, case_id: UUID) -> SupportCase | None:
-        row = (
-            self._connection.execute(
-                select(tables.support_cases).where(tables.support_cases.c.id == case_id)
-            )
-            .mappings()
-            .first()
-        )
-        return _support_case(row) if row is not None else None
-
-    def open_for_user(self, user_id: UUID, at: datetime, case_id: UUID) -> SupportCase:
-        self._connection.execute(
-            pg_insert(tables.support_cases)
-            .values(
-                id=case_id,
-                user_id=user_id,
-                created_at=at,
-                updated_at=at,
-                status=SupportCaseStatus.OPEN.value,
-            )
-            .on_conflict_do_nothing(index_elements=[tables.support_cases.c.user_id])
-        )
-        row = (
-            self._connection.execute(
-                select(tables.support_cases)
-                .where(tables.support_cases.c.user_id == user_id)
-                .with_for_update()
-            )
-            .mappings()
-            .one()
-        )
-        case = _support_case(row)
-        if case.status is SupportCaseStatus.CLOSED:
-            case = SupportCase(
-                id=case.id,
-                user_id=case.user_id,
-                created_at=case.created_at,
-                updated_at=at,
-                status=SupportCaseStatus.OPEN,
-            )
-            self.save(case)
-        return case
-
-    def list_queue(self, *, assigned_to: UUID | None = None) -> tuple[SupportCase, ...]:
-        statement = select(tables.support_cases).where(
-            tables.support_cases.c.status == SupportCaseStatus.OPEN.value
-        )
-        if assigned_to is not None:
-            statement = statement.where(
-                (tables.support_cases.c.assigned_to.is_(None))
-                | (tables.support_cases.c.assigned_to == assigned_to)
-            )
-        rows = self._connection.execute(
-            statement.order_by(tables.support_cases.c.created_at)
-        ).mappings()
-        return tuple(_support_case(row) for row in rows)
-
-    def save(self, case: SupportCase) -> None:
-        self._connection.execute(
-            update(tables.support_cases)
-            .where(tables.support_cases.c.id == case.id)
-            .values(
-                updated_at=case.updated_at,
-                status=case.status.value,
-                assigned_to=case.assigned_to,
-            )
-        )
-
-
-class PgSupportMessages:
-    def __init__(self, connection: Connection) -> None:
-        self._connection = connection
-
-    def add(self, message: SupportMessage) -> None:
-        self._connection.execute(
-            insert(tables.support_messages).values(
-                id=message.id,
-                case_id=message.case_id,
-                author_id=message.author_id,
-                body=message.body,
-                created_at=message.created_at,
-                file_name=message.file_name,
-                media_type=message.media_type,
-                file_content=message.file_content,
-            )
-        )
-
-    def list_for_case(self, case_id: UUID) -> tuple[SupportMessage, ...]:
-        rows = self._connection.execute(
-            select(tables.support_messages)
-            .where(tables.support_messages.c.case_id == case_id)
-            .order_by(tables.support_messages.c.created_at)
-        ).mappings()
-        return tuple(_support_message(row) for row in rows)
-
-    def find_by_id(self, message_id: UUID) -> SupportMessage | None:
-        row = (
-            self._connection.execute(
-                select(tables.support_messages).where(tables.support_messages.c.id == message_id)
-            )
-            .mappings()
-            .first()
-        )
-        return _support_message(row) if row is not None else None
-
-
-class PgNameChangeAudits:
-    def __init__(self, connection: Connection) -> None:
-        self._connection = connection
-
-    def add(self, entry: NameChangeAudit) -> None:
-        self._connection.execute(
-            insert(tables.name_change_audits).values(
-                id=entry.id,
-                actor_id=entry.actor_id,
-                user_id=entry.user_id,
-                previous_name=entry.previous_name,
-                new_name=entry.new_name,
-                reason=entry.reason,
-                created_at=entry.created_at,
-            )
-        )
-
-
-class PgAuditEvents:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
@@ -841,35 +732,215 @@ class PgAuditEvents:
         self._connection.execute(
             insert(tables.audit_events).values(
                 id=event.id,
-                subject=event.subject.value,
-                subject_id=event.subject_id,
+                at=event.at,
+                actor_kind=event.actor_kind.value,
                 actor_id=event.actor_id,
                 action=event.action.value,
-                previous_value=event.previous_value,
-                current_value=event.current_value,
+                summary=event.summary,
                 reason=event.reason,
-                created_at=event.created_at,
+                application_id=event.application_id,
+                company_id=event.company_id,
+                ticket_id=event.ticket_id,
+                subject_user_id=event.subject_user_id,
             )
         )
 
-    def list_for(self, subject: AuditSubject, subject_id: UUID) -> tuple[AuditEvent, ...]:
+    def _list(self, condition: ColumnElement[bool], limit: int | None) -> tuple[AuditEvent, ...]:
+        statement = select(tables.audit_events).where(condition)
+        if limit is None:
+            statement = statement.order_by(tables.audit_events.c.at, tables.audit_events.c.id)
+        else:
+            statement = statement.order_by(
+                tables.audit_events.c.at.desc(), tables.audit_events.c.id.desc()
+            ).limit(limit)
+        return tuple(_audit(row) for row in self._connection.execute(statement).mappings())
+
+    def list_for_application(self, application_id: UUID) -> tuple[AuditEvent, ...]:
+        return self._list(tables.audit_events.c.application_id == application_id, None)
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[AuditEvent, ...]:
+        return self._list(tables.audit_events.c.ticket_id == ticket_id, None)
+
+    def list_recent(self, scope: AuditScope, limit: int) -> tuple[AuditEvent, ...]:
+        columns = tables.audit_events.c
+        condition: ColumnElement[bool]
+        if scope is AuditScope.APPLICATIONS:
+            condition = columns.application_id.is_not(None)
+        else:
+            condition = or_(
+                columns.ticket_id.is_not(None), columns.action == AuditAction.NAME_CORRECTED
+            )
+        return self._list(condition, limit)
+
+
+def _ticket(row: RowMapping) -> Ticket:
+    return Ticket(
+        id=row["id"],
+        user_id=row["user_id"],
+        topic=TicketTopic(row["topic"]),
+        subject=row["subject"],
+        status=TicketStatus(row["status"]),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        version=row["version"],
+        assignee_id=row["assignee_id"],
+    )
+
+
+class PgTickets:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def add(self, ticket: Ticket) -> None:
+        try:
+            self._connection.execute(
+                insert(tables.support_tickets).values(
+                    id=ticket.id,
+                    user_id=ticket.user_id,
+                    topic=ticket.topic.value,
+                    subject=ticket.subject,
+                    status=ticket.status.value,
+                    assignee_id=ticket.assignee_id,
+                    version=ticket.version,
+                    created_at=ticket.created_at,
+                    updated_at=ticket.updated_at,
+                )
+            )
+        except IntegrityError as error:
+            _duplicate_or_raise(error)
+
+    def save(self, ticket: Ticket, expected_version: int) -> bool:
+        result = self._connection.execute(
+            update(tables.support_tickets)
+            .where(tables.support_tickets.c.id == ticket.id)
+            .where(tables.support_tickets.c.version == expected_version)
+            .values(
+                status=ticket.status.value,
+                assignee_id=ticket.assignee_id,
+                version=ticket.version,
+                updated_at=ticket.updated_at,
+            )
+        )
+        return result.rowcount == 1
+
+    def find_by_id(self, ticket_id: UUID) -> Ticket | None:
+        row = (
+            self._connection.execute(
+                select(tables.support_tickets).where(tables.support_tickets.c.id == ticket_id)
+            )
+            .mappings()
+            .first()
+        )
+        return _ticket(row) if row is not None else None
+
+    def list_for_user(self, user_id: UUID) -> tuple[Ticket, ...]:
         rows = self._connection.execute(
-            select(tables.audit_events)
-            .where(tables.audit_events.c.subject == subject.value)
-            .where(tables.audit_events.c.subject_id == subject_id)
-            .order_by(tables.audit_events.c.created_at)
+            select(tables.support_tickets)
+            .where(tables.support_tickets.c.user_id == user_id)
+            .order_by(tables.support_tickets.c.created_at.desc())
+        ).mappings()
+        return tuple(_ticket(row) for row in rows)
+
+    def list_open(self) -> tuple[Ticket, ...]:
+        rows = self._connection.execute(
+            select(tables.support_tickets)
+            .where(tables.support_tickets.c.status == TicketStatus.OPEN.value)
+            .order_by(tables.support_tickets.c.created_at)
+        ).mappings()
+        return tuple(_ticket(row) for row in rows)
+
+
+def _message(row: RowMapping) -> Message:
+    return Message(
+        id=row["id"],
+        ticket_id=row["ticket_id"],
+        author_id=row["author_id"],
+        author_kind=AuthorKind(row["author_kind"]),
+        text=row["text"],
+        created_at=row["created_at"],
+        attachment_id=row["attachment_id"],
+    )
+
+
+class PgMessages:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def add(self, message: Message) -> None:
+        self._connection.execute(
+            insert(tables.support_messages).values(
+                id=message.id,
+                ticket_id=message.ticket_id,
+                author_id=message.author_id,
+                author_kind=message.author_kind.value,
+                text=message.text,
+                attachment_id=message.attachment_id,
+                created_at=message.created_at,
+            )
+        )
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[Message, ...]:
+        rows = self._connection.execute(
+            select(tables.support_messages)
+            .where(tables.support_messages.c.ticket_id == ticket_id)
+            .order_by(tables.support_messages.c.created_at, tables.support_messages.c.id)
+        ).mappings()
+        return tuple(_message(row) for row in rows)
+
+
+class PgAttachments:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def add(self, attachment: Attachment) -> None:
+        self._connection.execute(
+            insert(tables.attachments).values(
+                id=attachment.id,
+                ticket_id=attachment.ticket_id,
+                uploaded_by=attachment.uploaded_by,
+                filename=attachment.filename,
+                content_type=attachment.content_type,
+                content=attachment.content,
+                created_at=attachment.created_at,
+            )
+        )
+
+    def find_by_id(self, attachment_id: UUID) -> Attachment | None:
+        row = (
+            self._connection.execute(
+                select(tables.attachments).where(tables.attachments.c.id == attachment_id)
+            )
+            .mappings()
+            .first()
+        )
+        if row is None:
+            return None
+        return Attachment(
+            id=row["id"],
+            ticket_id=row["ticket_id"],
+            uploaded_by=row["uploaded_by"],
+            filename=row["filename"],
+            content_type=row["content_type"],
+            content=bytes(row["content"]),
+            created_at=row["created_at"],
+        )
+
+    def list_info_for_ticket(self, ticket_id: UUID) -> tuple[AttachmentInfo, ...]:
+        table = tables.attachments
+        rows = self._connection.execute(
+            select(
+                table.c.id,
+                table.c.filename,
+                table.c.content_type,
+                func.octet_length(table.c.content).label("size"),
+            ).where(table.c.ticket_id == ticket_id)
         ).mappings()
         return tuple(
-            AuditEvent(
+            AttachmentInfo(
                 id=row["id"],
-                subject=AuditSubject(row["subject"]),
-                subject_id=row["subject_id"],
-                actor_id=row["actor_id"],
-                action=AuditAction(row["action"]),
-                previous_value=row["previous_value"],
-                current_value=row["current_value"],
-                reason=row["reason"],
-                created_at=row["created_at"],
+                filename=row["filename"],
+                content_type=row["content_type"],
+                size=int(row["size"]),
             )
             for row in rows
         )
@@ -886,10 +957,10 @@ def repositories_for(connection: Connection) -> Repositories:
         requests=PgRequests(connection),
         responses=PgResponses(connection),
         applications=PgApplications(connection),
-        support_cases=PgSupportCases(connection),
-        support_messages=PgSupportMessages(connection),
-        name_changes=PgNameChangeAudits(connection),
-        audit_events=PgAuditEvents(connection),
+        audit=PgAudit(connection),
+        tickets=PgTickets(connection),
+        messages=PgMessages(connection),
+        attachments=PgAttachments(connection),
     )
 
 

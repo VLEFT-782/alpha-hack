@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Заявки · Альфа Шанс{% endblock %}
+{% macro rows(items, empty) %}
+  {% if items %}
+  <div class="table-scroll">
+    <table class="queue">
+      <thead><tr><th>Подана</th><th>Компания</th><th>Продукт</th><th>Сумма</th><th>Оценка</th><th>Статус</th><th>Ведёт</th></tr></thead>
+      <tbody>
+      {% for item in items %}
+        {% set a = item.application %}
+        <tr>
+          <td>{{ a.created_at|datetime_ru }}</td>
+          <td><a href="/bank/applications/{{ a.id }}">{{ item.title }}</a><br><span class="muted small">ИНН {{ item.inn }}</span></td>
+          <td>{{ titles.get(a.product_code, a.product_code) }}</td>
+          <td>{{ a.amount|money }} на {{ a.term.value }} мес.</td>
+          <td>{{ a.risk_points }}{% if a.probability is not none %} · {{ a.probability }}%{% endif %}</td>
+          <td><span class="badge {{ bank_status[a.status].tone }}">{{ bank_status[a.status].title }}</span></td>
+          <td>{{ item.assignee_name or '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">{{ empty }}</p>{% endif %}
+{% endmacro %}
+{% block content %}
+<section>
+  <h1>Заявки на кредит</h1>
+  <p class="muted">Сюда попадают {% if extended %}только заявки, которые система не решила сама{% else %}все новые заявки{% endif %}. Сначала самые старые; взятая заявка остаётся за вами, пока вы её не вернёте.</p>
+</section>
+<div id="review-queue" hx-get="/bank/applications" hx-trigger="every 3s" hx-select="#review-queue" hx-swap="outerHTML">
+  <section class="card"><h2>Мои ({{ queue.mine|length }})</h2>{{ rows(queue.mine, "Нет заявок в работе.") }}</section>
+  <section class="card"><h2>Ждут рассмотрения ({{ queue.waiting|length }})</h2>{{ rows(queue.waiting, "Очередь пуста: новые заявки появятся здесь сами.") }}</section>
+  <section class="card"><h2>Все заявки, последние изменения</h2>{{ rows(queue.recent, "Заявок пока нет.") }}</section>
+</div>
+{% endblock %}

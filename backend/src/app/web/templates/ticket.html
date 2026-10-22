@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}{{ t.ticket.subject }} · Альфа Шанс{% endblock %}
+{% block content %}
+<section>
+  <p class="small">{% if staff %}<a href="/bank/support">← Очередь обращений</a>{% else %}<a href="/cabinet">← Кабинет</a>{% endif %}</p>
+  <h1>{{ t.ticket.subject }}</h1>
+  <p class="muted small">{{ topic_labels[t.ticket.topic] }} · открыто {{ t.ticket.created_at|datetime_ru }}
+    · <span class="badge {% if t.ticket.is_open %}warn{% else %}ok{% endif %}">{% if t.ticket.is_open %}Открыто{% else %}Закрыто{% endif %}</span>
+    {% if staff %} · клиент {{ t.client.name.full }}, {{ t.client.email.value }}{% if t.assignee_name %} · ведёт {{ t.assignee_name }}{% endif %}{% endif %}</p>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+</section>
+
+{% if staff and t.ticket.is_open %}
+<section class="card">
+  {% if t.ticket.assignee_id is none %}
+    <form method="post" action="{{ base }}/take"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Взять в работу</button></form>
+  {% elif t.ticket.assignee_id == user.id %}
+    <div class="actions">
+      <form method="post" action="{{ base }}/return"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="secondary">Вернуть в общую очередь</button></form>
+      <form method="post" action="{{ base }}/close"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="secondary">Закрыть обращение</button></form>
+    </div>
+  {% else %}
+    <p class="muted">Обращение ведёт другой сотрудник.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% include "_chat.html" %}
+
+{% if (not staff) or (t.ticket.is_open and t.ticket.assignee_id == user.id) %}
+<section class="card">
+  <form method="post" action="{{ base }}/messages" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field">
+      <label for="text">Сообщение</label>
+      <textarea id="text" name="text" rows="3" maxlength="4000"></textarea>
+    </div>
+    <div class="field">
+      <label for="file">Файл <span class="hint">(PDF, PNG или JPEG до 10 МиБ)</span></label>
+      <input id="file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+    </div>
+    <div class="actions"><button type="submit">Отправить</button></div>
+  </form>
+</section>
+{% endif %}
+
+{% if staff and t.ticket.is_open and t.ticket.assignee_id == user.id %}
+<section class="card">
+  <h2>Исправить ФИО клиента</h2>
+  {% if t.has_client_file %}
+    <p class="muted small">Только по приложенному клиентом официальному документу. Прежнее значение, основание и исполнитель сохраняются в журнале. Данные реестра и БКИ не меняются.</p>
+    <form method="post" action="{{ base }}/name">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="grid-2">
+        <div class="field"><label for="last_name">Фамилия</label><input id="last_name" name="last_name" type="text" value="{{ t.client.name.last_name }}" required></div>
+        <div class="field"><label for="first_name">Имя</label><input id="first_name" name="first_name" type="text" value="{{ t.client.name.first_name }}" required></div>
+        <div class="field"><label for="patronymic">Отчество</label><input id="patronymic" name="patronymic" type="text" value="{{ t.client.name.patronymic or '' }}"></div>
+      </div>
+      <div class="field"><label for="reason">Основание</label><input id="reason" name="reason" type="text" maxlength="1000" placeholder="Например: свидетельство о браке, файл в переписке" required></div>
+      <div class="actions"><button type="submit">Исправить ФИО</button></div>
+    </form>
+  {% else %}
+    <p class="muted">Клиент ещё не приложил подтверждающий документ.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if staff and t.history %}
+<section class="card">
+  <details>
+    <summary>Журнал действий по обращению</summary>
+    <ul class="clean small">
+      {% for e in t.history %}<li>{{ e.at|datetime_ru }} · {{ audit_labels[e.action] }}: {{ e.summary }}{% if e.reason %} — {{ e.reason }}{% endif %}</li>{% endfor %}
+    </ul>
+  </details>
+</section>
+{% endif %}
+{% endblock %}

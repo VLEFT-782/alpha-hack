@@ -2,11 +2,12 @@ from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
-from fastapi import Form, Query
+from fastapi import File, Form, Query, UploadFile
 
 from app.application.accounts import Password, RegistrationData
 from app.application.forms import RawCompanyDetails, RawFinanceForm
 from app.application.offers import NeedBounds, default_need
+from app.application.support import Upload
 from app.domain.base import InvariantError, value_object
 from app.domain.credit import NeedRequest
 from app.domain.identity import (
@@ -18,6 +19,7 @@ from app.domain.identity import (
     parse_phone,
 )
 from app.domain.money import Money, TermMonths
+from app.domain.support import MAX_ATTACHMENT_BYTES
 
 CHECKED = "on"
 
@@ -257,3 +259,122 @@ def parse_need_tolerant(query: NeedQuery, bounds: NeedBounds) -> NeedRequest:
     amount = min(max(amount, bounds.min_amount.amount), bounds.max_amount.amount)
     term = min(max(term, bounds.min_term.value), bounds.max_term.value)
     return NeedRequest(amount=Money(amount=amount), term=TermMonths(value=term))
+
+
+@value_object
+class SignForm:
+    csrf: str
+    agree: str
+
+
+def sign_form(
+    csrf: Annotated[str, Form()] = "",
+    agree: Annotated[str, Form()] = "",
+) -> SignForm:
+    return SignForm(csrf=csrf, agree=agree)
+
+
+@value_object
+class DecisionForm:
+    csrf: str
+    outcome: str
+    note: str
+    amount: str
+    term: str
+
+
+def decision_form(
+    *,
+    csrf: Annotated[str, Form()] = "",
+    outcome: Annotated[str, Form()] = "",
+    note: Annotated[str, Form()] = "",
+    amount: Annotated[str, Form()] = "",
+    term: Annotated[str, Form()] = "",
+) -> DecisionForm:
+    return DecisionForm(csrf=csrf, outcome=outcome, note=note, amount=amount, term=term)
+
+
+@value_object
+class EmailForm:
+    csrf: str
+    email: str
+
+
+def email_form(
+    csrf: Annotated[str, Form()] = "",
+    email: Annotated[str, Form()] = "",
+) -> EmailForm:
+    return EmailForm(csrf=csrf, email=email)
+
+
+@value_object
+class NameForm:
+    csrf: str
+    last_name: str
+    first_name: str
+    patronymic: str
+    reason: str
+
+
+def name_form(
+    *,
+    csrf: Annotated[str, Form()] = "",
+    last_name: Annotated[str, Form()] = "",
+    first_name: Annotated[str, Form()] = "",
+    patronymic: Annotated[str, Form()] = "",
+    reason: Annotated[str, Form()] = "",
+) -> NameForm:
+    return NameForm(
+        csrf=csrf,
+        last_name=last_name,
+        first_name=first_name,
+        patronymic=patronymic,
+        reason=reason,
+    )
+
+
+@value_object
+class TicketForm:
+    csrf: str
+    topic: str
+    subject: str
+    text: str
+    file: UploadFile | None
+
+
+def ticket_form(
+    *,
+    csrf: Annotated[str, Form()] = "",
+    topic: Annotated[str, Form()] = "",
+    subject: Annotated[str, Form()] = "",
+    text: Annotated[str, Form()] = "",
+    file: Annotated[UploadFile | None, File()] = None,
+) -> TicketForm:
+    return TicketForm(csrf=csrf, topic=topic, subject=subject, text=text, file=file)
+
+
+@value_object
+class MessageForm:
+    csrf: str
+    text: str
+    file: UploadFile | None
+
+
+def message_form(
+    csrf: Annotated[str, Form()] = "",
+    text: Annotated[str, Form()] = "",
+    file: Annotated[UploadFile | None, File()] = None,
+) -> MessageForm:
+    return MessageForm(csrf=csrf, text=text, file=file)
+
+
+def read_upload(file: UploadFile | None) -> Upload | None:
+    """Файл из формы; пустое поле значит «без файла». Больше 10 МиБ не читается целиком."""
+    if file is None or not file.filename:
+        return None
+    content = file.file.read(MAX_ATTACHMENT_BYTES + 1)
+    if not content:
+        return None
+    if len(content) > MAX_ATTACHMENT_BYTES:
+        raise FieldError("file", "Файл больше 10 МиБ")
+    return Upload(filename=file.filename, content=content)

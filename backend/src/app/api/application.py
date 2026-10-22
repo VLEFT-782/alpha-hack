@@ -3,17 +3,24 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, Response, status
+from fastapi import FastAPI, Request, Response, status
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api import bank_api, client_api
 from app.application.worker import BackgroundWorker
-from app.domain.base import require, value_object
+from app.domain.base import InvariantError, require, value_object
 from app.settings import load_database_settings
 from app.storage.readiness import PostgresReadinessProbe, ReadinessProbe
 from app.web.deps import WebDeps
 from app.web.setup import mount_web
 
 logger = logging.getLogger(__name__)
+API_DESCRIPTION = (
+    "Прототип цифрового кредитного конвейера для малого бизнеса. "
+    "Вход: POST /api/v1/auth/login, затем заголовок Authorization: Bearer <token>. "
+    "Человекочитаемое описание: docs/architecture/api.md."
+)
 
 
 @value_object
@@ -65,7 +72,8 @@ def create_app(probe: ReadinessProbe, web: WebModule | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Альфа Шанс — сервер",
-        version="0.1.0",
+        version="0.2.0",
+        description=API_DESCRIPTION,
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -87,9 +95,19 @@ def create_app(probe: ReadinessProbe, web: WebModule | None = None) -> FastAPI:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return ReadinessResponse(status="unavailable")
 
+    app.include_router(client_api.router)
+    app.include_router(bank_api.router)
+    app.add_exception_handler(InvariantError, _invariant_error)
     if web is not None:
         mount_web(app, web.deps)
     return app
+
+
+def _invariant_error(request: Request, error: Exception) -> Response:
+    """Данные не прошли проверку предметной области: API отвечает 422, страница — 400."""
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+    return PlainTextResponse(f"Данные не прошли проверку: {error}", status.HTTP_400_BAD_REQUEST)
 
 
 def build_app() -> FastAPI:

@@ -25,6 +25,14 @@ class TaxSystem(StrEnum):
     OTHER = "other"
 
 
+class UserRole(StrEnum):
+    """Роль учётной записи: клиент или сотрудник банка (REQ-QLT-011)."""
+
+    CLIENT = "client"
+    CREDIT_OFFICER = "credit_officer"
+    SUPPORT = "support"
+
+
 class MembershipRole(StrEnum):
     OWNER = "owner"
     MEMBER = "member"
@@ -37,12 +45,6 @@ class MembershipStatus(StrEnum):
     DECLINED = "declined"
     REVOKED = "revoked"
     REMOVED = "removed"
-
-
-class UserRole(StrEnum):
-    CLIENT = "client"
-    CREDIT_OFFICER = "credit_officer"
-    SUPPORT_AGENT = "support_agent"
 
 
 class ConsentKind(StrEnum):
@@ -74,6 +76,10 @@ class User:
     def __post_init__(self) -> None:
         require(_aware(self.created_at), "Время создания указывается с часовым поясом")
         require(bool(self.password_hash), "Пароль хранится только в виде хэша")
+
+    @property
+    def is_staff(self) -> bool:
+        return self.role is not UserRole.CLIENT
 
 
 @value_object

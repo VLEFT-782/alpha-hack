@@ -2,7 +2,7 @@
 type: feature
 status: ready
 owner: eag2007
-touches: screen:S-support, screen:S-staff-credit, screen:S-staff-application, screen:S-staff-support, screen:S-staff-conversation, entity:User, entity:Application, entity:ApplicationDecision, entity:SupportCase, entity:SupportMessage, entity:NameChangeAudit, entity:AuditEvent
+touches: screen:S-support, screen:S-staff-credit, screen:S-staff-application, screen:S-staff-support, screen:S-staff-conversation, entity:User, entity:Application, entity:AuditEvent, entity:Ticket, entity:Message, entity:Attachment
 ---
 
 # Фича: банковская обработка заявок и поддержка
@@ -118,3 +118,5 @@ REQ-FUN-003, REQ-FUN-005, REQ-FUN-006, REQ-FUN-007, REQ-FUN-009, REQ-FUN-010, RE
 ## Вне рамок
 
 Оформление документов и выдача средств. Формула, калибровка и пороги вероятности одобрения пока не утверждены; до их определения нельзя считать её достоверной или реализовывать расчёт.
+
+Реализация содержит расширенный режим процесса, который этой спецификацией не утверждён: автоматические решения, ориентировочная вероятность, исход «другие условия», договор и выдача ([ADR-0017](../../decisions/0017-bank-side-and-lifecycle.md)). По решению мейнтейнера он включён по умолчанию для показа; поведение, описанное в этой спецификации, получается при `PROCESS_EXTENDED=0`. Владельцу фичи нужно принять расширенный режим и обновить спецификацию либо оставить его только для показа.

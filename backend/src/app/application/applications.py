@@ -1,23 +1,27 @@
 from uuid import UUID
 
+from app.application.audit import AuditDraft, actor_of, write_audit
 from app.application.dossier import Dossier, load_dossier
 from app.application.offers import OffersUnavailable, calculate_offers
 from app.application.results import NoAccess
 from app.application.runtime import Runtime
-from app.domain.audit import AuditAction, AuditEvent, AuditSubject
+from app.domain.audit import AuditAction
 from app.domain.base import value_object
 from app.domain.credit import (
     Application,
     ApplicationStatus,
     NeedRequest,
+    RiskScore,
     SnapshotEntry,
     Suitable,
     Unsuitable,
 )
 from app.domain.dossier import MembershipRole, User
+from app.logic.formatting import format_money
 from app.ports.repositories import DuplicateError
 
 NOT_ALLOWED_NOW = "Подать заявку сейчас нельзя"
+OPEN_APPLICATION = "По компании уже есть заявка в работе: дождитесь решения или отзовите её"
 
 
 @value_object
@@ -50,13 +54,15 @@ class Approved:
     """Заявку можно создавать: продукт подходит на текущем снимке фактов."""
 
     verdict: Suitable
-    risk_points: int
+    risk: RiskScore
 
 
 type SubmissionResult = ApplicationCreated | ApplicationExists | SubmissionRefused | NoAccess
 
 
 def _eligibility(dossier: Dossier) -> SubmissionRefused | None:
+    if dossier.has_open_application:
+        return SubmissionRefused(reasons=(OPEN_APPLICATION,))
     if dossier.membership.role is not MembershipRole.OWNER:
         return SubmissionRefused(reasons=("Подать заявку может владелец компании",))
     if not dossier.readiness.can_submit:
@@ -78,7 +84,7 @@ def _check(
         (item for item in view.verdicts if item.product.code == submission.product_code), None
     )
     if isinstance(verdict, Suitable):
-        return Approved(verdict=verdict, risk_points=view.score.points)
+        return Approved(verdict=verdict, risk=view.score)
     reasons = verdict.reasons if isinstance(verdict, Unsuitable) else ("Такого продукта нет",)
     return SubmissionRefused(reasons=reasons)
 
@@ -105,6 +111,7 @@ def _application(
     approved: Approved,
 ) -> Application:
     verdict = approved.verdict
+    now = rt.clock.now()
     return Application(
         id=rt.ids.new_id(),
         company_id=submission.company_id,
@@ -114,7 +121,8 @@ def _application(
         term=verdict.term,
         annual_rate=verdict.annual_rate,
         monthly_payment=verdict.monthly_payment,
-        risk_points=approved.risk_points,
+        risk_points=approved.risk.points,
+        risk_reasons=approved.risk.reasons,
         snapshot=tuple(
             SnapshotEntry(
                 code=fact.code,
@@ -127,7 +135,8 @@ def _application(
         ),
         status=ApplicationStatus.IN_PROCESSING,
         request_key=submission.request_key,
-        created_at=rt.clock.now(),
+        created_at=now,
+        updated_at=now,
     )
 
 
@@ -142,23 +151,25 @@ def _create(
     try:
         with rt.storage.transaction() as repos:
             repos.applications.add(application)
-            repos.audit_events.add(
-                AuditEvent(
-                    id=rt.ids.new_id(),
-                    subject=AuditSubject.APPLICATION,
-                    subject_id=application.id,
-                    actor_id=user.id,
-                    action=AuditAction.SUBMITTED,
-                    previous_value=None,
-                    current_value=application.status.value,
-                    reason="Клиент отправил кредитную заявку",
-                    created_at=application.created_at,
-                )
+            summary = (
+                f"Заявка подана: {verdict_title(approved)}, "
+                f"{format_money(application.amount)} на {application.term.value} мес."
             )
+            draft = AuditDraft(
+                action=AuditAction.APPLICATION_SUBMITTED,
+                summary=summary,
+                application_id=application.id,
+                company_id=application.company_id,
+            )
+            write_audit(repos, rt.ids, application.created_at, actor_of(user), draft)
     except DuplicateError:
         with rt.storage.transaction() as repos:
             existing = repos.applications.find_by_key(submission.company_id, submission.request_key)
         if existing is None:
-            return SubmissionRefused(reasons=("Не удалось сохранить заявку, повторите отправку",))
+            return SubmissionRefused(reasons=(OPEN_APPLICATION,))
         return ApplicationExists(application=existing)
     return ApplicationCreated(application=application)
+
+
+def verdict_title(approved: Approved) -> str:
+    return approved.verdict.product.title

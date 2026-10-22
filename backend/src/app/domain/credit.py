@@ -50,6 +50,7 @@ class Product:
     max_term: TermMonths
     base_rate: Decimal
     min_score: int
+    auto_approve_limit: Money
 
     def __post_init__(self) -> None:
         require(bool(self.code) and bool(self.title), "У продукта есть код и название")
@@ -59,6 +60,14 @@ class Product:
         require(self.min_term.value <= self.max_term.value, "Срок: минимум не больше максимума")
         require(Decimal(0) <= self.base_rate <= MAX_RATE, "Ставка от 0 до 100 процентов годовых")
         require(MIN_POINTS <= self.min_score <= MAX_POINTS, "Порог оценки от 0 до 100")
+        require(
+            self.auto_approve_limit.amount <= self.max_amount.amount,
+            "Лимит автоматического одобрения не больше максимальной суммы",
+        )
+
+    def fits(self, amount: Money, term: TermMonths) -> bool:
+        within_amount = self.min_amount.amount <= amount.amount <= self.max_amount.amount
+        return within_amount and self.min_term.value <= term.value <= self.max_term.value
 
 
 @value_object
@@ -91,9 +100,32 @@ type OfferVerdict = Suitable | Unsuitable
 
 
 class ApplicationStatus(StrEnum):
+    """Состояния заявки: docs/architecture/state-machine.md."""
+
     IN_PROCESSING = "in_processing"
+    MANUAL_REVIEW = "manual_review"
+    COUNTER_OFFER = "counter_offer"
     APPROVED = "approved"
     REJECTED = "rejected"
+    SIGNED = "signed"
+    DISBURSED = "disbursed"
+    WITHDRAWN = "withdrawn"
+
+
+MAX_PROBABILITY = 100
+
+
+@value_object
+class Terms:
+    """Условия кредита: сумма, срок, ставка и платёж."""
+
+    amount: Money
+    term: TermMonths
+    annual_rate: Decimal
+    monthly_payment: Money
+
+    def __post_init__(self) -> None:
+        require(Decimal(0) <= self.annual_rate <= MAX_RATE, "Ставка от 0 до 100 процентов годовых")
 
 
 @value_object
@@ -116,13 +148,38 @@ class Application:
     annual_rate: Decimal
     monthly_payment: Money
     risk_points: int
+    risk_reasons: tuple[str, ...]
     snapshot: tuple[SnapshotEntry, ...]
     status: ApplicationStatus
     request_key: str
     created_at: datetime
-    assigned_to: UUID | None = None
+    updated_at: datetime
+    version: int = 1
+    probability: int | None = None
+    client_note: str | None = None
+    assignee_id: UUID | None = None
+    offer: Terms | None = None
 
     def __post_init__(self) -> None:
         require(self.created_at.tzinfo is not None, "Время создания указывается с часовым поясом")
+        require(self.updated_at.tzinfo is not None, "Время изменения указывается с часовым поясом")
         require(bool(self.request_key), "У заявки есть ключ повторной отправки")
         require(MIN_POINTS <= self.risk_points <= MAX_POINTS, "Оценка от 0 до 100")
+        require(self.version >= 1, "Версия заявки начинается с 1")
+        require(
+            self.probability is None or 0 <= self.probability <= MAX_PROBABILITY,
+            "Вероятность одобрения от 0 до 100 процентов",
+        )
+        require(
+            (self.offer is not None) == (self.status is ApplicationStatus.COUNTER_OFFER),
+            "Встречное предложение есть только в состоянии «другие условия»",
+        )
+
+    @property
+    def terms(self) -> Terms:
+        return Terms(
+            amount=self.amount,
+            term=self.term,
+            annual_rate=self.annual_rate,
+            monthly_payment=self.monthly_payment,
+        )

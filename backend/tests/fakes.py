@@ -2,18 +2,11 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from app.domain.audit import AuditEvent, AuditSubject
-from app.domain.banking import (
-    ApplicationDecision,
-    DecisionOutcome,
-    NameChangeAudit,
-    SupportCase,
-    SupportCaseStatus,
-    SupportMessage,
-)
+from app.domain.audit import AuditAction, AuditEvent, AuditScope
 from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import (
     Company,
@@ -27,6 +20,8 @@ from app.domain.dossier import (
 )
 from app.domain.facts import Fact, SourceKind
 from app.domain.identity import Email, Inn, PersonName
+from app.domain.lifecycle import FINAL_STATUSES
+from app.domain.support import Attachment, AttachmentInfo, Message, Ticket, TicketStatus
 from app.ports.repositories import DuplicateError, Repositories
 from app.ports.services import (
     BureauReply,
@@ -47,11 +42,10 @@ class Tables:
         self.requests: list[SourceRequest] = []
         self.responses: list[SourceResponse] = []
         self.applications: list[Application] = []
-        self.decisions: list[ApplicationDecision] = []
-        self.support_cases: list[SupportCase] = []
-        self.support_messages: list[SupportMessage] = []
-        self.name_changes: list[NameChangeAudit] = []
-        self.audit_events: list[AuditEvent] = []
+        self.audit: list[AuditEvent] = []
+        self.tickets: list[Ticket] = []
+        self.messages: list[Message] = []
+        self.attachments: list[Attachment] = []
 
     def clone(self) -> "Tables":
         other = Tables()
@@ -69,11 +63,10 @@ class Tables:
         self.requests = list(saved.requests)
         self.responses = list(saved.responses)
         self.applications = list(saved.applications)
-        self.decisions = list(saved.decisions)
-        self.support_cases = list(saved.support_cases)
-        self.support_messages = list(saved.support_messages)
-        self.name_changes = list(saved.name_changes)
-        self.audit_events = list(saved.audit_events)
+        self.audit = list(saved.audit)
+        self.tickets = list(saved.tickets)
+        self.messages = list(saved.messages)
+        self.attachments = list(saved.attachments)
 
 
 class FakeUsers:
@@ -93,16 +86,7 @@ class FakeUsers:
 
     def update_name(self, user_id: UUID, name: PersonName) -> None:
         self._tables.users = [
-            User(
-                id=user.id,
-                email=user.email,
-                name=name if user.id == user_id else user.name,
-                phone=user.phone,
-                password_hash=user.password_hash,
-                created_at=user.created_at,
-                role=user.role,
-            )
-            for user in self._tables.users
+            replace(user, name=name) if user.id == user_id else user for user in self._tables.users
         ]
 
 
@@ -168,6 +152,9 @@ class FakeCompanies:
 
     def list_memberships(self, user_id: UUID) -> tuple[Membership, ...]:
         return tuple(m for m in self._tables.memberships if m.user_id == user_id)
+
+    def list_members(self, company_id: UUID) -> tuple[Membership, ...]:
+        return tuple(m for m in self._tables.memberships if m.company_id == company_id)
 
 
 class FakeFacts:
@@ -269,6 +256,15 @@ class FakeApplications:
     def add(self, application: Application) -> None:
         if self.find_by_key(application.company_id, application.request_key) is not None:
             raise DuplicateError
+        open_ones = [
+            a
+            for a in self._tables.applications
+            if a.company_id == application.company_id
+            and a.status not in FINAL_STATUSES
+            and a.status is not ApplicationStatus.APPROVED
+        ]
+        if open_ones:
+            raise DuplicateError
         self._tables.applications.append(application)
 
     def find_by_key(self, company_id: UUID, request_key: str) -> Application | None:
@@ -285,204 +281,116 @@ class FakeApplications:
     def list_for_company(self, company_id: UUID) -> tuple[Application, ...]:
         return tuple(a for a in self._tables.applications if a.company_id == company_id)
 
-    def list_all(self) -> tuple[Application, ...]:
-        return tuple(self._tables.applications)
-
-    def assign_to(self, application_id: UUID, user_id: UUID) -> Application | None:
-        application = self.find_by_id(application_id)
-        if application is None or application.status is not ApplicationStatus.IN_PROCESSING:
-            return None
-        if application.assigned_to not in {None, user_id}:
-            return None
-        assigned = Application(
-            id=application.id,
-            company_id=application.company_id,
-            created_by=application.created_by,
-            product_code=application.product_code,
-            amount=application.amount,
-            term=application.term,
-            annual_rate=application.annual_rate,
-            monthly_payment=application.monthly_payment,
-            risk_points=application.risk_points,
-            snapshot=application.snapshot,
-            status=application.status,
-            request_key=application.request_key,
-            created_at=application.created_at,
-            assigned_to=user_id,
-        )
-        self._tables.applications = [
-            assigned if item.id == application_id else item for item in self._tables.applications
-        ]
-        return assigned
-
-    def release_by(self, application_id: UUID, user_id: UUID) -> Application | None:
-        application = self.find_by_id(application_id)
-        if (
-            application is None
-            or application.status is not ApplicationStatus.IN_PROCESSING
-            or application.assigned_to != user_id
-        ):
-            return None
-        released = Application(
-            id=application.id,
-            company_id=application.company_id,
-            created_by=application.created_by,
-            product_code=application.product_code,
-            amount=application.amount,
-            term=application.term,
-            annual_rate=application.annual_rate,
-            monthly_payment=application.monthly_payment,
-            risk_points=application.risk_points,
-            snapshot=application.snapshot,
-            status=application.status,
-            request_key=application.request_key,
-            created_at=application.created_at,
-        )
-        self._tables.applications = [
-            released if item.id == application_id else item for item in self._tables.applications
-        ]
-        return released
-
-    def save_decision(self, decision: ApplicationDecision) -> bool:
-        application = self.find_by_id(decision.application_id)
-        if (
-            application is None
-            or application.status is not ApplicationStatus.IN_PROCESSING
-            or application.assigned_to != decision.actor_id
-        ):
+    def save(self, application: Application, expected_version: int) -> bool:
+        current = self.find_by_id(application.id)
+        if current is None or current.version != expected_version:
             return False
-        self._tables.decisions.append(decision)
         self._tables.applications = [
-            Application(
-                id=application.id,
-                company_id=application.company_id,
-                created_by=application.created_by,
-                product_code=application.product_code,
-                amount=application.amount,
-                term=application.term,
-                annual_rate=application.annual_rate,
-                monthly_payment=application.monthly_payment,
-                risk_points=application.risk_points,
-                snapshot=application.snapshot,
-                status=(
-                    ApplicationStatus.APPROVED
-                    if decision.outcome is DecisionOutcome.APPROVED
-                    else ApplicationStatus.REJECTED
-                )
-                if application.id == decision.application_id
-                else application.status,
-                request_key=application.request_key,
-                created_at=application.created_at,
-                assigned_to=application.assigned_to,
-            )
-            for application in self._tables.applications
+            application if a.id == application.id else a for a in self._tables.applications
         ]
         return True
 
-    def decisions_for(self, application_id: UUID) -> tuple[ApplicationDecision, ...]:
-        return tuple(d for d in self._tables.decisions if d.application_id == application_id)
+    def list_by_status(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        found = [a for a in self._tables.applications if a.status in statuses]
+        return tuple(sorted(found, key=lambda a: a.created_at)[:limit])
 
+    def list_recent(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        found = [a for a in self._tables.applications if a.status in statuses]
+        return tuple(sorted(found, key=lambda a: a.updated_at, reverse=True)[:limit])
 
-class FakeSupportCases:
-    def __init__(self, tables: Tables) -> None:
-        self._tables = tables
-
-    def find_for_user(self, user_id: UUID) -> SupportCase | None:
-        return next((case for case in self._tables.support_cases if case.user_id == user_id), None)
-
-    def find_by_id(self, case_id: UUID) -> SupportCase | None:
-        return next((case for case in self._tables.support_cases if case.id == case_id), None)
-
-    def open_for_user(self, user_id: UUID, at: datetime, case_id: UUID) -> SupportCase:
-        case = self.find_for_user(user_id)
-        if case is None:
-            case = SupportCase(
-                id=case_id,
-                user_id=user_id,
-                created_at=at,
-                updated_at=at,
-                status=SupportCaseStatus.OPEN,
-            )
-            self._tables.support_cases.append(case)
-        elif case.status is SupportCaseStatus.CLOSED:
-            case = SupportCase(
-                id=case.id,
-                user_id=case.user_id,
-                created_at=case.created_at,
-                updated_at=at,
-                status=SupportCaseStatus.OPEN,
-            )
-            self.save(case)
-        return case
-
-    def list_queue(self, *, assigned_to: UUID | None = None) -> tuple[SupportCase, ...]:
-        return tuple(
-            sorted(
-                (
-                    case
-                    for case in self._tables.support_cases
-                    if case.status is SupportCaseStatus.OPEN
-                    and (
-                        assigned_to is None
-                        or case.assigned_to is None
-                        or case.assigned_to == assigned_to
-                    )
-                ),
-                key=lambda case: case.created_at,
-            )
-        )
-
-    def save(self, case: SupportCase) -> None:
-        self._tables.support_cases = [
-            case if current.id == case.id else current for current in self._tables.support_cases
+    def claim_due(
+        self, status: ApplicationStatus, updated_before: datetime, limit: int
+    ) -> tuple[Application, ...]:
+        found = [
+            a
+            for a in self._tables.applications
+            if a.status is status and a.updated_at <= updated_before
         ]
+        return tuple(sorted(found, key=lambda a: a.updated_at)[:limit])
 
 
-class FakeSupportMessages:
-    def __init__(self, tables: Tables) -> None:
-        self._tables = tables
-
-    def add(self, message: SupportMessage) -> None:
-        self._tables.support_messages.append(message)
-
-    def list_for_case(self, case_id: UUID) -> tuple[SupportMessage, ...]:
-        return tuple(
-            sorted(
-                (
-                    message
-                    for message in self._tables.support_messages
-                    if message.case_id == case_id
-                ),
-                key=lambda message: message.created_at,
-            )
-        )
-
-    def find_by_id(self, message_id: UUID) -> SupportMessage | None:
-        return next((m for m in self._tables.support_messages if m.id == message_id), None)
-
-
-class FakeNameChangeAudits:
-    def __init__(self, tables: Tables) -> None:
-        self._tables = tables
-
-    def add(self, entry: NameChangeAudit) -> None:
-        self._tables.name_changes.append(entry)
-
-
-class FakeAuditEvents:
+class FakeAudit:
     def __init__(self, tables: Tables) -> None:
         self._tables = tables
 
     def add(self, event: AuditEvent) -> None:
-        self._tables.audit_events.append(event)
+        self._tables.audit.append(event)
 
-    def list_for(self, subject: AuditSubject, subject_id: UUID) -> tuple[AuditEvent, ...]:
-        matching = (
-            event
-            for event in self._tables.audit_events
-            if event.subject is subject and event.subject_id == subject_id
+    def list_for_application(self, application_id: UUID) -> tuple[AuditEvent, ...]:
+        return tuple(e for e in self._tables.audit if e.application_id == application_id)
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[AuditEvent, ...]:
+        return tuple(e for e in self._tables.audit if e.ticket_id == ticket_id)
+
+    def list_recent(self, scope: AuditScope, limit: int) -> tuple[AuditEvent, ...]:
+        visible = tuple(e for e in reversed(self._tables.audit) if _in_scope(e, scope))
+        return visible[:limit]
+
+
+def _in_scope(event: AuditEvent, scope: AuditScope) -> bool:
+    if scope is AuditScope.APPLICATIONS:
+        return event.application_id is not None
+    return event.ticket_id is not None or event.action is AuditAction.NAME_CORRECTED
+
+
+class FakeTickets:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def add(self, ticket: Ticket) -> None:
+        if any(t.user_id == ticket.user_id for t in self._tables.tickets):
+            raise DuplicateError
+        self._tables.tickets.append(ticket)
+
+    def save(self, ticket: Ticket, expected_version: int) -> bool:
+        current = self.find_by_id(ticket.id)
+        if current is None or current.version != expected_version:
+            return False
+        self._tables.tickets = [ticket if t.id == ticket.id else t for t in self._tables.tickets]
+        return True
+
+    def find_by_id(self, ticket_id: UUID) -> Ticket | None:
+        return next((t for t in self._tables.tickets if t.id == ticket_id), None)
+
+    def list_for_user(self, user_id: UUID) -> tuple[Ticket, ...]:
+        return tuple(t for t in self._tables.tickets if t.user_id == user_id)
+
+    def list_open(self) -> tuple[Ticket, ...]:
+        found = [t for t in self._tables.tickets if t.status is TicketStatus.OPEN]
+        return tuple(sorted(found, key=lambda t: t.created_at))
+
+
+class FakeMessages:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def add(self, message: Message) -> None:
+        self._tables.messages.append(message)
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[Message, ...]:
+        return tuple(m for m in self._tables.messages if m.ticket_id == ticket_id)
+
+
+class FakeAttachments:
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def add(self, attachment: Attachment) -> None:
+        self._tables.attachments.append(attachment)
+
+    def find_by_id(self, attachment_id: UUID) -> Attachment | None:
+        return next((a for a in self._tables.attachments if a.id == attachment_id), None)
+
+    def list_info_for_ticket(self, ticket_id: UUID) -> tuple[AttachmentInfo, ...]:
+        return tuple(
+            AttachmentInfo(id=a.id, filename=a.filename, content_type=a.content_type, size=a.size)
+            for a in self._tables.attachments
+            if a.ticket_id == ticket_id
         )
-        return tuple(sorted(matching, key=lambda event: event.created_at))
 
 
 class FakeStorage:
@@ -498,10 +406,10 @@ class FakeStorage:
             requests=FakeRequests(self.tables),
             responses=FakeResponses(self.tables),
             applications=FakeApplications(self.tables),
-            support_cases=FakeSupportCases(self.tables),
-            support_messages=FakeSupportMessages(self.tables),
-            name_changes=FakeNameChangeAudits(self.tables),
-            audit_events=FakeAuditEvents(self.tables),
+            audit=FakeAudit(self.tables),
+            tickets=FakeTickets(self.tables),
+            messages=FakeMessages(self.tables),
+            attachments=FakeAttachments(self.tables),
         )
 
     @contextmanager

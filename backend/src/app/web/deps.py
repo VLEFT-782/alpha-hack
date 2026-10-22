@@ -1,4 +1,5 @@
 import hmac
+from types import MappingProxyType
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
@@ -43,37 +44,56 @@ def require_auth(request: Request, deps: Deps) -> AuthContext:
     auth = find_auth(deps.rt, token) if token else None
     if auth is None:
         raise LoginRequired
-    path = request.url.path
-    if auth.user.role is UserRole.CLIENT and (path == "/support" or path.startswith("/support/")):
-        return auth
-    if auth.user.role is UserRole.CLIENT and (
-        path.startswith(("/cabinet/", "/applications/", "/companies/"))
-        or path in {"/cabinet", "/applications", "/companies", "/logout"}
-    ):
-        return auth
-    if auth.user.role is UserRole.CREDIT_OFFICER and (
-        path.startswith("/staff/credit/") or path in {"/staff/credit", "/logout"}
-    ):
-        return auth
-    if auth.user.role is UserRole.SUPPORT_AGENT and (
-        path.startswith(("/staff/support/", "/support/attachments/"))
-        or path in {"/staff/support", "/logout"}
-    ):
-        return auth
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "Раздел не найден")
+    return auth
 
 
 Auth = Annotated[AuthContext, Depends(require_auth)]
 
+HOME_BY_ROLE = MappingProxyType(
+    {
+        UserRole.CLIENT: "/cabinet",
+        UserRole.CREDIT_OFFICER: "/bank/applications",
+        UserRole.SUPPORT: "/bank/support",
+    }
+)
 
-def home_for_user(user: User) -> str:
-    match user.role:
-        case UserRole.CLIENT:
-            return "/cabinet"
-        case UserRole.CREDIT_OFFICER:
-            return "/staff/credit"
-        case UserRole.SUPPORT_AGENT:
-            return "/staff/support"
+
+def home_of(user: User) -> str:
+    """Стартовая страница роли: клиент в кабинете, сотрудники на своих рабочих местах."""
+    return HOME_BY_ROLE[user.role]
+
+
+class WrongSection(Exception):  # noqa: N818 — не ошибка, а сигнал перехода в свой раздел
+    """Сотрудник открыл раздел клиента: отправляем его на рабочее место."""
+
+    def __init__(self, target: str) -> None:
+        super().__init__(target)
+        self.target = target
+
+
+def require_client(auth: Auth) -> AuthContext:
+    if auth.user.is_staff:
+        raise WrongSection(home_of(auth.user))
+    return auth
+
+
+def _require_role(auth: AuthContext, role: UserRole) -> AuthContext:
+    if auth.user.role is not role:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Раздел доступен только сотрудникам банка")
+    return auth
+
+
+def require_officer(auth: Auth) -> AuthContext:
+    return _require_role(auth, UserRole.CREDIT_OFFICER)
+
+
+def require_support(auth: Auth) -> AuthContext:
+    return _require_role(auth, UserRole.SUPPORT)
+
+
+ClientAuth = Annotated[AuthContext, Depends(require_client)]
+OfficerAuth = Annotated[AuthContext, Depends(require_officer)]
+SupportAuth = Annotated[AuthContext, Depends(require_support)]
 
 
 def check_csrf(auth: AuthContext, token: str) -> None:

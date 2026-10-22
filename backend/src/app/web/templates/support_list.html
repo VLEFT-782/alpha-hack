@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Поддержка · Альфа Шанс{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <h1>Чат поддержки</h1>
+    <p class="muted">Переписка остаётся в кабинете: ответ можно прочитать здесь или при следующем входе. У вас один чат, новые сообщения дописываются в него.</p>
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  </div>
+</section>
+<section class="card">
+  <h2>Первое письмо в поддержку</h2>
+  <form method="post" action="/support" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field">
+      <label for="topic">Тема</label>
+      <select id="topic" name="topic">
+        <option value="question" {% if topic != 'name_correction' %}selected{% endif %}>Вопрос</option>
+        <option value="name_correction" {% if topic == 'name_correction' %}selected{% endif %}>Исправить ФИО (нужен документ)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="subject">Коротко о вопросе</label>
+      <input id="subject" name="subject" type="text" maxlength="120" value="{% if topic == 'name_correction' %}{{ name_subject }}{% endif %}">
+    </div>
+    <div class="field">
+      <label for="text">Сообщение</label>
+      <textarea id="text" name="text" rows="4" maxlength="4000" required>{% if topic == 'name_correction' %}ФИО в кабинете не совпадает с реестром. Прикладываю подтверждающий документ.{% endif %}</textarea>
+    </div>
+    <div class="field">
+      <label for="file">Файл <span class="hint">(PDF, PNG или JPEG до 10 МиБ; для исправления ФИО — паспорт или свидетельство)</span></label>
+      <input id="file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+    </div>
+    <p class="hint">Данные в демонстрации синтетические: прикладывайте только тестовые файлы.</p>
+    <div class="actions"><button type="submit">Отправить</button></div>
+  </form>
+</section>
+{% endblock %}

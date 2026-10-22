@@ -16,3 +16,15 @@ class NotReady:
     """Шаг пока выполнить нельзя; reason объясняет клиенту, чего не хватает."""
 
     reason: str
+
+
+@value_object
+class Forbidden:
+    """Действие не разрешено роли пользователя (REQ-QLT-011)."""
+
+
+@value_object
+class Refused:
+    """Действие сейчас невозможно; reason объясняет почему."""
+
+    reason: str

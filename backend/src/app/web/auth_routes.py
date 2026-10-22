@@ -9,7 +9,6 @@ from app.application.accounts import (
     LoginFailed,
     LoginLocked,
     Registered,
-    find_auth,
     login,
     logout,
     open_session,
@@ -21,7 +20,7 @@ from app.web.deps import (
     Deps,
     check_csrf,
     check_form_token,
-    home_for_user,
+    home_of,
 )
 from app.web.forms import (
     CsrfForm,
@@ -59,10 +58,8 @@ def _page(
 
 
 @router.get("/", include_in_schema=False)
-def index(request: Request, deps: Deps) -> RedirectResponse:
-    token = request.cookies.get(COOKIE_NAME)
-    auth = find_auth(deps.rt, token) if token else None
-    target = home_for_user(auth.user) if auth else "/login"
+def index(request: Request) -> RedirectResponse:
+    target = "/cabinet" if request.cookies.get(COOKIE_NAME) else "/login"
     return RedirectResponse(target, status_code=SEE_OTHER)
 
 
@@ -85,7 +82,7 @@ def login_submit(
     result = login(deps.rt, email, form.password)
     match result:
         case LoggedIn():
-            response = RedirectResponse(home_for_user(result.user), status_code=SEE_OTHER)
+            response = RedirectResponse(home_of(result.user), status_code=SEE_OTHER)
             set_session_cookie(response, deps, result.token)
             return response
         case LoginLocked():
@@ -121,7 +118,7 @@ def register_submit(
             return _page(deps, request, "register.html", values, 400)
         case Registered():
             session = open_session(deps.rt, result.user)
-            response = RedirectResponse(home_for_user(result.user), status_code=SEE_OTHER)
+            response = RedirectResponse("/cabinet", status_code=SEE_OTHER)
             set_session_cookie(response, deps, session.token)
             return response
         case _:

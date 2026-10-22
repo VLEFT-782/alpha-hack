@@ -1,0 +1,293 @@
+"""Чат поддержки: страницы клиента (/support) и сотрудника поддержки (/bank/support)."""
+
+from collections.abc import Callable
+from typing import Annotated, assert_never
+from urllib.parse import quote
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from app.application.accounts import AuthContext
+from app.application.results import Forbidden, NoAccess, Refused
+from app.application.runtime import Runtime
+from app.application.support import (
+    NameCorrection,
+    NewTicket,
+    SupportResult,
+    TicketSaved,
+    TicketView,
+    close_ticket,
+    correct_name,
+    get_attachment,
+    get_ticket,
+    list_my_tickets,
+    open_ticket,
+    post_message,
+    return_ticket,
+    support_queue,
+    take_ticket,
+)
+from app.domain.base import InvariantError
+from app.domain.dossier import User
+from app.domain.identity import parse_person_name
+from app.domain.support import TicketTopic
+from app.web.deps import Auth, ClientAuth, Deps, SupportAuth, check_csrf
+from app.web.forms import (
+    CsrfForm,
+    FieldError,
+    MessageForm,
+    NameForm,
+    TicketForm,
+    csrf_form,
+    message_form,
+    name_form,
+    read_upload,
+    ticket_form,
+)
+from app.web.render import page_context, render
+
+router = APIRouter()
+SEE_OTHER = status.HTTP_303_SEE_OTHER
+NAME_SUBJECT = "Исправить ФИО"
+
+
+def _client_url(ticket_id: UUID) -> str:
+    return f"/support/{ticket_id}"
+
+
+def _staff_url(ticket_id: UUID) -> str:
+    return f"/bank/support/{ticket_id}"
+
+
+def _list_page(
+    deps: Deps, request: Request, auth: ClientAuth, error: str | None, topic: str
+) -> HTMLResponse:
+    context = page_context(
+        auth,
+        error=error,
+        topic=topic,
+        name_subject=NAME_SUBJECT,
+    )
+    code = status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK
+    return render(deps, request, "support_list.html", context, code)
+
+
+@router.get("/support", include_in_schema=False)
+def support_list(request: Request, deps: Deps, auth: ClientAuth, topic: str = "") -> Response:
+    """У клиента один чат: он есть, открываем его; нет, показываем форму первого письма."""
+    mine = list_my_tickets(deps.rt, auth.user)
+    if mine:
+        return RedirectResponse(_client_url(mine[0].id), status_code=SEE_OTHER)
+    return _list_page(deps, request, auth, None, topic)
+
+
+@router.post("/support", include_in_schema=False)
+def support_open(
+    request: Request,
+    deps: Deps,
+    auth: ClientAuth,
+    form: Annotated[TicketForm, Depends(ticket_form)],
+) -> Response:
+    check_csrf(auth, form.csrf)
+    try:
+        topic = TicketTopic(form.topic) if form.topic else TicketTopic.QUESTION
+        subject = form.subject.strip() or (
+            NAME_SUBJECT if topic is TicketTopic.NAME_CORRECTION else "Вопрос"
+        )
+        new = NewTicket(topic=topic, subject=subject, text=form.text, upload=read_upload(form.file))
+        result = open_ticket(deps.rt, auth.user, new)
+    except (InvariantError, ValueError) as error:
+        return _list_page(deps, request, auth, str(error), form.topic)
+    except FieldError as error:
+        return _list_page(deps, request, auth, error.message, form.topic)
+    if not isinstance(result, TicketSaved):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Обращение открыть нельзя")
+    return RedirectResponse(_client_url(result.ticket.id), status_code=SEE_OTHER)
+
+
+def _view(rt: Runtime, user: User, ticket_id: UUID) -> TicketView:
+    view = get_ticket(rt, user, ticket_id)
+    if isinstance(view, NoAccess):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Обращение не найдено")
+    return view
+
+
+def _ticket_page(
+    deps: Deps,
+    request: Request,
+    auth: AuthContext,
+    ticket_id: UUID,
+    error: str | None = None,
+) -> HTMLResponse:
+    view = _view(deps.rt, auth.user, ticket_id)
+    staff = auth.user.is_staff
+    context = page_context(auth, t=view, staff=staff, error=error, base=_base(staff, ticket_id))
+    code = status.HTTP_409_CONFLICT if error else status.HTTP_200_OK
+    return render(deps, request, "ticket.html", context, code)
+
+
+def _base(staff: bool, ticket_id: UUID) -> str:  # noqa: FBT001 — выбор адреса по роли, не флаг поведения
+    return _staff_url(ticket_id) if staff else _client_url(ticket_id)
+
+
+def _chat(deps: Deps, request: Request, auth: AuthContext, ticket_id: UUID) -> HTMLResponse:
+    view = _view(deps.rt, auth.user, ticket_id)
+    staff = auth.user.is_staff
+    context = page_context(auth, t=view, staff=staff, base=_base(staff, ticket_id))
+    return render(deps, request, "_chat.html", context)
+
+
+@router.get("/support/{ticket_id}", include_in_schema=False)
+def client_ticket(request: Request, deps: Deps, auth: ClientAuth, ticket_id: UUID) -> HTMLResponse:
+    return _ticket_page(deps, request, auth, ticket_id)
+
+
+@router.get("/support/{ticket_id}/chat", include_in_schema=False)
+def client_chat(request: Request, deps: Deps, auth: ClientAuth, ticket_id: UUID) -> HTMLResponse:
+    return _chat(deps, request, auth, ticket_id)
+
+
+def _send(
+    deps: Deps, request: Request, auth: AuthContext, ticket_id: UUID, form: MessageForm
+) -> Response:
+    check_csrf(auth, form.csrf)
+    try:
+        result = post_message(deps.rt, auth.user, ticket_id, form.text, read_upload(form.file))
+    except InvariantError as error:
+        return _ticket_page(deps, request, auth, ticket_id, str(error))
+    except FieldError as error:
+        return _ticket_page(deps, request, auth, ticket_id, error.message)
+    return _after(deps, request, auth, ticket_id, result)
+
+
+def _after(
+    deps: Deps, request: Request, auth: AuthContext, ticket_id: UUID, result: SupportResult
+) -> Response:
+    match result:
+        case NoAccess() | Forbidden():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Обращение не найдено")
+        case Refused(reason=reason):
+            return _ticket_page(deps, request, auth, ticket_id, reason)
+        case TicketSaved():
+            target = _base(auth.user.is_staff, ticket_id)
+            return RedirectResponse(target, status_code=SEE_OTHER)
+        case _:
+            assert_never(result)
+
+
+@router.post("/support/{ticket_id}/messages", include_in_schema=False)
+def client_send(
+    request: Request,
+    deps: Deps,
+    auth: ClientAuth,
+    ticket_id: UUID,
+    form: Annotated[MessageForm, Depends(message_form)],
+) -> Response:
+    return _send(deps, request, auth, ticket_id, form)
+
+
+@router.get("/attachments/{attachment_id}", include_in_schema=False)
+def attachment(deps: Deps, auth: Auth, attachment_id: UUID) -> Response:
+    found = get_attachment(deps.rt, auth.user, attachment_id)
+    if isinstance(found, NoAccess):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Файл не найден")
+    disposition = f"attachment; filename*=UTF-8''{quote(found.filename)}"
+    headers = {"Content-Disposition": disposition, "Cache-Control": "private, no-store"}
+    return Response(content=found.content, media_type=found.content_type, headers=headers)
+
+
+@router.get("/bank/support", include_in_schema=False)
+def staff_queue(request: Request, deps: Deps, auth: SupportAuth) -> HTMLResponse:
+    queue = support_queue(deps.rt, auth.user)
+    if isinstance(queue, Forbidden):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Раздел для сотрудников поддержки")
+    return render(deps, request, "bank_support.html", page_context(auth, queue=queue))
+
+
+@router.get("/bank/support/{ticket_id}", include_in_schema=False)
+def staff_ticket(request: Request, deps: Deps, auth: SupportAuth, ticket_id: UUID) -> HTMLResponse:
+    return _ticket_page(deps, request, auth, ticket_id)
+
+
+@router.get("/bank/support/{ticket_id}/chat", include_in_schema=False)
+def staff_chat(request: Request, deps: Deps, auth: SupportAuth, ticket_id: UUID) -> HTMLResponse:
+    return _chat(deps, request, auth, ticket_id)
+
+
+@router.post("/bank/support/{ticket_id}/messages", include_in_schema=False)
+def staff_send(
+    request: Request,
+    deps: Deps,
+    auth: SupportAuth,
+    ticket_id: UUID,
+    form: Annotated[MessageForm, Depends(message_form)],
+) -> Response:
+    return _send(deps, request, auth, ticket_id, form)
+
+
+type TicketAction = Callable[[Runtime, User, UUID], SupportResult]
+
+
+def _staff_act(
+    request: Request, deps: Deps, auth: AuthContext, ticket_id: UUID, action: TicketAction
+) -> Response:
+    return _after(deps, request, auth, ticket_id, action(deps.rt, auth.user, ticket_id))
+
+
+@router.post("/bank/support/{ticket_id}/take", include_in_schema=False)
+def staff_take(
+    request: Request,
+    deps: Deps,
+    auth: SupportAuth,
+    ticket_id: UUID,
+    form: Annotated[CsrfForm, Depends(csrf_form)],
+) -> Response:
+    check_csrf(auth, form.csrf)
+    return _staff_act(request, deps, auth, ticket_id, take_ticket)
+
+
+@router.post("/bank/support/{ticket_id}/close", include_in_schema=False)
+def staff_close(
+    request: Request,
+    deps: Deps,
+    auth: SupportAuth,
+    ticket_id: UUID,
+    form: Annotated[CsrfForm, Depends(csrf_form)],
+) -> Response:
+    check_csrf(auth, form.csrf)
+    return _staff_act(request, deps, auth, ticket_id, close_ticket)
+
+
+@router.post("/bank/support/{ticket_id}/return", include_in_schema=False)
+def staff_return(
+    request: Request,
+    deps: Deps,
+    auth: SupportAuth,
+    ticket_id: UUID,
+    form: Annotated[CsrfForm, Depends(csrf_form)],
+) -> Response:
+    check_csrf(auth, form.csrf)
+    result = return_ticket(deps.rt, auth.user, ticket_id)
+    if isinstance(result, TicketSaved):
+        return RedirectResponse("/bank/support", status_code=SEE_OTHER)
+    return _after(deps, request, auth, ticket_id, result)
+
+
+@router.post("/bank/support/{ticket_id}/name", include_in_schema=False)
+def staff_correct_name(
+    request: Request,
+    deps: Deps,
+    auth: SupportAuth,
+    ticket_id: UUID,
+    form: Annotated[NameForm, Depends(name_form)],
+) -> Response:
+    check_csrf(auth, form.csrf)
+    try:
+        name = parse_person_name(form.last_name, form.first_name, form.patronymic)
+        correction = NameCorrection(name=name, reason=form.reason)
+    except InvariantError as error:
+        return _ticket_page(deps, request, auth, ticket_id, str(error))
+    return _after(
+        deps, request, auth, ticket_id, correct_name(deps.rt, auth.user, ticket_id, correction)
+    )

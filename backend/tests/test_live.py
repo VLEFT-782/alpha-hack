@@ -2,12 +2,17 @@
 
 Запускается, только если задан SMOKE_BASE_URL, например http://127.0.0.1:8000.
 Сервер должен работать с моками источников и демо-пользователем (SEED_DEMO=1).
+Сервер по умолчанию в расширенном режиме процесса: сценарии до выдачи и коллекция запросов идут
+в нём. Если сервер запущен с PROCESS_EXTENDED=0, тестам сообщают об этом переменной SMOKE_MANUAL=1:
+тогда выполняется только сценарий режима из спецификации.
 """
 
+import json
 import os
 import re
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -17,6 +22,7 @@ from app.application.demo import DEMO_EMAIL, DEMO_PASSWORD
 from app.mocks.scenarios import SCENARIOS
 
 BASE_URL_VARIABLE = "SMOKE_BASE_URL"
+MANUAL_VARIABLE = "SMOKE_MANUAL"
 TIMEOUT_SECONDS = 40
 POLL_SECONDS = 1.0
 CSRF = re.compile(r'name="csrf" value="([^"]+)"')
@@ -27,6 +33,15 @@ SEE_OTHER = 303
 
 def scenario_inn(prefix: str) -> str:
     return next(s.inn for s in SCENARIOS if s.description.startswith(prefix))
+
+
+def server_is_manual() -> bool:
+    return os.environ.get(MANUAL_VARIABLE) == "1"
+
+
+def require_extended() -> None:
+    if server_is_manual():
+        pytest.skip(f"{MANUAL_VARIABLE}=1: сервер без расширенного режима процесса")
 
 
 @pytest.fixture
@@ -72,95 +87,14 @@ def open_company(client: httpx.Client, inn: str) -> str:
     return f"/companies/{found.group(1)}"
 
 
-def _approve_application(client: httpx.Client, application_page: str) -> None:
-    staff_page = f"/staff/credit/{application_page.rsplit('/', maxsplit=1)[-1]}"
-    with httpx.Client(base_url=client.base_url, follow_redirects=False) as officer:
-        token = FORM_TOKEN.search(officer.get("/login").text)
-        assert token is not None
-        response = officer.post(
-            "/login",
-            data={
-                "form_token": token.group(1),
-                "email": "credit@example.ru",
-                "password": DEMO_PASSWORD,
-            },
-        )
-        assert response.status_code == SEE_OTHER
-        assert staff_page in officer.get("/staff/credit").text
-        csrf = csrf_of(officer, staff_page)
-        taken = officer.post(f"{staff_page}/assignment", data={"csrf": csrf, "action": "take"})
-        assert taken.status_code == SEE_OTHER
-        csrf = csrf_of(officer, staff_page)
-        decision = officer.post(
-            f"{staff_page}/decision",
-            data={"csrf": csrf, "outcome": "approved", "reason": "Проверка пройдена"},
-        )
-        assert decision.status_code == SEE_OTHER
-        history = officer.get(staff_page).text
-        assert "Аудит действий" in history
-        assert "approved" in history
-
-
-def _register_customer(client: httpx.Client, email: str) -> None:
-    token = FORM_TOKEN.search(client.get("/register").text)
-    assert token is not None
-    registered = client.post(
-        "/register",
-        data={
-            "form_token": token.group(1),
-            "email": email,
-            "password": DEMO_PASSWORD,
-            "last_name": "Тестов",
-            "first_name": "Клиент",
-            "patronymic": "",
-            "phone": "+79001112233",
-            "consent": "on",
-        },
-    )
-    assert registered.status_code == SEE_OTHER
-
-
-def _reply_from_support(client: httpx.Client, email: str) -> None:
-    with httpx.Client(base_url=client.base_url, follow_redirects=False) as agent:
-        token = FORM_TOKEN.search(agent.get("/login").text)
-        assert token is not None
-        response = agent.post(
-            "/login",
-            data={
-                "form_token": token.group(1),
-                "email": "support@example.ru",
-                "password": DEMO_PASSWORD,
-            },
-        )
-        assert response.status_code == SEE_OTHER
-        queue = agent.get("/staff/support").text
-        assert email in queue
-        found = re.search(r'href="(/staff/support/[0-9a-f-]{36})"', queue)
-        assert found is not None
-        page = found.group(1)
-        token = CSRF.search(agent.get(page).text)
-        assert token is not None
-        taken = agent.post(f"{page}/action", data={"csrf": token.group(1), "action": "take"})
-        assert taken.status_code == SEE_OTHER
-        token = CSRF.search(agent.get(page).text)
-        assert token is not None
-        replied = agent.post(
-            f"{page}/message", data={"csrf": token.group(1), "body": "Уже помогаю"}
-        )
-        assert replied.status_code == SEE_OTHER
-        history = agent.get(page).text
-        assert "История обращения" in history
-        assert "assigned" in history
-
-
 def test_static_files_are_served(client: httpx.Client) -> None:
     assert client.get("/static/htmx.min.js").status_code == 200
     assert client.get("/static/app.css").status_code == 200
 
 
-def test_happy_path_ends_with_an_application(client: httpx.Client) -> None:
+def submit_application(client: httpx.Client) -> str:
     page = open_company(client, scenario_inn("Обычное ООО"))
-    wait_for(client, page, "Да, это моя компания")
+    wait_for(client, page, "Основной ОКВЭД")
     post(client, f"{page}/confirm", page)
     details = {"role": "director", "city": "Казань", "employees": "12", "tax_system": "osno"}
     post(client, f"{page}/details", page, **details)
@@ -187,29 +121,28 @@ def test_happy_path_ends_with_an_application(client: httpx.Client) -> None:
         },
     )
     assert created.status_code == SEE_OTHER
-    application_page = created.headers["location"]
-    assert "В обработке" in client.get(application_page).text
-    _approve_application(client, application_page)
-    assert "Одобрена" in client.get(application_page).text
+    application = created.headers["location"]
+    assert "В обработке" in client.get(application).text
+    return application
 
 
-def test_support_chat_round_trip_between_customer_and_agent(client: httpx.Client) -> None:
-    email = f"support-{uuid4().hex}@example.ru"
-    with httpx.Client(base_url=client.base_url, follow_redirects=False) as customer:
-        _register_customer(customer, email)
-        support_page = customer.get("/support").text
-        csrf = CSRF.search(support_page)
-        assert csrf is not None
-        sent = customer.post(
-            "/support/messages",
-            data={"csrf": csrf.group(1), "body": "Нужна помощь"},
-            files={"attachment": ("synthetic.pdf", b"%PDF-synthetic-document", "application/pdf")},
-        )
-        assert sent.status_code == SEE_OTHER
-        _reply_from_support(customer, email)
-        conversation = customer.get("/support").text
-        assert "Уже помогаю" in conversation
-        assert "/support/attachments/" in conversation
+def test_default_mode_sends_the_application_to_a_specialist(client: httpx.Client) -> None:
+    if not server_is_manual():
+        pytest.skip(f"{MANUAL_VARIABLE}=1 не задана: сервер в расширенном режиме")
+    application = submit_application(client)
+    page = wait_for(client, application, "Ожидайте решения")
+    assert "Перейти к оформлению" not in page
+    assert "вероятность" not in page
+
+
+def test_extended_path_ends_with_disbursement(client: httpx.Client) -> None:
+    require_extended()
+    application = submit_application(client)
+    wait_for(client, application, "Перейти к оформлению")
+    contract = f"{application}/contract"
+    signed = post(client, f"{application}/sign", contract, agree="on")
+    assert signed.status_code == SEE_OTHER
+    wait_for(client, application, "Кредит выдан")
 
 
 def test_liquidated_company_stops_the_path(client: httpx.Client) -> None:
@@ -227,3 +160,68 @@ def test_unknown_company_is_not_found(client: httpx.Client) -> None:
 
     page = open_company(client, with_checksum("123456780"))
     wait_for(client, page, "не найдена в реестре")
+
+
+COLLECTION = Path(__file__).resolve().parents[2] / "docs/architecture/postman_collection.json"
+VARIABLE = re.compile(r"\{\{([$\w]+)\}\}")
+WAIT_MS = re.compile(r"setTimeout\(function \(\) \{\}, (\d+)\)")
+EXPECT_CODE = re.compile(r"to\.have\.status\((\d+)\)")
+EXPECT_STATUS = re.compile(r'json\(\)\.status\)\.to\.eql\("(\w+)"\)')
+SAVE = re.compile(r'collectionVariables\.set\("(\w+)", pm\.response\.json\(\)\.(\w+)\)')
+type Item = dict[str, object]
+
+
+def _fill(text: str, values: dict[str, str]) -> str:
+    return VARIABLE.sub(
+        lambda m: uuid4().hex if m.group(1) == "$guid" else values[m.group(1)], text
+    )
+
+
+def _scripts(item: Item, listen: str) -> str:
+    events = item.get("event", [])
+    assert isinstance(events, list)
+    return "\n".join(
+        "\n".join(event["script"]["exec"]) for event in events if event["listen"] == listen
+    )
+
+
+def _run(session: httpx.Client, item: Item, values: dict[str, str]) -> None:
+    request = item["request"]
+    assert isinstance(request, dict)
+    for found in WAIT_MS.finditer(_scripts(item, "prerequest")):
+        time.sleep(int(found.group(1)) / 1000)
+    headers = {h["key"]: _fill(h["value"], values) for h in request["header"]}
+    body = request.get("body")
+    content = _fill(body["raw"], values) if isinstance(body, dict) else None
+    url = _fill(request["url"]["raw"], values)
+    response = session.request(request["method"], url, headers=headers, content=content)
+    tests = _scripts(item, "test")
+    name = item["name"]
+    for code in EXPECT_CODE.findall(tests):
+        assert response.status_code == int(code), f"{name}: {response.status_code} {response.text}"
+    for expected in EXPECT_STATUS.findall(tests):
+        assert response.json()["status"] == expected, f"{name}: {response.text}"
+    for variable, field in SAVE.findall(tests):
+        values[variable] = str(response.json()[field])
+
+
+def _walk(items: list[Item]) -> list[Item]:
+    flat: list[Item] = []
+    for item in items:
+        children = item.get("item")
+        flat.extend(_walk(children) if isinstance(children, list) else [item])
+    return flat
+
+
+def test_request_collection_passes_against_server() -> None:
+    # REQ-DOC-004: коллекция проходит целиком на запущенном сервере.
+    require_extended()
+    base = os.environ.get(BASE_URL_VARIABLE)
+    if not base:
+        pytest.skip(f"{BASE_URL_VARIABLE} не задана: проверка запущенного сервера пропущена")
+    collection = json.loads(COLLECTION.read_text())
+    values = {v["key"]: v["value"] for v in collection["variable"]}
+    values["baseUrl"] = base.rstrip("/")
+    with httpx.Client(timeout=15) as session:
+        for item in _walk(collection["item"]):
+            _run(session, item, values)

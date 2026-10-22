@@ -1,6 +1,8 @@
 import logging
 import threading
+from collections.abc import Callable
 
+from app.application.lifecycle import process_applications
 from app.application.runtime import WorkerRuntime
 from app.application.sources import process_due_requests
 
@@ -10,7 +12,8 @@ logger = logging.getLogger(__name__)
 
 
 class BackgroundWorker:
-    """Фоновая загрузка из реестра и БКИ: берёт готовые запросы из очереди в базе раз в секунду."""
+    """Фоновая работа раз в секунду: запросы к реестру и БКИ из очереди в базе, решения по новым
+    заявкам и выдача по подписанным."""
 
     def __init__(
         self, runtime: WorkerRuntime, interval_seconds: float = POLL_INTERVAL_SECONDS
@@ -28,11 +31,16 @@ class BackgroundWorker:
         self._thread.join(timeout=STOP_TIMEOUT_SECONDS)
 
     def run_once(self) -> int:
-        return process_due_requests(self._runtime)
+        return sum(self._safely(step) for step in (process_due_requests, process_applications))
+
+    def _safely(self, step: Callable[[WorkerRuntime], int]) -> int:
+        """Шаги независимы: сбой загрузки из источников не останавливает решения и выдачу."""
+        try:
+            return step(self._runtime)
+        except Exception:
+            logger.exception("Сбой фонового шага, продолжаем работу")
+            return 0
 
     def _run(self) -> None:
         while not self._stop.wait(self._interval):
-            try:
-                self.run_once()
-            except Exception:
-                logger.exception("Сбой фоновой загрузки, продолжаем работу")
+            self.run_once()

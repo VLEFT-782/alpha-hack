@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from app.application.runtime import Runtime
 from app.domain.base import require, value_object
-from app.domain.dossier import Consent, ConsentKind, SessionRecord, User, UserRole
+from app.domain.dossier import Consent, ConsentKind, SessionRecord, User
 from app.domain.identity import Email, PersonName, Phone
 from app.ports.repositories import DuplicateError, Repositories
 
@@ -33,7 +33,6 @@ class RegistrationData:
     password: Password
     name: PersonName
     phone: Phone
-    role: UserRole = UserRole.CLIENT
 
 
 @value_object
@@ -87,7 +86,6 @@ def register_user(rt: Runtime, data: RegistrationData) -> RegistrationResult:
         phone=data.phone,
         password_hash=rt.hasher.hash(data.password.value),
         created_at=now,
-        role=data.role,
     )
     consent = Consent(
         id=rt.ids.new_id(),

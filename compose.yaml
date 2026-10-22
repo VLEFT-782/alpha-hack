@@ -36,6 +36,7 @@ services:
       BUREAU_URL: http://mocks:8001
       SEED_DEMO: "1"
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      PROCESS_EXTENDED: ${PROCESS_EXTENDED:-1}
     depends_on:
       db:
         condition: service_healthy

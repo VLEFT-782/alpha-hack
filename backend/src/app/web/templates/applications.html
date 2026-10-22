@@ -5,26 +5,20 @@
   <div>
     <p class="eyebrow">Кредитный конвейер</p>
     <h1>Мои заявки</h1>
-    <p class="muted">Статус и параметры отправленных заявок.</p>
+    <p class="muted">Статус и параметры отправленных заявок: решение приходит сюда без перезагрузки страницы.</p>
   </div>
 </section>
 {% if applications %}
   <section class="application-list" aria-label="Список заявок">
-    {% for card in applications %}
-      {% set a = card.application %}
+    {% for item in applications %}
+      {% set a = item.application %}
       <a class="card application-row" href="/applications/{{ a.id }}">
         <div class="application-row-main">
-          <strong>{{ card.title }}</strong>
-          <span class="muted">{{ a.product_code }} · {{ a.created_at.date().isoformat()|date_ru }}</span>
+          <strong>{{ item.title }}</strong>
+          <span class="muted">{{ product_titles.get(a.product_code, a.product_code) }} · {{ a.created_at|datetime_ru }}</span>
         </div>
         <div class="application-row-amount"><strong>{{ a.amount|money }}</strong><span class="muted">{{ a.term.value }} мес.</span></div>
-        {% if a.status.value == 'in_processing' %}
-          <span class="badge warn">В обработке</span>
-        {% elif a.status.value == 'approved' %}
-          <span class="badge ok">Одобрена</span>
-        {% else %}
-          <span class="badge bad">Отказано</span>
-        {% endif %}
+        <span class="badge {{ client_status[a.status].tone }}">{{ client_status[a.status].title }}</span>
         <span class="application-row-arrow" aria-hidden="true">→</span>
       </a>
     {% endfor %}

@@ -3,10 +3,9 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.audit import AuditEvent, AuditSubject
-from app.domain.banking import ApplicationDecision, NameChangeAudit, SupportCase, SupportMessage
+from app.domain.audit import AuditEvent, AuditScope
 from app.domain.base import value_object
-from app.domain.credit import Application
+from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import (
     Company,
     Consent,
@@ -19,6 +18,7 @@ from app.domain.dossier import (
 )
 from app.domain.facts import Fact, SourceKind
 from app.domain.identity import Email, Inn, PersonName
+from app.domain.support import Attachment, AttachmentInfo, Message, Ticket
 
 
 class DuplicateError(Exception):
@@ -64,6 +64,8 @@ class CompanyRepository(Protocol):
 
     def list_memberships(self, user_id: UUID) -> tuple[Membership, ...]: ...
 
+    def list_members(self, company_id: UUID) -> tuple[Membership, ...]: ...
+
 
 class FactRepository(Protocol):
     def add_all(self, facts: tuple[Fact, ...]) -> None: ...
@@ -108,45 +110,69 @@ class ApplicationRepository(Protocol):
 
     def list_for_company(self, company_id: UUID) -> tuple[Application, ...]: ...
 
-    def list_all(self) -> tuple[Application, ...]: ...
+    def save(self, application: Application, expected_version: int) -> bool:
+        """Сохраняет, только если заявку никто не изменил с версии `expected_version`."""
+        ...
 
-    def assign_to(self, application_id: UUID, user_id: UUID) -> Application | None: ...
+    def list_by_status(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        """Заявки в этих состояниях, сначала самые старые."""
+        ...
 
-    def release_by(self, application_id: UUID, user_id: UUID) -> Application | None: ...
+    def list_recent(
+        self, statuses: tuple[ApplicationStatus, ...], limit: int
+    ) -> tuple[Application, ...]:
+        """Заявки в этих состояниях, сначала недавно изменённые."""
+        ...
 
-    def save_decision(self, decision: ApplicationDecision) -> bool: ...
-
-    def decisions_for(self, application_id: UUID) -> tuple[ApplicationDecision, ...]: ...
-
-
-class SupportCaseRepository(Protocol):
-    def find_for_user(self, user_id: UUID) -> SupportCase | None: ...
-
-    def find_by_id(self, case_id: UUID) -> SupportCase | None: ...
-
-    def open_for_user(self, user_id: UUID, at: datetime, case_id: UUID) -> SupportCase: ...
-
-    def list_queue(self, *, assigned_to: UUID | None = None) -> tuple[SupportCase, ...]: ...
-
-    def save(self, case: SupportCase) -> None: ...
-
-
-class SupportMessageRepository(Protocol):
-    def add(self, message: SupportMessage) -> None: ...
-
-    def list_for_case(self, case_id: UUID) -> tuple[SupportMessage, ...]: ...
-
-    def find_by_id(self, message_id: UUID) -> SupportMessage | None: ...
-
-
-class NameChangeAuditRepository(Protocol):
-    def add(self, entry: NameChangeAudit) -> None: ...
+    def claim_due(
+        self, status: ApplicationStatus, updated_before: datetime, limit: int
+    ) -> tuple[Application, ...]:
+        """Заявки для фоновой обработки; занятые другой транзакцией пропускаются."""
+        ...
 
 
 class AuditRepository(Protocol):
     def add(self, event: AuditEvent) -> None: ...
 
-    def list_for(self, subject: AuditSubject, subject_id: UUID) -> tuple[AuditEvent, ...]: ...
+    def list_for_application(self, application_id: UUID) -> tuple[AuditEvent, ...]: ...
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[AuditEvent, ...]: ...
+
+    def list_recent(self, scope: AuditScope, limit: int) -> tuple[AuditEvent, ...]: ...
+
+
+class TicketRepository(Protocol):
+    def add(self, ticket: Ticket) -> None: ...
+
+    def save(self, ticket: Ticket, expected_version: int) -> bool:
+        """Сохраняет, только если обращение никто не изменил с версии `expected_version`."""
+        ...
+
+    def find_by_id(self, ticket_id: UUID) -> Ticket | None: ...
+
+    def list_for_user(self, user_id: UUID) -> tuple[Ticket, ...]: ...
+
+    def list_open(self) -> tuple[Ticket, ...]:
+        """Открытые обращения, сначала самые старые по времени создания."""
+        ...
+
+
+class MessageRepository(Protocol):
+    def add(self, message: Message) -> None: ...
+
+    def list_for_ticket(self, ticket_id: UUID) -> tuple[Message, ...]: ...
+
+
+class AttachmentRepository(Protocol):
+    def add(self, attachment: Attachment) -> None: ...
+
+    def find_by_id(self, attachment_id: UUID) -> Attachment | None: ...
+
+    def list_info_for_ticket(self, ticket_id: UUID) -> tuple[AttachmentInfo, ...]:
+        """Файлы обращения без содержимого."""
+        ...
 
 
 @value_object
@@ -162,10 +188,10 @@ class Repositories:
     requests: SourceRequestRepository
     responses: SourceResponseRepository
     applications: ApplicationRepository
-    support_cases: SupportCaseRepository
-    support_messages: SupportMessageRepository
-    name_changes: NameChangeAuditRepository
-    audit_events: AuditRepository
+    audit: AuditRepository
+    tickets: TicketRepository
+    messages: MessageRepository
+    attachments: AttachmentRepository
 
 
 class Storage(Protocol):

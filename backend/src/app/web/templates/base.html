@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Альфа Шанс{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
 </head>
@@ -37,9 +38,11 @@
         <a class="nav-item" href="/support"><span class="nav-mark" aria-hidden="true">✉</span>Поддержка</a>
         <a class="nav-item" href="/companies/new"><span class="nav-mark" aria-hidden="true">＋</span>Добавить компанию</a>
       {% elif user.role.value == 'credit_officer' %}
-        <a class="nav-item" href="/staff/credit"><span class="nav-mark" aria-hidden="true">▤</span>Очередь заявок</a>
+        <a class="nav-item" href="/bank/applications"><span class="nav-mark" aria-hidden="true">▤</span>Заявки</a>
+        <a class="nav-item" href="/bank/audit"><span class="nav-mark" aria-hidden="true">☰</span>Журнал</a>
       {% else %}
-        <a class="nav-item" href="/staff/support"><span class="nav-mark" aria-hidden="true">✉</span>Очередь поддержки</a>
+        <a class="nav-item" href="/bank/support"><span class="nav-mark" aria-hidden="true">✉</span>Обращения</a>
+        <a class="nav-item" href="/bank/audit"><span class="nav-mark" aria-hidden="true">☰</span>Журнал</a>
       {% endif %}
     </div>
   </nav>

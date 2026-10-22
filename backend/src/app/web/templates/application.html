@@ -1,39 +1,44 @@
 {% extends "base.html" %}
 {% block title %}Заявка · Альфа Шанс{% endblock %}
 {% block content %}
-{% set a = card.application %}
-<section class="card application-card">
-  <p class="small"><a href="/companies/{{ card.company.id }}">← {{ card.title }}</a></p>
-  <h1>Заявка</h1>
-  {% if a.status.value == 'in_processing' %}
-    <p><span class="badge warn">В обработке</span></p>
-    <p>Заявка передана кредитному специалисту. Ожидайте решения.</p>
-  {% elif a.status.value == 'approved' %}
-    <p><span class="badge ok">Одобрена</span></p>
-    <p>Следующий этап — оформление кредита; в прототипе он пока не реализован.</p>
-  {% else %}
-    <p><span class="badge bad">Отказано</span></p>
-    <p>По заявке принято отрицательное решение.</p>
-  {% endif %}
-  <dl class="facts">
-    <dt>Продукт</dt><dd>{{ a.product_code }}</dd>
-    <dt>Сумма</dt><dd>{{ a.amount|money }}</dd>
-    <dt>Срок</dt><dd>{{ a.term.value }} мес.</dd>
-    <dt>Ставка</dt><dd>{{ a.annual_rate|percent }} годовых</dd>
-    <dt>Платёж</dt><dd>{{ a.monthly_payment|money }} в месяц</dd>
-    <dt>Оценка риска</dt><dd>{{ a.risk_points }} из 100</dd>
-  </dl>
-  {% if decisions %}
-    <p><strong>Основание решения:</strong> {{ decisions[-1].reason }}</p>
-  {% endif %}
+<section>
+  <p class="small"><a href="/companies/{{ v.company_id }}">← {{ v.title }}</a> · <a href="/cabinet">Мои заявки</a></p>
+  <h1>Заявка: {{ v.product_title }}</h1>
+  <p class="muted small">№ {{ v.contract_number }} · подана {{ v.a.created_at|datetime_ru }}</p>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
 </section>
-<section class="card snapshot-card">
-  <h2>Данные, на которых сделан расчёт</h2>
-  <p class="muted small">Снимок сохранён вместе с заявкой: последующие изменения данных его не затрагивают.</p>
+
+{% include "_application_status.html" %}
+
+<section class="card">
+  <h2>Условия кредита</h2>
   <dl class="facts">
-    {% for entry in a.snapshot %}
-      <dt>{{ fact_title(entry.code) }}</dt><dd>{{ fact_value(entry.code, entry.value) }}</dd>
-    {% endfor %}
+    <dt>Продукт</dt><dd>{{ v.product_title }}</dd>
+    <dt>Сумма</dt><dd>{{ v.a.amount|money }}</dd>
+    <dt>Срок</dt><dd>{{ v.a.term.value }} мес.</dd>
+    <dt>Ставка</dt><dd>{{ v.a.annual_rate|percent }} годовых</dd>
+    <dt>Платёж</dt><dd>{{ v.a.monthly_payment|money }} в месяц</dd>
+    <dt>Всего выплат</dt><dd>{{ v.totals.total|money }}, из них проценты {{ v.totals.overpayment|money }}</dd>
+    <dt>Оценка риска</dt><dd>{{ v.a.risk_points }} из 100</dd>
   </dl>
+  {% if v.a.risk_reasons %}<p class="small muted">Что повлияло на оценку: {{ v.a.risk_reasons|join('; ') }}.</p>{% endif %}
+</section>
+
+<section class="card">
+  <details>
+    <summary>Данные, на которых сделан расчёт</summary>
+    <p class="muted small">Снимок сохранён вместе с заявкой: последующие изменения данных его не затрагивают, решение банка опирается на него.</p>
+    <dl class="facts">
+      {% for entry in v.a.snapshot %}
+        <dt>{{ fact_title(entry.code) }}</dt><dd>{{ fact_value(entry.code, entry.value) }}</dd>
+      {% endfor %}
+    </dl>
+  </details>
+</section>
+
+<section class="card">
+  <h2>Есть вопрос?</h2>
+  <p>Напишите в поддержку: ответ придёт сюда же, в чат кабинета.</p>
+  <div class="actions"><a class="button secondary" href="/support">Чат поддержки</a></div>
 </section>
 {% endblock %}

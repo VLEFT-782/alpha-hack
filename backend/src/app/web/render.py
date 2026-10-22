@@ -9,13 +9,19 @@ from app.domain.facts import definition_of
 from app.logic.formatting import format_percent
 from app.web.deps import COOKIE_NAME, FORM_TOKEN_COOKIE, WebDeps
 from app.web.labels import (
+    AUDIT_LABELS,
+    BANK_STATUS,
+    CLIENT_STATUS,
     GRADE_LABELS,
     ROLE_LABELS,
     TAX_LABELS,
+    TOPIC_LABELS,
     date_text,
+    datetime_text,
     fact_value_text,
     money_text,
     role_label,
+    size_text,
     tax_label,
 )
 
@@ -31,6 +37,12 @@ def make_templates() -> Jinja2Templates:
     templates.env.filters["date_ru"] = date_text
     templates.env.filters["role"] = role_label
     templates.env.filters["tax"] = tax_label
+    templates.env.filters["datetime_ru"] = datetime_text
+    templates.env.filters["size"] = size_text
+    templates.env.globals["audit_labels"] = AUDIT_LABELS
+    templates.env.globals["bank_status"] = BANK_STATUS
+    templates.env.globals["client_status"] = CLIENT_STATUS
+    templates.env.globals["topic_labels"] = TOPIC_LABELS
     templates.env.globals["fact_value"] = fact_value_text
     templates.env.globals["grades"] = GRADE_LABELS
     templates.env.globals["fact_title"] = lambda code: definition_of(code).title

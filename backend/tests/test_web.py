@@ -1,4 +1,5 @@
 import re
+from html import unescape
 from uuid import UUID
 
 import pytest
@@ -369,7 +370,7 @@ def test_applications_list_shows_submitted_application() -> None:
     listing = browser.client.get("/applications")
     assert listing.status_code == 200
     assert "Мои заявки" in listing.text
-    assert 'ООО "Ромашка"' in listing.text
+    assert 'ООО "Ромашка"' in unescape(listing.text)
     assert "В обработке" in listing.text
     assert application_url in listing.text
 
