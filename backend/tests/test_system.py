@@ -146,7 +146,9 @@ def paused_decisions(world: World) -> None:
     ]
 
 
-def test_watchdog_hands_a_long_stuck_application_to_a_specialist() -> None:
+def test_watchdog_hands_a_long_stuck_application_to_a_specialist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     world = World(ops=OpsConfig(demo_tools=True, stuck_processing=timedelta(minutes=5)))
     start_worker(world)
     application = submitted(world)
@@ -154,12 +156,11 @@ def test_watchdog_hands_a_long_stuck_application_to_a_specialist() -> None:
     # Штатный шаг сломан: решение не проходит, заявка остаётся «В обработке».
     from app.application import lifecycle  # noqa: PLC0415
 
-    original = lifecycle._decide  # noqa: SLF001
-    lifecycle._decide = lambda *_args: (_ for _ in ()).throw(TypeError("сбой"))  # noqa: SLF001
-    try:
-        lifecycle.watchdog(world.worker)
-    finally:
-        lifecycle._decide = original  # noqa: SLF001
+    def broken(*_args: object) -> bool:
+        raise TypeError("сбой")
+
+    monkeypatch.setattr(lifecycle, "_decide", broken)
+    lifecycle.watchdog(world.worker)
     handed = world.application(application.id)
     assert handed.status is ApplicationStatus.MANUAL_REVIEW
     event = next(e for e in world.tables.audit if e.action is AuditAction.STUCK_HANDED_OVER)

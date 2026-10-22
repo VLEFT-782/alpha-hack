@@ -3,9 +3,10 @@
 {% block content %}
 {% set a = card.application %}
 <section>
-  <p class="small"><a href="/bank/applications">← Очередь заявок</a> · <a href="/bank/applications/{{ a.id }}/trace">Путь заявки</a></p>
+  <p class="small"><a href="/bank/applications">← Очередь заявок</a> · <a href="/bank/applications/{{ a.id }}/trace" data-hint="trace" data-hint-text="Путь заявки: переходы, запросы к источникам, номера запросов">Путь заявки</a></p>
   <h1>{{ card.title }}</h1>
   <p class="muted small">ИНН {{ card.company.inn.value }} · подана {{ a.created_at|datetime_ru }}{% if card.client %} · заявитель {{ card.client.name.full }}, {{ card.client.email.value }}{% endif %}</p>
+  {% if card.decided_label %}<p><span class="badge muted">{{ card.decided_label }}</span></p>{% endif %}
   {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
 </section>
 
@@ -39,6 +40,35 @@
   <p class="small">Среднемесячная выручка: {{ card.monthly_revenue|money }}{% if card.payment_share is not none %}; платёж — {{ card.payment_share|percent }} выручки{% endif %}.</p>
 </section>
 </div>
+
+<section class="card how-decided" data-hint="decision" data-hint-text="Как получено решение: правила по шагам и воспроизведение">
+  <h2>Как получено решение</h2>
+  {% if card.extended and card.rules %}
+    <p class="small muted">Версия правил: <code>{{ card.rules_version }}</code>{% if card.auto_event and card.auto_event.rules_version and card.auto_event.rules_version != card.rules_version %} · решение записано по версии <code>{{ card.auto_event.rules_version }}</code>{% endif %}. Входные данные — из снимка заявки ниже.</p>
+    <div class="table-scroll">
+      <table class="rules">
+        <thead><tr><th>Правило</th><th>Значение</th><th>Порог</th><th>Итог</th></tr></thead>
+        <tbody>
+        {% for rule in card.rules %}
+          <tr class="{% if rule.passed %}rule-ok{% else %}rule-fail{% endif %}">
+            <td>{{ rule.title }}</td><td>{{ rule.value }}</td><td>{{ rule.threshold }}</td>
+            <td>{% if rule.passed %}<span class="badge ok">выполнено</span>{% elif rule.fail_means.value == 'reject' %}<span class="badge bad">не выполнено → отказ</span>{% else %}<span class="badge warn">не выполнено → специалисту</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if card.auto_event %}
+      <form method="post" action="/bank/applications/{{ a.id }}/replay" hx-post="/bank/applications/{{ a.id }}/replay" hx-target="#replay-result" hx-swap="innerHTML">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="secondary">Воспроизвести решение</button>
+      </form>
+      <div id="replay-result" aria-live="polite"></div>
+    {% endif %}
+  {% else %}
+    <p class="small">Оценка риска {{ a.risk_points }} из 100 — справка для специалиста. Автоматических решений в этом режиме нет: решение принимает специалист.</p>
+  {% endif %}
+</section>
 
 {% if card.can_decide %}
 <section class="card">

@@ -22,6 +22,7 @@ from app.domain.dossier import MembershipRole, User
 from app.domain.lifecycle import can_move, is_open
 from app.logic.decision import (
     APPROVED_NOTE,
+    RULES_VERSION,
     WAIT_NOTE,
     AutoDecision,
     AutoOutcome,
@@ -150,6 +151,7 @@ def _decide(rt: WorkerRuntime, repos: Repositories, application: Application) ->
         action=AuditAction.AUTO_DECISION,
         summary=summary,
         reason="; ".join(decision.bank_reasons),
+        rules_version=RULES_VERSION,
     )
     return commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
 

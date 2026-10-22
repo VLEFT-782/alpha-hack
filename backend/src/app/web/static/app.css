@@ -794,3 +794,10 @@ ol.steps li.current::before { animation: pulse 2s ease-out infinite; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .toast { animation: toast-out 0.01s linear 5s forwards !important; }
 }
+
+/* Рабочее место специалиста: норма рассмотрения и правила решения. */
+.sla { margin: 0 0 12px; }
+.sla-bad strong { color: var(--bad); }
+table.queue tr.overdue td { background: var(--bad-bg); }
+table.rules tr.rule-fail td:first-child { font-weight: 600; }
+.how-decided form { margin-top: 12px; }

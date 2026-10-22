@@ -12,8 +12,10 @@ from app.domain.base import value_object
 from app.domain.credit import Application, Product, RiskScore, SnapshotEntry, Terms
 from app.domain.facts import HISTORY_PRESENT, FactCode, FactValue
 from app.domain.money import Money, TermMonths
+from app.logic.formatting import format_money
 from app.logic.offers import MONTHS_IN_YEAR, PERCENT, annual_rate, monthly_payment
 
+RULES_VERSION = "decision-1"
 AUTO_APPROVE_FROM = 70
 AUTO_REJECT_BELOW = 35
 REJECT_DELINQUENCIES = 3
@@ -144,6 +146,79 @@ def decide(data: DecisionInput) -> AutoDecision:
         probability=probability,
         client_note=APPROVED_NOTE,
         bank_reasons=("Все условия автоматического одобрения выполнены",),
+    )
+
+
+class FailMeans(StrEnum):
+    """К чему ведёт невыполненное правило."""
+
+    REJECT = "reject"
+    MANUAL = "manual"
+
+
+@value_object
+class RuleCheck:
+    """Одно правило решения: что сравнивали, с каким порогом, выполнено ли и что будет иначе."""
+
+    title: str
+    value: str
+    threshold: str
+    passed: bool
+    fail_means: FailMeans
+
+
+def _percent(share: Decimal | None) -> str:
+    if share is None:
+        return "не рассчитан: нет выручки"
+    return f"{(share * PERCENT).quantize(Decimal('0.1'))}%".replace(".", ",")
+
+
+def explain(data: DecisionInput) -> tuple[RuleCheck, ...]:
+    """Правила автоматического решения по шагам в том порядке, в котором их применяет `decide`."""
+    share = _payment_share(data)
+    return (
+        RuleCheck(
+            title="Просрочки за 12 месяцев",
+            value=str(data.delinquencies),
+            threshold=f"меньше {REJECT_DELINQUENCIES}",
+            passed=data.delinquencies < REJECT_DELINQUENCIES,
+            fail_means=FailMeans.REJECT,
+        ),
+        RuleCheck(
+            title="Оценка риска для автоматического отказа",
+            value=str(data.risk_points),
+            threshold=f"не ниже {AUTO_REJECT_BELOW}",
+            passed=data.risk_points >= AUTO_REJECT_BELOW,
+            fail_means=FailMeans.REJECT,
+        ),
+        RuleCheck(
+            title="Оценка риска для автоматического одобрения",
+            value=str(data.risk_points),
+            threshold=f"не ниже {AUTO_APPROVE_FROM}",
+            passed=data.risk_points >= AUTO_APPROVE_FROM,
+            fail_means=FailMeans.MANUAL,
+        ),
+        RuleCheck(
+            title="Кредитная история",
+            value="есть" if data.has_history else "нет",
+            threshold="есть",
+            passed=data.has_history,
+            fail_means=FailMeans.MANUAL,
+        ),
+        RuleCheck(
+            title="Доля платежа в среднемесячной выручке",
+            value=_percent(share),
+            threshold=f"не больше {_percent(AUTO_PAYMENT_SHARE)}",
+            passed=share is not None and share <= AUTO_PAYMENT_SHARE,
+            fail_means=FailMeans.MANUAL,
+        ),
+        RuleCheck(
+            title="Сумма и лимит автоматического одобрения продукта",
+            value=format_money(data.terms.amount),
+            threshold=f"не больше {format_money(data.product.auto_approve_limit)}",
+            passed=data.terms.amount.amount <= data.product.auto_approve_limit.amount,
+            fail_means=FailMeans.MANUAL,
+        ),
     )
 
 

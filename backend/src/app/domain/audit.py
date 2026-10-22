@@ -156,3 +156,29 @@ def first_break(links: tuple[ChainLink, ...], prev_hash: str) -> ChainLink | Non
             return link
         expected_prev = link.hash
     return None
+
+
+class Decider(StrEnum):
+    """Кто принял решение по заявке: система или специалист."""
+
+    SYSTEM = "system"
+    OFFICER = "officer"
+
+
+OFFICER_DECISIONS = frozenset(
+    {AuditAction.APPROVED, AuditAction.REJECTED, AuditAction.COUNTER_OFFERED}
+)
+AUTO_FINAL_STATUSES = frozenset({"approved", "rejected"})
+
+
+def decided_by(event: AuditEvent) -> Decider | None:
+    """Решение ли эта запись, и чьё: передача специалисту решением не считается."""
+    if event.action in OFFICER_DECISIONS:
+        return Decider.OFFICER
+    if event.action is AuditAction.AUTO_DECISION and event.to_status in AUTO_FINAL_STATUSES:
+        return Decider.SYSTEM
+    return None
+
+
+def last_decision(events: tuple[AuditEvent, ...]) -> AuditEvent | None:
+    return next((e for e in reversed(events) if decided_by(e) is not None), None)

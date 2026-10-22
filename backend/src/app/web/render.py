@@ -18,6 +18,7 @@ from app.web.labels import (
     TOPIC_LABELS,
     date_text,
     datetime_text,
+    duration_text,
     fact_value_text,
     money_text,
     role_label,
@@ -44,8 +45,12 @@ def make_templates() -> Jinja2Templates:
     templates.env.filters["datetime_ru"] = datetime_text
     templates.env.filters["size"] = size_text
     templates.env.filters["time_ru"] = time_text
+    templates.env.filters["duration"] = duration_text
     templates.env.globals["audit_labels"] = AUDIT_LABELS
     templates.env.globals["bank_status"] = BANK_STATUS
+    templates.env.globals["bank_status_by_value"] = {
+        status.value: label.title for status, label in BANK_STATUS.items()
+    }
     templates.env.globals["client_status"] = CLIENT_STATUS
     templates.env.globals["topic_labels"] = TOPIC_LABELS
     templates.env.globals["fact_value"] = fact_value_text

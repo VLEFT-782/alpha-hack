@@ -3,8 +3,10 @@
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from types import MappingProxyType
 from uuid import UUID
 
 from app.application.audit import AuditDraft, actor_of
@@ -19,16 +21,27 @@ from app.application.lifecycle import (
 )
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.runtime import Runtime
-from app.domain.audit import AuditAction, AuditEvent, AuditScope
+from app.domain.audit import (
+    AuditAction,
+    AuditEvent,
+    AuditScope,
+    Decider,
+    decided_by,
+    last_decision,
+)
 from app.domain.base import InvariantError, require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import Company, User, UserRole
 from app.domain.facts import FactCode
 from app.domain.money import Money, TermMonths, parse_money
 from app.logic.decision import (
+    RULES_VERSION,
     AutoDecision,
+    AutoOutcome,
+    RuleCheck,
     decide,
     decision_input,
+    explain,
     suggest_amount,
     terms_for,
 )
@@ -69,6 +82,8 @@ class QueueItem:
     title: str
     inn: str
     assignee_name: str | None
+    waiting_for: timedelta | None = None
+    overdue: bool = False
 
 
 @value_object
@@ -76,6 +91,11 @@ class ReviewQueue:
     waiting: tuple[QueueItem, ...]
     mine: tuple[QueueItem, ...]
     recent: tuple[QueueItem, ...]
+    review_sla: timedelta = timedelta(minutes=30)
+
+    @property
+    def overdue_count(self) -> int:
+        return sum(item.overdue for item in (*self.waiting, *self.mine))
 
 
 @value_object
@@ -97,6 +117,30 @@ class BankCard:
     monthly_revenue: Decimal
     suggestion: Money | None
     extended: bool = False
+    rules: tuple[RuleCheck, ...] = ()
+    rules_version: str | None = None
+
+    @property
+    def decided_label(self) -> str | None:
+        """«Решено системой» или «Решено: ФИО» по последней записи решения в истории."""
+        found = last_decision(tuple(line.event for line in self.history))
+        if found is None:
+            return None
+        if decided_by(found) is Decider.SYSTEM:
+            return "Решено системой"
+        label = next(line.actor_label for line in self.history if line.event is found)
+        return f"Решено: {label}"
+
+    @property
+    def auto_event(self) -> AuditEvent | None:
+        return next(
+            (
+                line.event
+                for line in reversed(self.history)
+                if line.event.action is AuditAction.AUTO_DECISION
+            ),
+            None,
+        )
 
     @property
     def payment_share(self) -> Decimal | None:
@@ -135,13 +179,25 @@ def _user_label(repos: Repositories, user_id: UUID | None) -> str | None:
     return user.name.full if user else None
 
 
-def _item(repos: Repositories, application: Application) -> QueueItem:
+@value_object
+class QueueClock:
+    """Сейчас и норма рассмотрения: по ним считается, сколько заявка ждёт и не просрочена ли."""
+
+    now: datetime
+    sla: timedelta
+
+
+def _item(repos: Repositories, application: Application, clock: QueueClock) -> QueueItem:
     company = repos.companies.find_by_id(application.company_id)
+    waiting = application.status is ApplicationStatus.MANUAL_REVIEW
+    age = clock.now - application.created_at if waiting else None
     return QueueItem(
         application=application,
         title=company_title(application, company),
         inn=company.inn.value if company else "",
         assignee_name=_user_label(repos, application.assignee_id),
+        waiting_for=age,
+        overdue=age is not None and age > clock.sla,
     )
 
 
@@ -149,14 +205,16 @@ def review_queue(rt: Runtime, officer: User) -> ReviewQueue | Forbidden:
     """Очередь: заявки на ручном рассмотрении от старых к новым; мои; последние по всем статусам."""
     if not _is_officer(officer):
         return Forbidden()
+    clock = QueueClock(now=rt.clock.now(), sla=rt.ops.review_sla)
     with rt.storage.transaction() as repos:
         manual = repos.applications.list_by_status((ApplicationStatus.MANUAL_REVIEW,), QUEUE_LIMIT)
-        waiting = tuple(_item(repos, a) for a in manual if a.assignee_id is None)
-        mine = tuple(_item(repos, a) for a in manual if a.assignee_id == officer.id)
+        waiting = tuple(_item(repos, a, clock) for a in manual if a.assignee_id is None)
+        mine = tuple(_item(repos, a, clock) for a in manual if a.assignee_id == officer.id)
         recent = tuple(
-            _item(repos, a) for a in repos.applications.list_recent(ALL_STATUSES, QUEUE_LIMIT)
+            _item(repos, a, clock)
+            for a in repos.applications.list_recent(ALL_STATUSES, QUEUE_LIMIT)
         )
-    return ReviewQueue(waiting=waiting, mine=mine, recent=recent)
+    return ReviewQueue(waiting=waiting, mine=mine, recent=recent, review_sla=clock.sla)
 
 
 def _history(repos: Repositories, events: tuple[AuditEvent, ...]) -> tuple[HistoryLine, ...]:
@@ -193,6 +251,8 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
         monthly_revenue=revenue,
         suggestion=suggestion,
         extended=rt.extended_process,
+        rules=explain(data) if data and rt.extended_process else (),
+        rules_version=RULES_VERSION if rt.extended_process else None,
     )
 
 
@@ -346,9 +406,10 @@ def list_recent_applications(
     """Заявки в одном состоянии, сначала недавно изменённые (не больше QUEUE_LIMIT)."""
     if not _is_officer(officer):
         return Forbidden()
+    clock = QueueClock(now=rt.clock.now(), sla=rt.ops.review_sla)
     with rt.storage.transaction() as repos:
         return tuple(
-            _item(repos, a) for a in repos.applications.list_recent((status,), QUEUE_LIMIT)
+            _item(repos, a, clock) for a in repos.applications.list_recent((status,), QUEUE_LIMIT)
         )
 
 
@@ -390,3 +451,62 @@ def parse_officer_decision(raw: RawDecision) -> OfficerDecision:
     amount = parse_money(_amount_text(raw.amount))
     term = TermMonths(value=_whole_months(raw.term))
     return OfficerDecision(outcome=outcome, note=raw.note, amount=amount, term=term)
+
+
+STATUS_OF_OUTCOME = MappingProxyType(
+    {
+        AutoOutcome.APPROVE: ApplicationStatus.APPROVED.value,
+        AutoOutcome.REJECT: ApplicationStatus.REJECTED.value,
+        AutoOutcome.MANUAL: ApplicationStatus.MANUAL_REVIEW.value,
+    }
+)
+
+
+@value_object
+class Replay:
+    """Пересчёт автоматического решения по сохранённому снимку и сравнение с записанным."""
+
+    recorded_status: str | None
+    recomputed_status: str
+    recorded_version: str | None
+    current_version: str
+
+    @property
+    def matches(self) -> bool:
+        return self.recorded_status == self.recomputed_status
+
+    @property
+    def version_changed(self) -> bool:
+        return self.recorded_version is not None and self.recorded_version != self.current_version
+
+
+def _recompute(
+    rt: Runtime, application: Application, events: tuple[AuditEvent, ...]
+) -> Replay | Refused:
+    product = next((p for p in rt.products if p.code == application.product_code), None)
+    recorded = next((e for e in reversed(events) if e.action is AuditAction.AUTO_DECISION), None)
+    if product is None or recorded is None:
+        return Refused(reason="По этой заявке нет автоматического решения: пересчитывать нечего")
+    outcome = decide(decision_input(application, product)).outcome
+    return Replay(
+        recorded_status=recorded.to_status,
+        recomputed_status=STATUS_OF_OUTCOME[outcome],
+        recorded_version=recorded.rules_version,
+        current_version=RULES_VERSION,
+    )
+
+
+def replay_decision(
+    rt: Runtime, officer: User, application_id: UUID
+) -> Replay | NoAccess | Forbidden | Refused:
+    """Только расширенный режим: в режиме спецификации автоматических решений нет."""
+    if not _is_officer(officer):
+        return Forbidden()
+    if not rt.extended_process:
+        return Refused(reason=EXTENDED_ONLY)
+    with rt.storage.transaction() as repos:
+        application = repos.applications.find_by_id(application_id)
+        events = repos.audit.list_for_application(application_id) if application else ()
+    if application is None:
+        return NoAccess()
+    return _recompute(rt, application, events)

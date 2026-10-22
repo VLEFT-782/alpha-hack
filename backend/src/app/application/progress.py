@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from enum import StrEnum
 from types import MappingProxyType
 from uuid import UUID
 
@@ -10,7 +9,14 @@ from app.application.audit import AuditDraft, actor_of, write_audit
 from app.application.queries import list_applications
 from app.application.review import QUEUE_LIMIT
 from app.application.runtime import Runtime
-from app.domain.audit import AuditAction, AuditEvent
+from app.domain.audit import (
+    OFFICER_DECISIONS,
+    AuditAction,
+    AuditEvent,
+    Decider,
+    decided_by,
+    last_decision,
+)
 from app.domain.base import value_object
 from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import User
@@ -43,9 +49,6 @@ AUTO_TEXT: Mapping[str, str] = MappingProxyType(
         ApplicationStatus.MANUAL_REVIEW.value: HANDED_TEXT,
     }
 )
-OFFICER_ACTIONS = frozenset(
-    {AuditAction.APPROVED, AuditAction.REJECTED, AuditAction.COUNTER_OFFERED}
-)
 DECIDED_STATUSES = frozenset(
     {
         ApplicationStatus.APPROVED,
@@ -55,11 +58,6 @@ DECIDED_STATUSES = frozenset(
         ApplicationStatus.DISBURSED,
     }
 )
-
-
-class Decider(StrEnum):
-    SYSTEM = "system"
-    OFFICER = "officer"
 
 
 @value_object
@@ -93,24 +91,13 @@ def _entry(event: AuditEvent) -> HistoryEntry | None:
     text = HISTORY_TEXT.get(event.action)
     if text is None:
         return None
-    detail = event.reason if event.action in OFFICER_ACTIONS else None
+    detail = event.reason if event.action in OFFICER_DECISIONS else None
     return HistoryEntry(at=event.at, text=text, detail=detail)
 
 
-AUTO_FINAL = frozenset({ApplicationStatus.APPROVED.value, ApplicationStatus.REJECTED.value})
-
-
-def _decided_by(event: AuditEvent) -> Decider | None:
-    if event.action in OFFICER_ACTIONS:
-        return Decider.OFFICER
-    if event.action is AuditAction.AUTO_DECISION and event.to_status in AUTO_FINAL:
-        return Decider.SYSTEM
-    return None
-
-
 def _decider(events: tuple[AuditEvent, ...]) -> Decider | None:
-    decisions = [who for who in (_decided_by(event) for event in events) if who is not None]
-    return decisions[-1] if decisions else None
+    event = last_decision(events)
+    return decided_by(event) if event is not None else None
 
 
 def _changed_at(application: Application, events: tuple[AuditEvent, ...]) -> datetime:

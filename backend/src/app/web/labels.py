@@ -256,6 +256,24 @@ def time_text(moment: datetime) -> str:
     return moment.astimezone(MOSCOW).strftime("%H:%M:%S")
 
 
+MINUTES_IN_HOUR = 60
+HOURS_IN_DAY = 24
+
+
+def duration_text(span: timedelta) -> str:
+    """Сколько прошло, коротко: «меньше минуты», «12 мин», «1 ч 5 мин», «2 дн. 3 ч»."""
+    minutes = int(span.total_seconds() // MINUTES_IN_HOUR)
+    if minutes < 1:
+        return "меньше минуты"
+    hours, rest = divmod(minutes, MINUTES_IN_HOUR)
+    if hours == 0:
+        return f"{rest} мин"
+    days, hours = divmod(hours, HOURS_IN_DAY)
+    if days == 0:
+        return f"{hours} ч {rest} мин" if rest else f"{hours} ч"
+    return f"{days} дн. {hours} ч" if hours else f"{days} дн."
+
+
 KILOBYTE = 1024
 
 

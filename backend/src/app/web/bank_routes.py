@@ -12,12 +12,14 @@ from app.application.results import Forbidden, NoAccess, Refused
 from app.application.review import (
     BankCard,
     RawDecision,
+    Replay,
     ReviewResult,
     decide_application,
     get_bank_card,
     parse_officer_decision,
     recent_audit,
     release_application,
+    replay_decision,
     review_queue,
     take_application,
 )
@@ -149,6 +151,30 @@ def decision(
     if isinstance(result, Moved):
         return redirect_with_toast(f"/bank/applications/{application_id}", Toast.DECISION_SAVED)
     return _after(deps, request, auth, application_id, result)
+
+
+@router.post("/bank/applications/{application_id}/replay", include_in_schema=False)
+def replay(
+    request: Request,
+    deps: Deps,
+    auth: OfficerAuth,
+    application_id: UUID,
+    form: Annotated[CsrfForm, Depends(csrf_form)],
+) -> HTMLResponse:
+    """Пересчёт автоматического решения по снимку; только расширенный режим процесса."""
+    check_csrf(auth, form.csrf)
+    result = replay_decision(deps.rt, auth.user, application_id)
+    match result:
+        case Forbidden():
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Раздел для кредитных специалистов")
+        case NoAccess():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Заявка не найдена")
+        case Refused(reason=reason):
+            return render(deps, request, "_replay_refused.html", page_context(auth, reason=reason))
+        case Replay():
+            return render(deps, request, "_replay_result.html", page_context(auth, replay=result))
+        case _:
+            assert_never(result)
 
 
 @router.get("/bank/audit", include_in_schema=False)
