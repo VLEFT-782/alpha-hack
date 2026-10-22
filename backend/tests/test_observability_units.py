@@ -144,3 +144,14 @@ def test_source_monitor_counts_only_calls_in_the_window() -> None:
     assert (calls[SourceKind.REGISTRY].successes, calls[SourceKind.REGISTRY].failures) == (1, 0)
     assert calls[SourceKind.BUREAU].failures == 1
     assert calls[SourceKind.BUREAU].last_success_at is None
+
+
+def test_load_summary_reports_percentiles_and_errors() -> None:
+    from app.observability.loadtest import Sample, summary  # noqa: PLC0415
+
+    samples = [Sample(name="login", seconds=0.01 * n, ok=n != 5) for n in range(1, 11)]
+    text = summary(samples, users=2, seconds=1.5)
+    assert "запросов: 10" in text
+    assert "ошибок: 1" in text
+    assert "p95" in text
+    assert "login: 10 запросов" in text
