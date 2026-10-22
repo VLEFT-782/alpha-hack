@@ -27,15 +27,17 @@ from app.application.company_steps import CompanyOpened, CompanyTaken, start_com
 from app.application.demo import STAFF
 from app.application.dossier import Dossier, load_dossier
 from app.application.lifecycle import Acknowledgement, sign_contract
+from app.application.progress import client_progress, count_updates, mark_seen, record_view
 from app.application.results import Refused
 from app.application.runtime import WORKER_NAME
 from app.application.system import check_audit_chain, reset_demo
-from app.domain.audit import ChainBroken, ChainIntact
+from app.domain.audit import AuditAction, ChainBroken, ChainIntact, Decider
 from app.domain.credit import NeedRequest
 from app.domain.dossier import Company, UserRole
 from app.domain.facts import FactCode, SourceKind
 from app.domain.identity import parse_email, parse_person_name, parse_phone
 from app.domain.money import Money, TermMonths
+from app.logic.decision import RULES_VERSION
 from app.ports.repositories import DuplicateError
 from app.storage.migrate import alembic_config
 from app.storage.postgres import PostgresStorage
@@ -347,3 +349,24 @@ def test_heartbeat_monitor_and_seen_on_postgres(postgres_engine: Engine) -> None
     assert seen == ((application.id, "approved"),)
     assert by_status["in_processing"] == 1
     assert {q.source for q in queues} == {SourceKind.REGISTRY, SourceKind.BUREAU}
+
+
+def test_guided_progress_on_postgres(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    application = world.submit(user, world.onboard(user))
+    mark_seen(world.rt, user, application)
+    assert count_updates(world.rt, user) == 0
+    world.decide_in_background()
+    assert count_updates(world.rt, user) == 1
+    officer = world.staff(UserRole.CREDIT_OFFICER, "officer@example.ru")
+    record_view(world.rt, officer, application.id)
+    record_view(world.rt, officer, application.id)
+    progress = client_progress(world.rt, world.application(application.id))
+    texts = [entry.text for entry in progress.history]
+    assert texts.count("Сотрудник банка открыл заявку") == 1
+    assert progress.live.decided_by is Decider.SYSTEM
+    with world.storage.transaction() as repos:
+        events = repos.audit.list_for_application(application.id)
+    auto = next(e for e in events if e.action is AuditAction.AUTO_DECISION)
+    assert auto.rules_version == RULES_VERSION
