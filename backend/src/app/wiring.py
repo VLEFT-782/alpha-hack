@@ -15,6 +15,7 @@ from app.application.worker import BackgroundWorker
 from app.catalog.products import load_products
 from app.observability.metrics import Metrics
 from app.observability.monitor import InMemorySourceMonitor
+from app.observability.presence import PresenceBoard
 from app.observability.ratelimit import SlidingWindowLimiter
 from app.settings import load_app_settings
 from app.storage.postgres import PostgresStorage
@@ -56,6 +57,7 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
         monitor=monitor,
         faults=faults,
         limiter=SlidingWindowLimiter(),
+        presence=PresenceBoard(),
     )
     worker_runtime = WorkerRuntime(
         storage=storage,

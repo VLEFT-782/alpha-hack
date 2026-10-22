@@ -44,6 +44,7 @@ from app.domain.identity import (
 from app.domain.money import Money, TermMonths
 from app.domain.system import Faults, OpsConfig
 from app.observability.monitor import InMemorySourceMonitor
+from app.observability.presence import PresenceBoard
 from app.observability.ratelimit import SlidingWindowLimiter
 from app.ports.repositories import Storage
 from app.ports.services import (
@@ -147,6 +148,7 @@ class World:
             monitor=self.monitor,
             faults=self.faults,
             limiter=SlidingWindowLimiter(),
+            presence=PresenceBoard(),
         )
         self.worker = WorkerRuntime(
             storage=self.storage,

@@ -45,6 +45,8 @@ def require_auth(request: Request, deps: Deps) -> AuthContext:
     auth = find_auth(deps.rt, token) if token else None
     if auth is None:
         raise LoginRequired
+    if auth.user.role is UserRole.SUPPORT and deps.rt.presence is not None:
+        deps.rt.presence.touch(auth.user.id, deps.rt.clock.now())
     return auth
 
 

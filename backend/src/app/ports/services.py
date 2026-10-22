@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
@@ -97,6 +97,14 @@ class FaultControl(Protocol):
     def get(self) -> Faults: ...
 
     def set(self, faults: Faults) -> None: ...
+
+
+class PresenceTracker(Protocol):
+    """Кто из сотрудников поддержки сейчас на связи: считаются недавние обращения к серверу."""
+
+    def touch(self, user_id: UUID, now: datetime) -> None: ...
+
+    def online(self, now: datetime, window: timedelta) -> int: ...
 
 
 class RateLimiter(Protocol):

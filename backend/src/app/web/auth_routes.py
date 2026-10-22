@@ -9,6 +9,7 @@ from app.application.accounts import (
     LoginFailed,
     LoginLocked,
     Registered,
+    find_auth,
     login,
     logout,
     open_session,
@@ -61,6 +62,14 @@ def _page(
 def index(request: Request) -> RedirectResponse:
     target = "/cabinet" if request.cookies.get(COOKIE_NAME) else "/login"
     return RedirectResponse(target, status_code=SEE_OTHER)
+
+
+@router.get("/legal", include_in_schema=False)
+def legal_page(request: Request, deps: Deps) -> HTMLResponse:
+    """Условия и обработка данных: открыты без входа, их можно прочитать до регистрации."""
+    token = request.cookies.get(COOKIE_NAME)
+    auth = find_auth(deps.rt, token) if token else None
+    return render(deps, request, "legal.html", page_context(auth))
 
 
 @router.get("/login", include_in_schema=False)

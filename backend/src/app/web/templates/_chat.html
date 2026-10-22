@@ -1,4 +1,5 @@
 <section id="chat" class="card chat" {% if t.ticket.is_open %}hx-get="{{ base }}/chat" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% include "_presence.html" %}
   {% for line in t.lines %}
     <div class="bubble {{ line.message.author_kind.value }}">
       <p class="small muted">{{ line.author_label }} · {{ line.message.created_at|datetime_ru }}</p>

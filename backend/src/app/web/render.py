@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from app.application.accounts import SESSION_TTL, AuthContext
+from app.domain.dossier import User
 from app.domain.facts import definition_of
 from app.logic.formatting import format_percent
 from app.web.deps import COOKIE_NAME, FORM_TOKEN_COOKIE, WebDeps
@@ -74,6 +75,15 @@ def page_context(auth: AuthContext | None, **values: object) -> dict[str, object
     return context
 
 
+def _support_online(deps: WebDeps, context: dict[str, object]) -> int | None:
+    """Сколько сотрудников поддержки на связи: только клиенту и только числом."""
+    user = context.get("user")
+    presence = deps.rt.presence
+    if presence is None or not isinstance(user, User) or user.is_staff:
+        return None
+    return presence.online(deps.rt.clock.now(), deps.rt.ops.support_presence)
+
+
 def render(
     deps: WebDeps,
     request: Request,
@@ -84,6 +94,7 @@ def render(
     toast = read_toast(request)
     context.setdefault("toast", toast)
     context.setdefault("demo_tools", deps.rt.ops.demo_tools)
+    context.setdefault("support_online", _support_online(deps, context))
     response = deps.templates.TemplateResponse(request, name, context, status_code=status_code)
     if toast is not None:
         clear_toast(response)

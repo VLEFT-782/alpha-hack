@@ -97,6 +97,7 @@ class OpsConfig:
     queue_stuck: timedelta = timedelta(minutes=5)
     submissions_per_minute: int = 10
     messages_per_minute: int = 30
+    support_presence: timedelta = timedelta(minutes=2)
     demo_tools: bool = False
 
     def __post_init__(self) -> None:

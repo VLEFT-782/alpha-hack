@@ -496,3 +496,98 @@ def test_pending_access_request_is_visible_in_the_cabinet_with_a_way_out() -> No
     assert "Запрос доступа отправлен" in cabinet
     assert LLC_INN.value in cabinet
     assert 'href="/support"' in cabinet
+
+
+def online_text(world: World, email: str = "anna@example.ru") -> str:
+    client = Browser(world)
+    if client.login(email).status_code != 303:
+        assert client.register(email).status_code == 303
+    page: str = client.client.get("/support").text
+    return page
+
+
+def test_client_sees_that_nobody_is_on_the_line_and_the_message_will_be_saved() -> None:
+    text = online_text(World())
+    assert 'data-presence="0"' in text
+    assert "никого нет на связи" in text
+    assert "сообщение сохранится" in text
+
+
+def test_client_sees_how_many_support_staff_are_on_the_line_without_names() -> None:
+    world = World()
+    first = staff_browser(world, UserRole.SUPPORT, "support-a@example.ru")
+    first.client.get("/bank/support")
+    one = online_text(world)
+    assert "Сейчас на связи: 1 сотрудник поддержки" in one
+    second = staff_browser(world, UserRole.SUPPORT, "support-b@example.ru")
+    second.client.get("/bank/support")
+    two = online_text(world, "other@example.ru")
+    assert "Сейчас на связи: 2 сотрудника поддержки" in two
+    assert "support-a" not in two
+    assert "Сотрудникова" not in two
+
+
+def test_staff_who_stopped_calling_the_server_leave_the_count_after_two_minutes() -> None:
+    world = World()
+    staff_browser(world, UserRole.SUPPORT, "support-c@example.ru").client.get("/bank/support")
+    assert 'data-presence="1"' in online_text(world)
+    world.clock.advance(timedelta(minutes=3))
+    assert 'data-presence="0"' in online_text(world)
+
+
+def test_officers_and_clients_are_not_counted_as_support() -> None:
+    world = World()
+    staff_browser(world, UserRole.CREDIT_OFFICER, "officer-p@example.ru").client.get(
+        "/bank/applications"
+    )
+    assert 'data-presence="0"' in online_text(world)
+
+
+def test_chat_fragment_carries_the_presence_line_and_staff_do_not_see_it() -> None:
+    world = World()
+    first, _second = two_waiting(world)
+    staff = staff_browser(world, UserRole.SUPPORT, "support-d@example.ru")
+    staff.client.get("/bank/support")
+    client = Browser(world)
+    assert client.login("client0@example.ru").status_code == 303
+    opened = client.post("/support", "/support", topic="question", subject="", text="Вопрос")
+    chat = client.location(opened) + "/chat"
+    assert 'data-presence="1"' in client.client.get(chat).text
+    assert first is not None
+    assert "data-presence" not in staff.client.get("/bank/support").text
+
+
+def test_submitting_an_application_asks_for_confirmation_with_the_terms() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    page = browser.client.get(f"/companies/{company}/offers?amount=1000000&term=24").text
+    form = page.split(f'action="/companies/{company}/applications"', 1)[1].split(">", 1)[0]
+    assert "data-confirm=" in form
+    assert "Подать заявку?" in form
+    assert "1\u00a0000\u00a0000" in form
+
+
+def test_legal_page_is_public_and_linked_from_registration_and_footer() -> None:
+    world = World()
+    anonymous = Browser(world).client
+    legal = anonymous.get("/legal")
+    assert legal.status_code == 200
+    for heading in (
+        "Кто оператор",
+        "Какие данные вы вводите",
+        "Согласие на запрос кредитной истории",
+    ):
+        assert heading in legal.text
+    assert 'href="/legal"' in anonymous.get("/register").text
+    assert 'href="/legal"' in anonymous.get("/login").text
+
+
+def test_brand_is_gamma_bank_on_every_kind_of_page() -> None:
+    world = World()
+    browser, _company = onboarded(world)
+    for path in ("/login", "/cabinet", "/legal", "/support"):
+        page = browser.client.get(path).text
+        assert "Гамма Банк" in page
+        assert 'brand-mark" aria-hidden="true">γ' in page
+        header = page.split("</header>", 1)[0]
+        assert "Альфа Шанс" not in header

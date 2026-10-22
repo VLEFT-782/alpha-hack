@@ -8,6 +8,7 @@ from app.ports.services import (
     FaultControl,
     IdSource,
     PasswordHasher,
+    PresenceTracker,
     RateLimiter,
     RegistrySource,
     SourceMonitor,
@@ -36,6 +37,7 @@ class Runtime:
     monitor: SourceMonitor | None = None
     faults: FaultControl | None = None
     limiter: RateLimiter | None = None
+    presence: PresenceTracker | None = None
 
 
 @value_object

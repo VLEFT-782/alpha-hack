@@ -3,20 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Альфа Шанс{% endblock %}</title>
+  <meta name="theme-color" content="#0d2418">
+  <title>{% block title %}Гамма Банк{% endblock %}</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/inter-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
+  {% set path = request.url.path if request else '' %}
   <header class="top">
     <div class="bar">
       <a class="brand" href="/">
-        <span class="brand-mark" aria-hidden="true">α</span>
-        <span class="brand-copy"><strong>Альфа Шанс</strong><small>кредит для бизнеса</small></span>
+        <span class="brand-mark" aria-hidden="true">γ</span>
+        <span class="brand-copy"><strong>Гамма Банк</strong><small>Бизнес</small></span>
       </a>
       {% if user %}
+      <nav class="bottom-nav" aria-label="Навигация кабинета">
+        <div class="nav-inner">
+          {% if user.role.value == 'client' %}
+            <a class="nav-item {% if path == '/cabinet' or path.startswith('/companies') %}active{% endif %}" href="/cabinet"><span class="nav-mark" aria-hidden="true">⌂</span>Компании</a>
+            <a class="nav-item {% if path.startswith('/applications') %}active{% endif %}" href="/applications"><span class="nav-mark" aria-hidden="true">▤</span>Заявки</a>
+            <a class="nav-item {% if path.startswith('/support') %}active{% endif %}" href="/support"><span class="nav-mark" aria-hidden="true">✉</span>Поддержка</a>
+            <a class="nav-item {% if path == '/companies/new' %}active{% endif %}" href="/companies/new"><span class="nav-mark" aria-hidden="true">＋</span>Добавить компанию</a>
+          {% elif user.role.value == 'credit_officer' %}
+            <a class="nav-item {% if path.startswith('/bank/applications') %}active{% endif %}" href="/bank/applications"><span class="nav-mark" aria-hidden="true">▤</span>Заявки</a>
+            <a class="nav-item {% if path.startswith('/bank/audit') %}active{% endif %}" href="/bank/audit"><span class="nav-mark" aria-hidden="true">☰</span>Журнал</a>
+            <a class="nav-item {% if path.startswith('/bank/system') %}active{% endif %}" href="/bank/system"><span class="nav-mark" aria-hidden="true">◉</span>Система</a>
+          {% else %}
+            <a class="nav-item {% if path == '/bank/support' or (path.startswith('/bank/support/') and not path.startswith('/bank/support/lookup')) %}active{% endif %}" href="/bank/support"><span class="nav-mark" aria-hidden="true">✉</span>Обращения</a>
+            <a class="nav-item {% if path.startswith('/bank/audit') %}active{% endif %}" href="/bank/audit"><span class="nav-mark" aria-hidden="true">☰</span>Журнал</a>
+            <a class="nav-item {% if path.startswith('/bank/support/lookup') %}active{% endif %}" href="/bank/support/lookup"><span class="nav-mark" aria-hidden="true">⌕</span>Поиск запроса</a>
+            <a class="nav-item {% if path.startswith('/bank/system') %}active{% endif %}" href="/bank/system"><span class="nav-mark" aria-hidden="true">◉</span>Система</a>
+          {% endif %}
+        </div>
+      </nav>
       <div class="top-right">
         {% if demo_tools %}<button type="button" class="secondary hints-toggle" data-hints-toggle aria-pressed="false" title="Пометки у мест, на которые стоит посмотреть">Подсказки для показа</button>{% endif %}
         {% if user.role.value == 'client' %}<span id="updates" class="updates" hx-get="/updates" hx-trigger="load, every 15s" hx-swap="outerHTML"></span>{% endif %}
@@ -33,26 +55,9 @@
   <main>
     {% block content %}{% endblock %}
   </main>
-  {% if user %}
-  <nav class="bottom-nav" aria-label="Навигация кабинета">
-    <div class="nav-inner">
-      {% if user.role.value == 'client' %}
-        <a class="nav-item" href="/cabinet"><span class="nav-mark" aria-hidden="true">⌂</span>Мои компании</a>
-        <a class="nav-item" href="/applications"><span class="nav-mark" aria-hidden="true">▤</span>Заявки</a>
-        <a class="nav-item" href="/support"><span class="nav-mark" aria-hidden="true">✉</span>Поддержка</a>
-        <a class="nav-item" href="/companies/new"><span class="nav-mark" aria-hidden="true">＋</span>Добавить компанию</a>
-      {% elif user.role.value == 'credit_officer' %}
-        <a class="nav-item" href="/bank/applications"><span class="nav-mark" aria-hidden="true">▤</span>Заявки</a>
-        <a class="nav-item" href="/bank/audit"><span class="nav-mark" aria-hidden="true">☰</span>Журнал</a>
-        <a class="nav-item" href="/bank/system"><span class="nav-mark" aria-hidden="true">◉</span>Система</a>
-      {% else %}
-        <a class="nav-item" href="/bank/support"><span class="nav-mark" aria-hidden="true">✉</span>Обращения</a>
-        <a class="nav-item" href="/bank/audit"><span class="nav-mark" aria-hidden="true">☰</span>Журнал</a>
-        <a class="nav-item" href="/bank/support/lookup"><span class="nav-mark" aria-hidden="true">⌕</span>Поиск запроса</a>
-        <a class="nav-item" href="/bank/system"><span class="nav-mark" aria-hidden="true">◉</span>Система</a>
-      {% endif %}
-    </div>
-  </nav>
-  {% endif %}
+  <footer class="site-foot">
+    Гамма Банк · Бизнес — учебный прототип: данные синтетические, подписание и выдача смоделированы.
+    <a href="/legal">Условия и обработка данных</a>
+  </footer>
 </body>
 </html>

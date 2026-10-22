@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ view.title }} · Альфа Шанс{% endblock %}
+{% block title %}{{ view.title }} · Гамма Банк{% endblock %}
 {% block content %}
 {% set d = details_override if details_override is defined else view.details %}
 {% set f = finance_override if finance_override is defined else view.finance %}
@@ -72,13 +72,14 @@
   {% if not view.confirmed %}
     <p class="muted">Станет доступно после подтверждения компании.</p>
   {% elif view.consent.value == 'given' %}
-    <p class="success">Согласие дано. Кредитная история запрошена в бюро (в демонстрации оно смоделировано).</p>
+    <p class="success">Согласие дано. Кредитная история запрошена в бюро. Если отозвать согласие, полученные данные уходят из расчёта; сделанный запрос это не отменяет.</p>
     <form method="post" action="/companies/{{ view.company_id }}/consent/revoke">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button type="submit" class="secondary">Отозвать согласие</button>
     </form>
   {% else %}
-    <p>Мы запросим вашу кредитную историю в бюро кредитных историй, чтобы точнее подобрать условия. Без согласия заявку подать нельзя, а варианты будут ориентировочными.</p>
+    <p>Мы запросим вашу кредитную историю в бюро кредитных историй, чтобы точнее подобрать условия: рейтинг, число просрочек за 12 месяцев, платежи по кредитам и остаток долга. Результат увидите вы и специалист банка при рассмотрении заявки. Согласие можно отозвать на этой странице в любой момент. Подробнее: <a href="/legal">условия и обработка данных</a>.</p>
+    <p class="muted small">Без согласия заявку подать нельзя, но варианты кредита можно посмотреть ориентировочно.</p>
     {% if view.consent.value == 'declined' %}<div class="notice">Вы отказались от запроса. Можно передумать.</div>{% endif %}
     <form method="post" action="/companies/{{ view.company_id }}/consent">
       <input type="hidden" name="csrf" value="{{ csrf }}">
