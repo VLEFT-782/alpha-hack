@@ -5,6 +5,7 @@ import numpy as np
 
 SEED=42; N=20000
 FIELDS=['business_age_months','monthly_revenue','monthly_cost_share','monthly_debt_share','active_loan_count','delinquencies_12m','bureau_score','tax_debt','loan_to_revenue','founder_contribution_share','cash_reserve_months','demand_evidence','signed_order_coverage','gross_margin','breakeven_months','stress_runway_months','stress_response_code','import_cost_share','market_growth','base_interest_rate','business_is_new']
+RULE_FIELDS=['startup_budget','founder_capital','planned_monthly_sales','capacity_monthly_sales','largest_customer_share','largest_supplier_share','import_cost_mitigation','critical_data_status']
 OPTIONAL=['business_age_months','bureau_score','founder_contribution_share','cash_reserve_months','demand_evidence','signed_order_coverage','gross_margin','breakeven_months','stress_runway_months','stress_response_code','import_cost_share']
 def sig(x):return 1/(1+np.exp(-np.clip(x,-30,30)))
 def make_data(n=N,seed=SEED):
@@ -24,10 +25,23 @@ def make_data(n=N,seed=SEED):
  p_approved=np.where(block,0.0,p_approved)
  y_approved=r.binomial(1,p_approved).astype(np.float32); y_repaid=r.binomial(1,p_repaid).astype(np.float32)
  x=np.column_stack([age,rev,cost,debt,loans,delinq,bureau,tax,loanratio,equity,reserve,demand,orders,margin,break_even,stress_runway,action,imp,growth,rate,new]).astype(np.float32); full=x.copy(); miss=np.zeros_like(x)
+ # Auxiliary inputs are consumed by deterministic red-flag rules, not the learned probability model.
+ rule_rng=np.random.default_rng(seed+1)
+ budget=np.exp(rule_rng.normal(np.log(2500000),.8,n)).clip(200000,30000000)
+ founder_capital=budget*equity
+ planned_sales=rev*np.exp(rule_rng.normal(.05,.45,n)).clip(.25,3.0)
+ capacity_sales=rev*np.exp(rule_rng.normal(.05,.40,n)).clip(.25,3.0)
+ inconsistent=rule_rng.random(n)<.08
+ planned_sales[inconsistent]=capacity_sales[inconsistent]*rule_rng.uniform(1.25,2.0,inconsistent.sum())
+ largest_customer=rule_rng.beta(2,5,n).clip(0,1); largest_supplier=rule_rng.beta(2,4,n).clip(0,1)
+ import_mitigation=rule_rng.binomial(1,.55,n)
+ # 0=current/verified, 1=user-declared only, 2=stale, 3=source unavailable, 4=no credit history, 5=required field missing.
+ data_status=rule_rng.choice([0,1,2,3,4,5],n,p=[.54,.20,.08,.08,.06,.04])
+ rule_data=np.column_stack([budget,founder_capital,planned_sales,capacity_sales,largest_customer,largest_supplier,import_mitigation,data_status]).astype(np.float32)
  for name in OPTIONAL:
   j=FIELDS.index(name); m=r.random(n)<(.30 if name in ['founder_contribution_share','cash_reserve_months','stress_runway_months','stress_response_code'] else .16); x[m,j]=np.nan; miss[m,j]=1
  X=np.column_stack([x,miss]).astype(np.float32); Xfull=np.column_stack([full,np.zeros_like(full)]).astype(np.float32)
- return X,Xfull,y_approved,y_repaid,p_approved,p_repaid,block
+ return X,Xfull,y_approved,y_repaid,p_approved,p_repaid,block,rule_data
 
 def prep(Xtr,Xte):
  med=np.nanmedian(Xtr[:,:len(FIELDS)],0); med=np.nan_to_num(med); a=np.where(np.isnan(Xtr[:,:len(FIELDS)]),med,Xtr[:,:len(FIELDS)]); b=np.where(np.isnan(Xte[:,:len(FIELDS)]),med,Xte[:,:len(FIELDS)])
@@ -54,32 +68,56 @@ def train_adam(X,y,hidden=(),epochs=25,batch=512,seed=SEED):
   return sig(a@W[-1]+b[-1]).ravel()
  return pred
 
-def red_flags(row):
- d=dict(zip(FIELDS,row[:len(FIELDS)])); flags=[]; block=False
+def red_flags(row,rule_row=None):
+ d=dict(zip(FIELDS,row[:len(FIELDS)])); a=dict(zip(RULE_FIELDS,rule_row)) if rule_row is not None else {}; flags=[]; block=False
+ def add(code,message,observed,threshold,source,status='needs_review'):
+  flags.append({'code':code,'message':message,'observed':observed,'threshold':threshold,'source':source,'status':status})
  n=int(d['active_loan_count']) if np.isfinite(d['active_loan_count']) else None
- if n is not None and n>=2 and (d['business_is_new']==1 or d['monthly_revenue']<300000):flags.append('candidate_policy_block_third_loan_small_or_new');block=True
- if d['monthly_debt_share']>=.50:flags.append('monthly_debt_load_ge_50pct_revenue')
- if d['delinquencies_12m']>=2:flags.append('two_or_more_recent_delinquencies')
- if d['tax_debt']==1:flags.append('tax_debt_reported')
- if np.isfinite(d['stress_runway_months']) and d['stress_runway_months']<3:flags.append('stress_reserve_under_3_months')
- if d['business_is_new']==1 and (not np.isfinite(d['demand_evidence']) or d['demand_evidence']<2):flags.append('new_business_demand_not_confirmed')
+ if n is not None and n>=2 and (d['business_is_new']==1 or d['monthly_revenue']<300000):
+  add('candidate_policy_block_third_loan_small_or_new','2+ действующих кредита у нового или малодоходного бизнеса',n,'не менее 2; выручка < 300 000 ₽ или новый бизнес','БКИ + заявление','candidate_policy_block'); block=True
+ if np.isfinite(d['monthly_debt_share']) and d['monthly_debt_share']>=.50:
+  add('monthly_debt_load_ge_50pct_revenue','Платежи по долгам занимают не менее 50% выручки',round(float(d['monthly_debt_share']*100),1),'≥ 50% выручки','БКИ + финансовая анкета')
+ if np.isfinite(d['delinquencies_12m']) and d['delinquencies_12m']>=2:
+  add('two_or_more_recent_delinquencies','Две или более просрочки за последние 12 месяцев',int(d['delinquencies_12m']),'≥ 2 за 12 месяцев','БКИ')
+ if d['tax_debt']==1:add('tax_debt_reported','Заявлена непогашенная налоговая задолженность',True,'задолженность есть','реестр/документы','verify_source')
+ if np.isfinite(d['stress_runway_months']) and d['stress_runway_months']<3:
+  add('stress_reserve_under_3_months','При падении продаж на 30% резерва хватит менее чем на 3 месяца',round(float(d['stress_runway_months']),1),'< 3 месяцев','стресс-расчёт анкеты')
+ if d['business_is_new']==1 and (not np.isfinite(d['demand_evidence']) or d['demand_evidence']<2):
+  add('new_business_demand_not_confirmed','У нового бизнеса спрос не подтверждён договорами или оплаченными заказами',None if not np.isfinite(d['demand_evidence']) else int(d['demand_evidence']),'>= 2: письма/договоры/заказы','анкета/документы')
+ if a:
+  if np.isfinite(a['planned_monthly_sales']) and np.isfinite(a['capacity_monthly_sales']) and a['planned_monthly_sales']>1.2*max(a['capacity_monthly_sales'],1):
+   add('sales_plan_exceeds_capacity','План продаж выше расчётной мощности более чем на 20%',round(float(a['planned_monthly_sales']),0),f"≤ {a['capacity_monthly_sales']*1.2:,.0f} ₽/мес.",'план продаж + расчёт мощности')
+  if a['largest_customer_share']>=.50:
+   add('customer_concentration','На крупнейшего клиента приходится не менее половины выручки',round(float(a['largest_customer_share']*100),1),'≥ 50%','анкета/управленческий учёт')
+  if a['largest_supplier_share']>=.60:
+   add('supplier_concentration','На одного поставщика приходится не менее 60% закупок',round(float(a['largest_supplier_share']*100),1),'≥ 60%','анкета/договоры')
+  if d['import_cost_share']>=.40 and a['import_cost_mitigation']==0:
+   add('unmitigated_import_exposure','Высокая доля импортных затрат без плана компенсации роста курса',round(float(d['import_cost_share']*100),1),'≥ 40% и нет плана','анкета/план закупок')
+  if d['business_is_new']==1 and a['startup_budget']>0 and a['founder_capital']/a['startup_budget']<.15:
+   add('low_startup_capital','Собственный капитал меньше 15% бюджета запуска',round(float(a['founder_capital']/a['startup_budget']*100),1),'< 15%','бюджет запуска + подтверждение средств')
+  ds=int(a['critical_data_status'])
+  if ds==1:add('critical_data_unverified','Критичные сведения указаны пользователем, но не подтверждены',ds,'нужна проверка источника','статус источника','verify_source')
+  elif ds==2:add('critical_data_stale','Критичные сведения устарели',ds,'нужны актуальные данные','дата обновления','refresh_data')
+  elif ds==3:add('critical_source_unavailable','Критичный источник временно недоступен; оценку нужно перепроверить',ds,'повторить запрос','статус источника','source_unavailable')
+  elif ds==5:add('critical_data_missing','Не хватает обязательного критичного сведения для надёжной оценки',ds,'нужно запросить поле','анкета','request_data')
+  # Status 4 (no credit history) is deliberately informational, not a negative flag.
  return flags,block
 
 def main():
  try: import lightgbm as lgb
  except Exception as e: raise SystemExit(f'LightGBM runtime unavailable: {e}')
- X,Xfull,ya,yr,pa,pr,block=make_data(); rng=np.random.default_rng(SEED); ix=rng.permutation(len(ya)); cut=int(.8*len(ix)); tr,te=ix[:cut],ix[cut:]; results=[]
+ X,Xfull,ya,yr,pa,pr,block,rule_data=make_data(); rng=np.random.default_rng(SEED); ix=rng.permutation(len(ya)); cut=int(.8*len(ix)); tr,te=ix[:cut],ix[cut:]; results=[]; lgb_test_predictions={}
  for arm,raw in [('complete',Xfull),('optional_missing',X)]:
   # LightGBM native NaN handling; dense numeric input. We also use training-only imputation for NumPy baselines.
   Xt,Xv=raw[tr],raw[te]
   for target_name,y in [('approved',ya),('repaid',yr)]:
    ytr,yte=y[tr],y[te]
    params={'objective':'binary','metric':'None','learning_rate':.04,'num_leaves':31,'max_depth':-1,'min_data_in_leaf':80,'feature_fraction':.9,'bagging_fraction':.9,'bagging_freq':1,'lambda_l2':2,'num_threads':4,'verbosity':-1,'seed':SEED,'feature_fraction_seed':SEED,'bagging_seed':SEED,'deterministic':True,'force_col_wise':True}
-   t=time.time(); model=lgb.train(params,lgb.Dataset(Xt,label=ytr),num_boost_round=250); fit=time.time()-t; pred=model.predict(Xv); row={'scenario':arm,'target':target_name,'model':'LightGBM_GBDT',**metrics(yte,pred),'fit_seconds':round(fit,2)};results.append(row)
+   t=time.time(); model=lgb.train(params,lgb.Dataset(Xt,label=ytr),num_boost_round=250); fit=time.time()-t; pred=model.predict(Xv); lgb_test_predictions[(arm,target_name)]=pred; row={'scenario':arm,'target':target_name,'model':'LightGBM_GBDT',**metrics(yte,pred),'fit_seconds':round(fit,2)};results.append(row)
    if target_name=='approved':
     adjusted=pred.copy(); nflags=0
     for k,idx in enumerate(te):
-     flags,hard=red_flags(X[idx]);nflags+=bool(flags)
+     flags,hard=red_flags(X[idx],rule_data[idx]);nflags+=bool(flags)
      if hard:adjusted[k]=0.0
     row2={'scenario':arm,'target':'approved','model':'LightGBM_plus_rule_override','rule_flagged_test_rows':int(nflags),'hard_override_rows':int(block[te].sum()),**metrics(yte,np.clip(adjusted,1e-7,1-1e-7))};results.append(row2)
   # Neural comparisons for both outputs on same split/features
@@ -89,13 +127,19 @@ def main():
    if target_name=='approved':
     adjusted=pred.copy();
     for k,idx in enumerate(te):
-     _,hard=red_flags(X[idx]);
+     _,hard=red_flags(X[idx],rule_data[idx]);
      if hard:adjusted[k]=0.0
     results.append({'scenario':arm,'target':'approved','model':'MLP_plus_rule_override','hard_override_rows':int(block[te].sum()),**metrics(y[te],np.clip(adjusted,1e-7,1-1e-7))})
- out={'dataset':'synthetic only; independent application rows; seed 42','rows':len(ya),'train_rows':len(tr),'test_rows':len(te),'approval_prevalence_test':round(float(ya[te].mean()),4),'repayment_prevalence_test':round(float(yr[te].mean()),4),'targets':{'approved':'decision under simulated policy, including candidate rule block','repaid':'simulated full repayment among hypothetical issued loans; no real outcomes'},'optional_missingness':'independent 16-30% masks plus explicit missing indicators; LightGBM native missing handling; MLP train-only imputation/scaling','candidate_rule':'2+ existing loans and (new business OR monthly revenue < 300000) => candidate policy hard block of automatic approval; illustrative only','metrics':results,'red_flag_examples':{k:v for k,v in enumerate([red_flags(row)[0] for row in X[te[:20]]]) if v},'limitations':'No real approval or repayment labels. Synthetic policy is not a lender policy. Rule thresholds are unvalidated. Human decides. LightGBM tree output and rule-adjusted output are shown separately.'}
+ flag_counts={}
+ flag_examples={}
+ for test_pos,idx in enumerate(te):
+  flags,_=red_flags(X[idx],rule_data[idx])
+  for f in flags:flag_counts[f['code']]=flag_counts.get(f['code'],0)+1
+  if flags and len(flag_examples)<20:flag_examples[int(idx)]={'flags':flags,'lightgbm_approval_probability_optional_missing':float(lgb_test_predictions[('optional_missing','approved')][test_pos]),'lightgbm_repayment_probability_optional_missing':float(lgb_test_predictions[('optional_missing','repaid')][test_pos])}
+ out={'dataset':'synthetic only; independent application rows; seed 42','rows':len(ya),'train_rows':len(tr),'test_rows':len(te),'approval_prevalence_test':round(float(ya[te].mean()),4),'repayment_prevalence_test':round(float(yr[te].mean()),4),'targets':{'approved':'decision under simulated policy, including candidate rule block','repaid':'simulated full repayment among hypothetical issued loans; no real outcomes'},'optional_missingness':'independent 16-30% masks plus explicit missing indicators; LightGBM native missing handling; MLP train-only imputation/scaling','candidate_rule':'2+ existing loans and (new business OR monthly revenue < 300000) => candidate policy hard block of automatic approval; illustrative only','red_flag_counts_in_test':flag_counts,'red_flag_examples':flag_examples,'metrics':results,'limitations':'No real approval or repayment labels. Synthetic policy is not a lender policy. Rule thresholds are unvalidated. Human decides. LightGBM tree output and rule-adjusted output are shown separately.'}
  Path('/tmp/dual_model_results.json').write_text(json.dumps(out,indent=2));
  with open('/tmp/dual_model_dataset.csv','w',newline='') as f:
-  w=csv.writer(f);w.writerow(FIELDS+['missing_'+x for x in FIELDS]+['approved','repaid']);
-  for row,a,b in zip(X,ya,yr):w.writerow([None if not np.isfinite(v) else float(v) for v in row]+[int(a),int(b)])
+  w=csv.writer(f);w.writerow(FIELDS+['missing_'+x for x in FIELDS]+RULE_FIELDS+['approved','repaid']);
+  for row,aux,a,b in zip(X,rule_data,ya,yr):w.writerow([None if not np.isfinite(v) else float(v) for v in row]+[float(v) for v in aux]+[int(a),int(b)])
  print(json.dumps(out,indent=2))
 if __name__=='__main__':main()
