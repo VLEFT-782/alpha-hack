@@ -48,6 +48,7 @@ from app.observability.presence import PresenceBoard
 from app.observability.ratelimit import SlidingWindowLimiter
 from app.ports.repositories import Storage
 from app.ports.services import (
+    AiModel,
     BureauFound,
     BureauNoHistory,
     BureauRecord,
@@ -123,6 +124,7 @@ class World:
         *,
         extended_process: bool = True,
         ops: OpsConfig | None = None,
+        ai: AiModel | None = None,
     ) -> None:
         if storage is None:
             self._fake: FakeStorage | None = FakeStorage()
@@ -149,6 +151,7 @@ class World:
             faults=self.faults,
             limiter=SlidingWindowLimiter(),
             presence=PresenceBoard(),
+            ai=ai,
         )
         self.worker = WorkerRuntime(
             storage=self.storage,

@@ -3,6 +3,7 @@ from app.domain.credit import Product
 from app.domain.system import OpsConfig
 from app.ports.repositories import Storage
 from app.ports.services import (
+    AiModel,
     BureauSource,
     Clock,
     FaultControl,
@@ -38,6 +39,7 @@ class Runtime:
     faults: FaultControl | None = None
     limiter: RateLimiter | None = None
     presence: PresenceTracker | None = None
+    ai: AiModel | None = None
 
 
 @value_object

@@ -1,5 +1,6 @@
 from sqlalchemy import create_engine
 
+from app.adapters.ai import DisabledAiModel, OpenAiCompatibleModel, new_ai_client
 from app.adapters.sources import (
     HttpBureauSource,
     HttpFaultControl,
@@ -17,7 +18,8 @@ from app.observability.metrics import Metrics
 from app.observability.monitor import InMemorySourceMonitor
 from app.observability.presence import PresenceBoard
 from app.observability.ratelimit import SlidingWindowLimiter
-from app.settings import load_app_settings
+from app.ports.services import AiModel
+from app.settings import AiSettings, load_app_settings
 from app.storage.postgres import PostgresStorage
 from app.web.deps import WebDeps
 from app.web.render import make_templates
@@ -58,6 +60,7 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
         faults=faults,
         limiter=SlidingWindowLimiter(),
         presence=PresenceBoard(),
+        ai=_ai_model(settings.ai),
     )
     worker_runtime = WorkerRuntime(
         storage=storage,
@@ -85,6 +88,14 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
     )
     seed = (lambda: _seed(runtime)) if settings.seed_demo else None
     return WebModule(deps=deps, worker=worker, seed=seed)
+
+
+def _ai_model(settings: AiSettings) -> AiModel:
+    """Модель ИИ по настройке; без адреса модуль выключен и сеть не используется."""
+    if settings.url is None:
+        return DisabledAiModel()
+    client = new_ai_client(settings.timeout_seconds)
+    return OpenAiCompatibleModel(settings.url, settings.model, client, settings.api_key)
 
 
 def _seed(runtime: Runtime) -> None:

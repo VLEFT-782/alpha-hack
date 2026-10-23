@@ -42,6 +42,19 @@ TRUE_VALUES = frozenset({"1", "true", "yes"})
 
 
 @value_object
+class AiSettings:
+    """Подключение модели ИИ (ADR-0021): без адреса модуль выключен."""
+
+    url: str | None
+    model: str
+    api_key: str | None
+    timeout_seconds: int
+
+
+DEFAULT_AI_MODEL = "local-model"
+
+
+@value_object
 class AppSettings:
     database: DatabaseSettings
     registry_url: str
@@ -52,6 +65,7 @@ class AppSettings:
     extended_process: bool
     ops: OpsConfig
     mocks_url: str
+    ai: AiSettings
 
 
 def _flag(name: str, *, default: bool) -> bool:
@@ -83,6 +97,15 @@ def load_ops_config() -> OpsConfig:
     )
 
 
+def load_ai_settings() -> AiSettings:
+    return AiSettings(
+        url=os.environ.get("AI_URL") or None,
+        model=os.environ.get("AI_MODEL") or DEFAULT_AI_MODEL,
+        api_key=os.environ.get("AI_API_KEY") or None,
+        timeout_seconds=_number("AI_TIMEOUT_SECONDS", 10),
+    )
+
+
 def load_app_settings() -> AppSettings:
     return AppSettings(
         database=load_database_settings(),
@@ -94,4 +117,5 @@ def load_app_settings() -> AppSettings:
         extended_process=_flag("PROCESS_EXTENDED", default=True),
         ops=load_ops_config(),
         mocks_url=os.environ.get("MOCKS_URL", DEFAULT_MOCKS_URL),
+        ai=load_ai_settings(),
     )

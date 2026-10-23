@@ -52,6 +52,7 @@ class SystemState:
     review_overdue: bool
     faults: Faults | None
     worker_paused: bool
+    ai_model: str | None = None
 
 
 def _age(now: datetime, moment: datetime | None) -> timedelta | None:
@@ -184,6 +185,11 @@ def _queues_and_review(
     return queues, applications, waiting
 
 
+def _ai_model(rt: Runtime) -> str | None:
+    """Модель ИИ по настройке: связь не проверяется, в общее состояние не входит."""
+    return rt.ai.model if rt.ai is not None else None
+
+
 def system_state(rt: Runtime) -> SystemState:
     """Сводка для страницы системы и `/status`: у каждого компонента статус и причина."""
     now = rt.clock.now()
@@ -199,6 +205,7 @@ def system_state(rt: Runtime) -> SystemState:
             review_overdue=False,
             faults=faults,
             worker_paused=False,
+            ai_model=_ai_model(rt),
         )
     queues, applications, waiting = _queues_and_review(rt, now)
     components = (
@@ -219,6 +226,7 @@ def system_state(rt: Runtime) -> SystemState:
         review_overdue=waiting is not None and waiting > sla,
         faults=faults,
         worker_paused=worker.detail == PAUSED_DETAIL,
+        ai_model=_ai_model(rt),
     )
 
 
