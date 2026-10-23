@@ -759,3 +759,33 @@ table.compare td.then.up, table.compare td.then.down { animation: pop 0.35s ease
 .revenue-chart details { margin-top: 28px; }
 @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 input.needs { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(214, 179, 112, 0.3); }
+
+/* Второе мнение */
+.opinion { border-color: #d8e4da; }
+.opinion-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.opinion-head h2 { margin-bottom: 2px; }
+.opinion-ico { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: 11px; background: var(--ink); color: var(--gold); }
+.opinion-ico .icon { width: 20px; height: 20px; }
+.opinion-advice { margin-bottom: 12px; padding: 12px 16px; border-left: 4px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--info-bg); }
+.opinion-advice strong { font-size: 18px; letter-spacing: -0.01em; }
+.opinion-advice p { margin: 4px 0 0; }
+.opinion-advice.approve { border-left-color: var(--ok); background: var(--ok-bg); }
+.opinion-advice.reject { border-left-color: var(--bad); background: var(--bad-bg); }
+.opinion-advice.counter, .opinion-advice.documents { border-left-color: var(--gold); background: var(--warn-bg); }
+.opinion-confidence { margin-left: 10px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.opinion-flags { display: grid; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+.flag { padding: 8px 12px; border-radius: var(--radius-sm); }
+.flag.bad { background: var(--bad-bg); color: var(--bad); }
+.flag.warn { background: var(--warn-bg); color: var(--warn); }
+.opinion-split { display: flex; height: 8px; margin: 0 0 14px; overflow: hidden; gap: 2px; border-radius: 4px; }
+.opinion-split span { min-width: 0; }
+.opinion-split .ok { background: var(--ok); }
+.opinion-split .bad { background: var(--bad); }
+.opinion-split .warn { background: var(--gold); }
+
+/* Черновик ответа поддержки */
+.draft-card { border-color: #d8e4da; background: linear-gradient(135deg, #f6faf6 0%, var(--surface) 70%); }
+.draft-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.draft-head h2 { margin: 0; }
+.draft-text { margin-top: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #ffffff; white-space: pre-line; }
+textarea.filled { animation: pulse 0.9s ease-out; border-color: var(--accent); }

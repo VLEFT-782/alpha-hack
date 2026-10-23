@@ -52,6 +52,9 @@ class AuditAction(StrEnum):
     STUCK_HANDED_OVER = "stuck_handed_over"
     DEMO_FAULT_CHANGED = "demo_fault_changed"
     DEMO_RESET = "demo_reset"
+    POLICY_DRAFTED = "policy_drafted"
+    POLICY_ACTIVATED = "policy_activated"
+    POLICY_DISCARDED = "policy_discarded"
 
 
 @value_object

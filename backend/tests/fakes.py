@@ -28,6 +28,7 @@ from app.domain.dossier import (
 from app.domain.facts import Fact, SourceKind
 from app.domain.identity import Email, Inn, PersonName
 from app.domain.lifecycle import FINAL_STATUSES
+from app.domain.policy import FIRST_NUMBER, PolicyStatus, PolicyVersion
 from app.domain.support import Attachment, AttachmentInfo, Message, Ticket, TicketStatus
 from app.domain.system import Heartbeat, QueueStat
 from app.ports.repositories import DuplicateError, Repositories
@@ -57,6 +58,7 @@ class Tables:
         self.chain: list[ChainLink] = []
         self.heartbeats: dict[str, Heartbeat] = {}
         self.seen: dict[tuple[UUID, UUID], str] = {}
+        self.policies: list[PolicyVersion] = []
 
     def clone(self) -> "Tables":
         other = Tables()
@@ -81,6 +83,7 @@ class Tables:
         self.chain = list(saved.chain)
         self.heartbeats = dict(saved.heartbeats)
         self.seen = dict(saved.seen)
+        self.policies = list(saved.policies)
 
 
 class FakeUsers:
@@ -521,6 +524,69 @@ class FakeAttachments:
         )
 
 
+_SINGLE_STATUSES = (PolicyStatus.DRAFT, PolicyStatus.ACTIVE)
+
+
+class FakePolicies:
+    """Как в базе: не больше одного черновика и одной действующей версии (частичные индексы)."""
+
+    def __init__(self, tables: Tables) -> None:
+        self._tables = tables
+
+    def _clashes(self, version_id: UUID, status: PolicyStatus) -> bool:
+        return status in _SINGLE_STATUSES and any(
+            v.status is status and v.id != version_id for v in self._tables.policies
+        )
+
+    def add(self, version: PolicyVersion) -> None:
+        taken = (self.find_by_id(version.id), self.find_by_number(version.number))
+        if any(found is not None for found in taken) or self._clashes(version.id, version.status):
+            raise DuplicateError
+        self._tables.policies.append(version)
+
+    def set_status(
+        self,
+        version_id: UUID,
+        status: PolicyStatus,
+        *,
+        activated_by: UUID | None = None,
+        activated_at: datetime | None = None,
+    ) -> None:
+        if self._clashes(version_id, status):
+            raise DuplicateError
+        self._tables.policies = [
+            replace(
+                v,
+                status=status,
+                activated_by=activated_by if activated_by is not None else v.activated_by,
+                activated_at=activated_at if activated_at is not None else v.activated_at,
+            )
+            if v.id == version_id
+            else v
+            for v in self._tables.policies
+        ]
+
+    def find_by_id(self, version_id: UUID) -> PolicyVersion | None:
+        return next((v for v in self._tables.policies if v.id == version_id), None)
+
+    def find_by_number(self, number: int) -> PolicyVersion | None:
+        return next((v for v in self._tables.policies if v.number == number), None)
+
+    def active(self) -> PolicyVersion | None:
+        found = (v for v in self._tables.policies if v.status is PolicyStatus.ACTIVE)
+        return next(found, None)
+
+    def draft(self) -> PolicyVersion | None:
+        found = (v for v in self._tables.policies if v.status is PolicyStatus.DRAFT)
+        return next(found, None)
+
+    def list_all(self) -> tuple[PolicyVersion, ...]:
+        return tuple(sorted(self._tables.policies, key=lambda v: v.number, reverse=True))
+
+    def next_number(self) -> int:
+        return max((v.number for v in self._tables.policies), default=FIRST_NUMBER - 1) + 1
+
+
 class FakeStorage:
     def __init__(self) -> None:
         self.tables = Tables()
@@ -541,6 +607,7 @@ class FakeStorage:
             heartbeats=FakeHeartbeats(self.tables),
             monitor=FakeMonitor(self.tables),
             seen=FakeSeen(self.tables),
+            policies=FakePolicies(self.tables),
         )
 
     @contextmanager

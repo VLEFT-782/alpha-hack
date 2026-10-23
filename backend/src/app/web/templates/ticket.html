@@ -27,6 +27,17 @@
 
 {% include "_chat.html" %}
 
+{% if staff and draft %}
+<section class="card draft-card" data-hint="draft" data-hint-text="Черновик ответа: собран по заявке клиента, отправляет сотрудник">
+  <div class="draft-head">
+    <h2>Черновик ответа</h2>
+    <a class="button secondary" data-draft-insert href="{{ base }}?text={{ draft|urlencode }}#text">Вставить в ответ</a>
+  </div>
+  <p class="small muted">Собран по шаблону из состояния заявки клиента. Клиент его не видит, пока вы не отправите.</p>
+  <div class="draft-text" id="draft-text">{{ draft }}</div>
+</section>
+{% endif %}
+
 {% if (not staff) or (t.ticket.is_open and t.ticket.assignee_id == user.id) %}
 <section class="card">
   <form method="post" action="{{ base }}/messages" enctype="multipart/form-data">

@@ -201,9 +201,24 @@
     });
   }
 
+  // Черновик ответа поддержки: вставляется в поле сообщения без перехода по ссылке.
+  function setupDraft() {
+    var insert = document.querySelector("[data-draft-insert]");
+    var source = document.getElementById("draft-text");
+    var field = document.getElementById("text");
+    if (!insert || !source || !field) { return; }
+    insert.addEventListener("click", function (event) {
+      event.preventDefault();
+      field.value = source.textContent.trim();
+      field.focus();
+      field.classList.add("filled");
+      setTimeout(function () { field.classList.remove("filled"); }, 900);
+    });
+  }
+
   function refresh() { showCount(); hideToasts(); countUp(); }
   document.addEventListener("htmx:afterSwap", refresh);
   document.addEventListener("DOMContentLoaded", function () {
-    refresh(); setupHints(); revealPasswords(); setupDemoLogin(); restoreScroll(); intro();
+    refresh(); setupHints(); revealPasswords(); setupDemoLogin(); setupDraft(); restoreScroll(); intro();
   });
 })();

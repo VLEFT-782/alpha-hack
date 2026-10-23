@@ -25,6 +25,7 @@ from app.application.support import (
     open_ticket,
     post_message,
     return_ticket,
+    support_draft,
     support_queue,
     take_ticket,
 )
@@ -145,6 +146,7 @@ def _ticket_page(
         error=error,
         base=_base(staff, ticket_id),
         prefill=_prefill(request),
+        draft=support_draft(deps.rt, auth.user, ticket_id) if staff else None,
     )
     code = status.HTTP_409_CONFLICT if error else status.HTTP_200_OK
     return render(deps, request, "ticket.html", context, code)

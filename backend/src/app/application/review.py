@@ -45,6 +45,7 @@ from app.logic.decision import (
     suggest_amount,
     terms_for,
 )
+from app.logic.opinion import DECIDED_STATUSES, Advice, Opinion, second_opinion
 from app.ports.repositories import Repositories
 
 QUEUE_LIMIT = 200
@@ -119,6 +120,8 @@ class BankCard:
     extended: bool = False
     rules: tuple[RuleCheck, ...] = ()
     rules_version: str | None = None
+    opinion: Opinion | None = None
+    opinion_titles: tuple[tuple[UUID, str], ...] = ()
 
     @property
     def decided_label(self) -> str | None:
@@ -234,6 +237,7 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
     # Правила автоматического решения и подсказка суммы нужны только расширенному режиму.
     manual = application.status is ApplicationStatus.MANUAL_REVIEW
     decision = decide(data) if data and rt.extended_process and manual else None
+    opinion = _opinion(repos, application) if manual else None
     suggestion = (
         suggest_amount(product, application.terms, revenue)
         if product and revenue > 0 and rt.extended_process
@@ -253,7 +257,55 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
         extended=rt.extended_process,
         rules=explain(data) if data and rt.extended_process else (),
         rules_version=RULES_VERSION if rt.extended_process else None,
+        opinion=opinion,
+        opinion_titles=_titles(repos, opinion),
     )
+
+
+DECIDED_LIMIT = 500
+ADVICE_TEXT = MappingProxyType(
+    {
+        Advice.APPROVE: "одобрить",
+        Advice.REJECT: "отказать",
+        Advice.COUNTER: "предложить другие условия",
+    }
+)
+OUTCOME_ADVICE = MappingProxyType(
+    {
+        OfficerOutcome.APPROVE: Advice.APPROVE,
+        OfficerOutcome.REJECT: Advice.REJECT,
+        OfficerOutcome.COUNTER: Advice.COUNTER,
+    }
+)
+
+
+def _opinion(repos: Repositories, application: Application) -> Opinion:
+    """Второе мнение по решённым заявкам банка (docs/features/second-opinion/spec.md)."""
+    decided = repos.applications.list_recent(DECIDED_STATUSES, DECIDED_LIMIT)
+    return second_opinion(application, decided)
+
+
+def _titles(repos: Repositories, opinion: Opinion | None) -> tuple[tuple[UUID, str], ...]:
+    if opinion is None:
+        return ()
+    return tuple(
+        (
+            n.application.id,
+            company_title(n.application, repos.companies.find_by_id(n.application.company_id)),
+        )
+        for n in opinion.nearest
+    )
+
+
+def _with_opinion(
+    change: Change | Refused, advice: Advice | None, outcome: OfficerOutcome
+) -> Change | Refused:
+    """К записи о решении добавляется, совпало ли оно с советом второго мнения."""
+    if isinstance(change, Refused) or advice is None or advice not in ADVICE_TEXT:
+        return change
+    verdict = "совпало" if OUTCOME_ADVICE[outcome] is advice else "не совпало"
+    summary = f"{change.audit.summary} · второе мнение: {ADVICE_TEXT[advice]}, {verdict}"
+    return replace(change, audit=replace(change.audit, summary=summary))
 
 
 def get_bank_card(
@@ -378,12 +430,16 @@ def decide_application(
 ) -> ReviewResult:
     """Ручное решение: одобрить, отказать или предложить другие условия. Повтор не дублирует."""
 
+    with rt.storage.transaction() as repos:
+        current = repos.applications.find_by_id(application_id)
+        advice = _opinion(repos, current).advice if current is not None else None
+
     def build(application: Application) -> Change | Refused:
         if application.status is not ApplicationStatus.MANUAL_REVIEW:
             return Refused(reason="Решение по заявке уже принято")
         if application.assignee_id != officer.id:
             return Refused(reason="Сначала возьмите заявку в работу")
-        return _decided(rt, application, decision)
+        return _with_opinion(_decided(rt, application, decision), advice, decision.outcome)
 
     return _apply(rt, officer, application_id, build)
 
