@@ -2,7 +2,7 @@
 {% block title %}Заявка · Гамма Банк{% endblock %}
 {% block content %}
 <section>
-  <p class="small"><a href="/companies/{{ v.company_id }}">← {{ v.title }}</a> · <a href="/cabinet">Мои заявки</a></p>
+  <p class="small crumbs"><a href="/companies/{{ v.company_id }}">← {{ v.title }}</a> · <a href="/cabinet">Мои заявки</a></p>
   <h1>Заявка: {{ v.product_title }}</h1>
   <p class="muted small">№ {{ v.contract_number }} · подана {{ v.a.created_at|datetime_ru }}</p>
   {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}

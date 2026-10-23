@@ -5,7 +5,7 @@
 {% set f = finance_override if finance_override is defined else view.finance %}
 <section class="page-heading company-heading">
   <div>
-    <p class="small"><a href="/cabinet">← Мои компании</a></p>
+    <p class="small crumbs"><a href="/cabinet">← Мои компании</a></p>
     <h1>{{ view.title }}</h1>
     <p class="muted">ИНН {{ view.inn }}</p>
     {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
@@ -13,9 +13,6 @@
     {% if view.name_mismatch %}
       <div class="notice">ФИО в учётной записи не совпадает с реестром. Если вы меняли фамилию, напишите в поддержку и приложите документ.
         <div class="actions"><a class="button" href="/support?topic=name_correction">Написать в поддержку</a></div></div>
-    {% endif %}
-    {% if applications %}
-      <p class="small">Заявки по компании: {% for item in applications %}<a href="/applications/{{ item.application.id }}">{{ item.application.amount|money }} — {{ client_status[item.application.status].title }}</a>{% if not loop.last %}; {% endif %}{% endfor %}</p>
     {% endif %}
   </div>
 </section>

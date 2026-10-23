@@ -54,11 +54,75 @@
     askConfirm(form);
   });
 
-  // Уведомление скрывается через 5 секунд.
+  // Уведомление скрывается через 5 секунд или по крестику.
   function hideToasts() {
     document.querySelectorAll(".toast").forEach(function (toast) {
       setTimeout(function () { toast.remove(); }, 5000);
     });
+  }
+  document.addEventListener("click", function (event) {
+    var close = event.target.closest && event.target.closest(".toast-close");
+    if (close) { close.closest(".toast").remove(); }
+  });
+
+  // Ползунки: закрашенная часть дорожки до бегунка. Значение считает браузер, цвет задаёт переменная --fill.
+  function paintRange(input) {
+    var min = parseFloat(input.min || "0");
+    var max = parseFloat(input.max || "100");
+    var share = max > min ? ((parseFloat(input.value) - min) / (max - min)) * 100 : 0;
+    input.style.setProperty("--fill", Math.max(0, Math.min(100, share)) + "%");
+  }
+  function setupRanges() {
+    document.querySelectorAll('input[type="range"]').forEach(function (input) {
+      paintRange(input);
+      input.addEventListener("input", function () { paintRange(input); });
+    });
+  }
+
+  // Отметка нового ответа поддержки: кружок у вкладки и у новых сообщений в чате. Клиенту сервер говорит,
+  // когда поддержка писала в последний раз (/pulse), а «прочитано» помнит этот браузер.
+  var SEEN_KEY = "support-seen";
+  var seenBefore = "";
+  function readSeen() {
+    try { return window.localStorage.getItem(SEEN_KEY) || ""; } catch (error) { return ""; }
+  }
+  function writeSeen(value) {
+    try { if (value > readSeen()) { window.localStorage.setItem(SEEN_KEY, value); } } catch (error) { /* без памяти */ }
+  }
+  function markDot(link, on) {
+    if (!link) { return; }
+    link.classList.toggle("has-dot", on);
+    var label = link.querySelector("[data-dot-label]");
+    if (on && !label) {
+      label = document.createElement("span");
+      label.className = "sr-only";
+      label.setAttribute("data-dot-label", "");
+      label.textContent = " — есть новое";
+      link.appendChild(label);
+    } else if (!on && label) {
+      label.remove();
+    }
+  }
+  function chatOnScreen() {
+    var chat = document.getElementById("chat");
+    return chat && chat.hasAttribute("data-last-reply") && !document.hidden ? chat : null;
+  }
+  function applyPulse() {
+    var pulse = document.getElementById("pulse");
+    if (!pulse) { return; }
+    var reply = pulse.getAttribute("data-reply") || "";
+    var waiting = parseInt(pulse.getAttribute("data-waiting") || "0", 10);
+    markDot(document.querySelector('.bottom-nav a[href="/support"]'), Boolean(reply) && reply > readSeen() && !chatOnScreen());
+    markDot(document.querySelector('.bottom-nav a[href="/bank/support"]'), waiting > 0);
+  }
+  function markChatSeen() {
+    var chat = chatOnScreen();
+    if (!chat) { return; }
+    chat.querySelectorAll('.bubble[data-from="support"]').forEach(function (bubble) {
+      bubble.classList.toggle("is-new", Boolean(seenBefore) && bubble.getAttribute("data-at") > seenBefore);
+    });
+    writeSeen(chat.getAttribute("data-last-reply") || "");
+    applyPulse();
   }
 
   // Число вероятности плавно доходит до значения; один раз на значение.
@@ -79,16 +143,31 @@
     });
   }
 
+  // Ярлычок подсказки не должен выходить за край экрана: у небольшого элемента в правой половине он прижимается к его
+  // правому краю, а ширина ограничивается свободным местом.
+  function placeHints() {
+    var width = document.documentElement.clientWidth;
+    document.querySelectorAll("[data-hint]").forEach(function (element) {
+      var box = element.getBoundingClientRect();
+      var flip = box.left + box.width / 2 > width / 2 && box.width < width * 0.6;
+      element.toggleAttribute("data-hint-flip", flip);
+      var room = flip ? box.right - 10 : width - box.left - 10;
+      element.style.setProperty("--hint-w", Math.max(120, Math.min(440, room - 8)) + "px");
+    });
+  }
+
   // Подсказки для показа: переключатель есть только в режиме показа; выбор помнит браузер.
   function setupHints() {
     var toggle = document.querySelector("[data-hints-toggle]");
     if (!toggle) { return; }
     function apply(on) {
       document.body.classList.toggle("show-hints", on);
+      if (on) { placeHints(); }
       toggle.setAttribute("aria-pressed", on ? "true" : "false");
     }
-    var stored = false;
-    try { stored = window.localStorage.getItem("hints") === "1"; } catch (error) { stored = false; }
+    // По умолчанию включены: на показе они отмечают места, на которые стоит посмотреть. Выключенный выбор помнит браузер.
+    var stored = true;
+    try { stored = window.localStorage.getItem("hints") !== "0"; } catch (error) { stored = true; }
     apply(stored);
     toggle.addEventListener("click", function () {
       var on = !document.body.classList.contains("show-hints");
@@ -201,9 +280,40 @@
     });
   }
 
-  function refresh() { showCount(); hideToasts(); countUp(); }
-  document.addEventListener("htmx:afterSwap", refresh);
+  // Поле ввода чата: растёт по тексту, Enter отправляет, Shift+Enter переносит строку, выбранный файл виден в поле.
+  // На устройстве с сенсорным экраном (основной указатель — палец) Enter остаётся переносом строки.
+  function setupComposer() {
+    var form = document.querySelector("form.composer");
+    if (!form) { return; }
+    var text = form.elements.text;
+    var file = form.elements.file;
+    var label = form.querySelector("[data-file-name]");
+    function grow() {
+      text.style.height = "auto";
+      text.style.height = Math.min(text.scrollHeight, 160) + "px";
+    }
+    text.addEventListener("input", grow);
+    text.addEventListener("keydown", function (event) {
+      var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing || touch) { return; }
+      event.preventDefault();
+      if (text.value.trim() || (file && file.files.length)) { form.requestSubmit(); }
+    });
+    if (file && label) {
+      file.addEventListener("change", function () {
+        label.textContent = file.files.length ? file.files[0].name : "";
+        label.hidden = !file.files.length;
+      });
+    }
+    grow();
+  }
+
+  function refresh() { showCount(); hideToasts(); countUp(); applyPulse(); markChatSeen(); }
+  document.addEventListener("htmx:afterSwap", function () { refresh(); placeHints(); });
+  window.addEventListener("resize", placeHints);
+  document.addEventListener("visibilitychange", markChatSeen);
   document.addEventListener("DOMContentLoaded", function () {
-    refresh(); setupHints(); revealPasswords(); setupDemoLogin(); restoreScroll(); intro();
+    seenBefore = readSeen();
+    refresh(); setupHints(); setupRanges(); revealPasswords(); setupDemoLogin(); setupComposer(); restoreScroll(); intro();
   });
 })();

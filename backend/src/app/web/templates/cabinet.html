@@ -19,34 +19,36 @@
   <div class="actions"><a class="button secondary" href="/support">Написать в поддержку</a></div>
 </section>
 {% endfor %}
-{% if applications %}
-<section class="card">
-  <h2>Последние заявки</h2>
-  <ul class="clean">
-    {% for item in applications[:3] %}
-      {% set a = item.application %}
-      <li><a href="/applications/{{ a.id }}">{{ item.title }}: {{ a.amount|money }} на {{ a.term.value }} мес.</a>
-        <span class="badge {{ client_status[a.status].tone }}">{{ client_status[a.status].title }}</span></li>
-    {% endfor %}
-  </ul>
-  <p class="small"><a href="/applications">Все заявки →</a></p>
-</section>
-{% endif %}
 <section class="page-heading">
   <div>
-    <p class="eyebrow">Кабинет предпринимателя</p>
     <h1>Мои компании</h1>
     <p class="muted">Добавьте компанию по ИНН: данные подтянутся из реестра, вводить их заново не нужно.</p>
   </div>
   <a class="button" href="/companies/new">Добавить компанию</a>
 </section>
-<section class="hero">
+<section class="hero" data-shader="mesh" data-colors="#e3f4d7,#bde6a3,#a6dd88,#e6f6dc" data-speed="0.22" data-fps="15" data-distortion="0.85" data-swirl="0.35" data-pixels="100000">
   <div class="hero-copy">
     <p class="eyebrow">Кредит для бизнеса</p>
     <h2>Подберите условия для вашей компании</h2>
     <p>Заполните сведения о компании и посмотрите подходящие предложения.</p>
   </div>
-  <div class="hero-art" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div class="hero-art" aria-hidden="true">
+    <svg viewBox="0 0 270 220" focusable="false">
+      <defs><linearGradient id="leafA" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4fae3d"/><stop offset="1" stop-color="#9bdc7f"/></linearGradient><linearGradient id="leafB" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#3f9f3a"/><stop offset="1" stop-color="#86d16b"/></linearGradient></defs>
+      <path d="M128 238C136 168 120 104 150 10" stroke="#5f9c3e" stroke-width="5" stroke-linecap="round" fill="none"/>
+      <g transform="translate(130.6 175.6) rotate(49.9)"><path d="M0 0C-31.3 -18.4 -29.4 -64.4 0 -92.0C29.4 -64.4 31.3 -18.4 0 0z" fill="url(#leafA)"/><path d="M0 -2L0 -79.1" stroke="#ffffff" stroke-opacity=".38" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(130.6 154.6) rotate(-50.0)"><path d="M0 0C-29.9 -17.6 -28.2 -61.6 0 -88.0C28.2 -61.6 29.9 -17.6 0 0z" fill="url(#leafB)"/><path d="M0 -2L0 -75.7" stroke="#ffffff" stroke-opacity=".38" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(131.2 119.7) rotate(52.4)"><path d="M0 0C-28.6 -16.8 -26.9 -58.8 0 -84.0C26.9 -58.8 28.6 -16.8 0 0z" fill="url(#leafA)"/><path d="M0 -2L0 -72.2" stroke="#ffffff" stroke-opacity=".38" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(132.6 96.9) rotate(-45.0)"><path d="M0 0C-26.5 -15.6 -25.0 -54.6 0 -78.0C25.0 -54.6 26.5 -15.6 0 0z" fill="url(#leafB)"/><path d="M0 -2L0 -67.1" stroke="#ffffff" stroke-opacity=".38" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(137.0 63.1) rotate(59.8)"><path d="M0 0C-22.4 -13.2 -21.1 -46.2 0 -66.0C21.1 -46.2 22.4 -13.2 0 0z" fill="url(#leafA)"/><path d="M0 -2L0 -56.8" stroke="#ffffff" stroke-opacity=".38" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(141.1 42.6) rotate(-37.1)"><path d="M0 0C-20.4 -12.0 -19.2 -42.0 0 -60.0C19.2 -42.0 20.4 -12.0 0 0z" fill="url(#leafB)"/><path d="M0 -2L0 -51.6" stroke="#ffffff" stroke-opacity=".38" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(150.0 10.0) rotate(17.7)"><path d="M0 0C-25.2 -14.8 -23.7 -51.8 0 -74.0C23.7 -51.8 25.2 -14.8 0 0z" fill="url(#leafA)"/><path d="M0 -2L0 -63.6" stroke="#ffffff" stroke-opacity=".38" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>
+    </svg>
+  </div>
+</section>
+<section class="stats" aria-label="Сводка">
+  <div class="stat"><span>Компании</span><strong>{{ companies|length }}</strong></div>
+  <div class="stat"><span>Заявки</span><strong>{{ applications|length }}</strong></div>
 </section>
 <section class="section-heading"><h2>Ваши компании</h2><p class="muted">Состояние досье и готовность к подаче</p></section>
 <div class="company-list">
@@ -75,4 +77,20 @@
 </section>
 {% endfor %}
 </div>
+{% if companies %}
+<a class="add-company" href="/companies/new"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span><strong>Добавить компанию</strong><small>По ИНН: данные подтянутся из реестра</small></span></a>
+{% endif %}
+{% if applications %}
+<section class="card">
+  <h2>Последние заявки</h2>
+  <ul class="clean">
+    {% for item in applications[:3] %}
+      {% set a = item.application %}
+      <li><a href="/applications/{{ a.id }}">{{ item.title }}: {{ a.amount|money }} на {{ a.term.value }} мес.</a>
+        <span class="badge {{ client_status[a.status].tone }}">{{ client_status[a.status].title }}</span></li>
+    {% endfor %}
+  </ul>
+  <p class="small"><a href="/applications">Все заявки →</a></p>
+</section>
+{% endif %}
 {% endblock %}

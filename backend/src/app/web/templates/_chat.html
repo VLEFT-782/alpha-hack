@@ -1,15 +1,24 @@
-<section id="chat" class="card chat" {% if t.ticket.is_open %}hx-get="{{ base }}/chat" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
-  {% include "_presence.html" %}
+{% set replies = t.lines|selectattr('message.author_kind.value', 'equalto', 'support')|list %}
+<section id="chat" class="card chat{% if staff %} as-staff{% endif %}" {% if not staff %}data-last-reply="{% if replies %}{{ replies[-1].message.created_at.isoformat() }}{% endif %}" {% endif %}{% if t.ticket.is_open %}hx-get="{{ base }}/chat" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <header class="chat-head">
+    <span class="chat-avatar" aria-hidden="true"><svg class="icon"><use href="#i-{% if staff %}user{% else %}headset{% endif %}"/></svg></span>
+    <div class="chat-head-copy">
+      <strong>{% if staff %}{{ t.client.name.full }}{% else %}Поддержка Гамма Банка{% endif %}</strong>
+      {% include "_presence.html" %}
+    </div>
+  </header>
+  <div class="chat-thread">
   {% for line in t.lines %}
-    <div class="bubble {{ line.message.author_kind.value }}">
-      <p class="small muted">{{ line.author_label }} · {{ line.message.created_at|datetime_ru }}</p>
+    <div class="bubble {{ line.message.author_kind.value }}" data-from="{{ line.message.author_kind.value }}" data-at="{{ line.message.created_at.isoformat() }}">
+      <p class="bubble-meta">{{ line.author_label }} · {{ line.message.created_at|datetime_ru }}</p>
       {% if line.message.text %}<p>{{ line.message.text }}</p>{% endif %}
       {% if line.attachment %}<p class="small attach"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg> <a href="/attachments/{{ line.attachment.id }}">{{ line.attachment.filename }}</a> <span class="muted">({{ line.attachment.size|size }})</span></p>{% endif %}
     </div>
   {% else %}
-    <p class="muted">Сообщений пока нет.</p>
+    <p class="muted chat-empty">Сообщений пока нет.</p>
   {% endfor %}
   {% if not staff and t.ticket.is_open and t.lines|length == 1 %}
-    <p class="muted small">Сотрудник поддержки ответит здесь. Страницу можно не обновлять.</p>
+    <p class="muted small chat-note">Сотрудник поддержки ответит здесь. Страницу можно не обновлять.</p>
   {% endif %}
+  </div>
 </section>

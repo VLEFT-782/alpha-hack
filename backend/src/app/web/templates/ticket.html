@@ -2,7 +2,7 @@
 {% block title %}{{ t.ticket.subject }} · Гамма Банк{% endblock %}
 {% block content %}
 <section>
-  <p class="small">{% if staff %}<a href="/bank/support">← Очередь обращений</a>{% else %}<a href="/cabinet">← Кабинет</a>{% endif %}</p>
+  <p class="small crumbs">{% if staff %}<a href="/bank/support">← Очередь обращений</a>{% else %}<a href="/cabinet">← Кабинет</a>{% endif %}</p>
   <h1>{{ t.ticket.subject }}</h1>
   <p class="muted small">{{ topic_labels[t.ticket.topic] }} · открыто {{ t.ticket.created_at|datetime_ru }}
     · <span class="badge {% if t.ticket.is_open %}warn{% else %}ok{% endif %}">{% if t.ticket.is_open %}Открыто{% else %}Закрыто{% endif %}</span>
@@ -28,20 +28,18 @@
 {% include "_chat.html" %}
 
 {% if (not staff) or (t.ticket.is_open and t.ticket.assignee_id == user.id) %}
-<section class="card">
-  <form method="post" action="{{ base }}/messages" enctype="multipart/form-data">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="field">
-      <label for="text">Сообщение</label>
-      <textarea id="text" name="text" rows="3" maxlength="4000">{{ prefill or '' }}</textarea>
-    </div>
-    <div class="field">
-      <label for="file">Файл <span class="hint">(PDF, PNG или JPEG до 10 МиБ)</span></label>
-      <input id="file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
-    </div>
-    <div class="actions"><button type="submit">Отправить</button></div>
-  </form>
-</section>
+<form class="composer glass" method="post" action="{{ base }}/messages" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="composer-attach" for="file" title="Прикрепить файл"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">Файл (PDF, PNG или JPEG до 10 МиБ)</span></label>
+  <input id="file" name="file" type="file" class="sr-only" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+  <div class="composer-field">
+    <span class="composer-file" data-file-name hidden></span>
+    <label class="sr-only" for="text">Сообщение</label>
+    <textarea id="text" name="text" rows="1" maxlength="4000" placeholder="Напишите сообщение">{{ prefill or '' }}</textarea>
+  </div>
+  <button type="submit" class="composer-send" aria-label="Отправить"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
+</form>
+<p class="composer-hint small muted">Файл: PDF, PNG или JPEG до 10 МиБ. Enter отправляет, Shift+Enter переносит строку.</p>
 {% endif %}
 
 {% if staff and t.ticket.is_open and t.ticket.assignee_id == user.id %}

@@ -26,6 +26,7 @@ from app.application.support import (
     post_message,
     return_ticket,
     support_queue,
+    support_signal,
     take_ticket,
 )
 from app.application.throttle import Limited
@@ -53,6 +54,13 @@ router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
 NAME_SUBJECT = "Исправить ФИО"
 PREFILL_LIMIT = 400
+
+
+@router.get("/pulse", include_in_schema=False)
+def pulse(request: Request, deps: Deps, auth: Auth) -> HTMLResponse:
+    """Данные для кружка у вкладки поддержки; страница опрашивает раз в 15 секунд."""
+    context = page_context(auth, signal=support_signal(deps.rt, auth.user))
+    return render(deps, request, "_pulse.html", context)
 
 
 def _client_url(ticket_id: UUID) -> str:

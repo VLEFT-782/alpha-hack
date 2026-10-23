@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page-heading">
   <div>
-    <p class="small"><a href="/companies/{{ view.company_id }}">← {{ view.title }}</a></p>
+    <p class="small crumbs"><a href="/companies/{{ view.company_id }}">← {{ view.title }}</a></p>
     <h1>Подбор продукта</h1>
     {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
   </div>

@@ -3,7 +3,7 @@
 {% block content %}
 {% set a = card.application %}
 <section>
-  <p class="small"><a href="/bank/applications">← Очередь заявок</a> · <a href="/bank/applications/{{ a.id }}/trace" data-hint="trace" data-hint-text="Путь заявки: переходы, запросы к источникам, номера запросов">Путь заявки</a></p>
+  <p class="small crumbs"><a href="/bank/applications">← Очередь заявок</a> · <a href="/bank/applications/{{ a.id }}/trace" data-hint="trace" data-hint-text="Путь заявки: переходы, запросы к источникам, номера запросов">Путь заявки</a></p>
   <h1>{{ card.title }}</h1>
   <p class="muted small">ИНН {{ card.company.inn.value }} · подана {{ a.created_at|datetime_ru }}{% if card.client %} · заявитель {{ card.client.name.full }}, {{ card.client.email.value }}{% endif %}</p>
   {% if card.decided_label %}<p><span class="badge muted">{{ card.decided_label }}</span></p>{% endif %}

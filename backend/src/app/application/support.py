@@ -6,6 +6,7 @@
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime
 from uuid import UUID
 
 from app.application.audit import AuditDraft, actor_of, write_audit
@@ -93,6 +94,15 @@ class SupportQueue:
     waiting: tuple[SupportQueueItem, ...]
     mine: tuple[SupportQueueItem, ...]
     others: tuple[SupportQueueItem, ...]
+
+
+@value_object
+class SupportSignal:
+    """Для отметки у вкладки: клиенту — когда поддержка писала в последний раз, сотруднику — сколько
+    открытых обращений ждут его ответа. «Прочитано» помнит браузер клиента, на сервере его нет."""
+
+    last_reply_at: datetime | None
+    waiting: int
 
 
 @value_object
@@ -305,6 +315,32 @@ def post_message(
             _add_message(rt, repos, user, Post(ticket=current, text=text, upload=upload))
             return TicketSaved(ticket=current)
     return problem or Refused(reason=CHANGED_ELSEWHERE)
+
+
+def _client_spoke_last(repos: Repositories, ticket: Ticket) -> bool:
+    messages = repos.messages.list_for_ticket(ticket.id)
+    return bool(messages) and messages[-1].author_kind is AuthorKind.CLIENT
+
+
+def support_signal(rt: Runtime, user: User) -> SupportSignal:
+    """Данные для кружка у вкладки поддержки; кредитному специалисту отметка не нужна."""
+    with rt.storage.transaction() as repos:
+        if _is_support(user):
+            waiting = sum(
+                1
+                for ticket in repos.tickets.list_open()
+                if ticket.assignee_id in {None, user.id} and _client_spoke_last(repos, ticket)
+            )
+            return SupportSignal(last_reply_at=None, waiting=waiting)
+        if user.is_staff:
+            return SupportSignal(last_reply_at=None, waiting=0)
+        replies = [
+            message.created_at
+            for ticket in repos.tickets.list_for_user(user.id)
+            for message in repos.messages.list_for_ticket(ticket.id)
+            if message.author_kind is AuthorKind.SUPPORT
+        ]
+        return SupportSignal(last_reply_at=max(replies, default=None), waiting=0)
 
 
 def support_queue(rt: Runtime, staff: User) -> SupportQueue | Forbidden:
