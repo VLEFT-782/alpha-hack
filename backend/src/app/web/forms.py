@@ -2,14 +2,14 @@ from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
-from fastapi import File, Form, Query, UploadFile
+from fastapi import Depends, File, Form, Query, UploadFile
 
 from app.application.accounts import Password, RegistrationData
 from app.application.forms import RawCompanyDetails, RawFinanceForm
 from app.application.offers import NeedBounds, default_need
 from app.application.support import Upload
 from app.domain.base import InvariantError, value_object
-from app.domain.credit import NeedRequest
+from app.domain.credit import NeedRequest, Product
 from app.domain.identity import (
     Email,
     Inn,
@@ -20,8 +20,10 @@ from app.domain.identity import (
 )
 from app.domain.money import Money, TermMonths
 from app.domain.support import MAX_ATTACHMENT_BYTES
+from app.logic.offers import OfferFilter, OfferSort
 
 CHECKED = "on"
+SUITABLE_ONLY = "suitable"
 
 
 class FieldError(Exception):
@@ -244,6 +246,59 @@ def need_query(
     term: Annotated[str, Query()] = "",
 ) -> NeedQuery:
     return NeedQuery(amount=amount, term=term)
+
+
+@value_object
+class FilterQuery:
+    """Фильтры экрана подбора как пришли из адреса; разбирает `parse_offer_filter`."""
+
+    fit: str = ""
+    product: str = ""
+    max_payment: str = ""
+    sort: str = ""
+
+
+def filter_query(
+    fit: Annotated[str, Query()] = "",
+    product: Annotated[str, Query()] = "",
+    max_payment: Annotated[str, Query()] = "",
+    sort: Annotated[str, Query()] = "",
+) -> FilterQuery:
+    return FilterQuery(fit=fit, product=product, max_payment=max_payment, sort=sort)
+
+
+@value_object
+class OffersQuery:
+    need: NeedQuery
+    filters: FilterQuery
+
+
+def offers_query(
+    need: Annotated[NeedQuery, Depends(need_query)],
+    filters: Annotated[FilterQuery, Depends(filter_query)],
+) -> OffersQuery:
+    return OffersQuery(need=need, filters=filters)
+
+
+def parse_offer_filter(query: FilterQuery, products: tuple[Product, ...]) -> OfferFilter:
+    """Непонятное значение фильтра заменяется на «без фильтра», ошибку клиенту не показываем."""
+    known = {product.code for product in products}
+    try:
+        cap = Decimal(query.max_payment) if query.max_payment else None
+    except InvalidOperation:
+        cap = None
+    if cap is not None and (not cap.is_finite() or cap <= 0):
+        cap = None
+    try:
+        sort = OfferSort(query.sort) if query.sort else OfferSort.CATALOG
+    except ValueError:
+        sort = OfferSort.CATALOG
+    return OfferFilter(
+        suitable_only=query.fit == SUITABLE_ONLY,
+        product_code=query.product if query.product in known else "",
+        max_payment=cap,
+        sort=sort,
+    )
 
 
 def parse_need_tolerant(query: NeedQuery, bounds: NeedBounds) -> NeedRequest:

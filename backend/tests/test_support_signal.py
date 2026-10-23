@@ -4,7 +4,9 @@
 Сотруднику сообщает, сколько открытых обращений ждут его ответа.
 """
 
+import re
 from datetime import timedelta
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -118,3 +120,21 @@ def test_pulse_tells_support_how_many_wait(world: World) -> None:
     ticket(world, world.register())
     browser = staff_browser(world, UserRole.SUPPORT, SUPPORT_EMAIL)
     assert 'data-waiting="1"' in browser.client.get("/pulse").text
+
+
+def test_unread_dot_fades_once_the_reply_was_on_screen() -> None:
+    """Точка «новое» гаснет сама через несколько секунд просмотра (в браузере проверено)."""
+    static = Path(__file__).parents[1] / "src/app/web/static"
+    script = (static / "app.js").read_text()
+    styles = (static / "app.css").read_text()
+    assert "READ_AFTER_MS" in script
+    assert 'classList.remove("is-new")' in script
+    assert re.search(r"\.bubble::after \{[^}]*transition: opacity", styles)
+    assert ".bubble.is-new::after { opacity: 1" in styles
+
+
+def test_support_pulse_carries_when_the_client_wrote_last(world: World) -> None:
+    ticket(world, world.register())
+    browser = staff_browser(world, UserRole.SUPPORT, SUPPORT_EMAIL)
+    wrote = world.clock.now().isoformat()
+    assert f'data-client="{wrote}"' in browser.client.get("/pulse").text

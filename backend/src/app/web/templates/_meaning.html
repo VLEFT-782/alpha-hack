@@ -1,7 +1,7 @@
-<div class="meaning" data-hint="meaning" data-hint-text="Что условия значат для бизнеса клиента">
+<div class="meaning">
   <h3>Что это значит для вашего бизнеса</h3>
   <ul>
-    <li>Платёж <strong>{{ m.payment|money }}</strong> в месяц — {{ m.payment_share|share_text }} среднемесячной выручки.</li>
+    <li>Платёж <strong>{{ m.payment|money }}</strong> в месяц, это {{ m.payment_share|share_text }} среднемесячной выручки.</li>
     <li>После этого платежа и текущих платежей по кредитам остаётся {{ m.remaining|money }} выручки в месяц.</li>
     <li>Всего вы выплатите {{ m.total|money }}, из них проценты {{ m.overpayment|money }}.</li>
     {% if m.longer %}

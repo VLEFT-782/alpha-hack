@@ -81,16 +81,22 @@
 <a class="add-company" href="/companies/new"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span><strong>Добавить компанию</strong><small>По ИНН: данные подтянутся из реестра</small></span></a>
 {% endif %}
 {% if applications %}
-<section class="card">
+<section class="card recent">
   <h2>Последние заявки</h2>
-  <ul class="clean">
+  <ul class="recent-list">
     {% for item in applications[:3] %}
       {% set a = item.application %}
-      <li><a href="/applications/{{ a.id }}">{{ item.title }}: {{ a.amount|money }} на {{ a.term.value }} мес.</a>
-        <span class="badge {{ client_status[a.status].tone }}">{{ client_status[a.status].title }}</span></li>
+      <li>
+        <a class="recent-row{% if a.id in updated %} is-fresh{% endif %}" href="/applications/{{ a.id }}">
+          <span class="recent-icon" aria-hidden="true"><svg class="icon"><use href="#i-doc"/></svg></span>
+          <span class="recent-main"><strong>{{ item.title }}{% if a.id in updated %}<span class="fresh">Обновлено</span>{% endif %}</strong><span class="muted">{{ a.amount|money }} на {{ a.term.value }} мес.</span></span>
+          <span class="badge {{ client_status[a.status].tone }}">{{ client_status[a.status].title }}</span>
+          <svg class="icon recent-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+        </a>
+      </li>
     {% endfor %}
   </ul>
-  <p class="small"><a href="/applications">Все заявки →</a></p>
+  <a class="see-all" href="/applications">Все заявки <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
 </section>
 {% endif %}
 {% endblock %}

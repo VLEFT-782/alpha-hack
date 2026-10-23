@@ -14,7 +14,7 @@ const routes=[['home','Главная','home'],['companies','Компании','
 let page='home',loanSum=5000000,loanTerm=36,loanPurpose='Развитие бизнеса',filter='Все',selectedCompany=0,offersVisible=false,toastTimer;
 const rub=n=>new Intl.NumberFormat('ru-RU').format(n)+' ₽';
 const ml=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(n)+' млн ₽';
-function navigate(p){page=p;window.location.hash=p;render();window.scrollTo({top:0,behavior:'smooth'});} 
+function navigate(p){page=p;window.locat ion.hash=p;render();window.scrollTo({top:0,behavior:'smooth'});}
 function toast(message){const old=document.querySelector('.toast');if(old)old.remove();let el=document.createElement('div');el.className='toast';el.textContent=message;document.body.append(el);clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.remove(),3100)}
 function statusClass(s){return s==='Одобрена'?'ok':s==='Отклонена'?'bad':s==='Требует уточнения'?'warn':'pending'}
 function heading(title,subtitle,button=''){return `<div class="page-heading"><div><h1>${title}</h1>${subtitle?`<p class="muted">${subtitle}</p>`:''}</div>${button}</div>`}

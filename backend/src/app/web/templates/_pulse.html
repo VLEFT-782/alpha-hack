@@ -1,1 +1,1 @@
-<span id="pulse" hx-get="/pulse" hx-trigger="every 15s" hx-swap="outerHTML" data-reply="{% if signal.last_reply_at %}{{ signal.last_reply_at.isoformat() }}{% endif %}" data-waiting="{{ signal.waiting }}" hidden></span>
+<span id="pulse" hx-get="/pulse" hx-trigger="every 15s" hx-swap="outerHTML" data-reply="{% if signal.last_reply_at %}{{ signal.last_reply_at.isoformat() }}{% endif %}" data-waiting="{{ signal.waiting }}" data-client="{% if signal.last_client_at %}{{ signal.last_client_at.isoformat() }}{% endif %}" hidden></span>

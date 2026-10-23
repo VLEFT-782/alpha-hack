@@ -5,14 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6faf4">
   <title>{% block title %}Гамма Банк{% endblock %}</title>
+  <meta name="htmx-config" content='{"historyCacheSize":0,"scrollIntoViewOnBoost":false,"includeIndicatorStyles":false}'>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/inter-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="modulepreload" href="/static/vendor/paper-shaders/shader-mount.js">
+  <link rel="modulepreload" href="/static/vendor/paper-shaders/shaders/mesh-gradient.js">
+  <link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
   <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/app.js" defer></script>
-  <script src="/static/shaders.js" defer></script>
+  <script src="/static/app.js?v={{ asset_version }}" defer></script>
+  <script src="/static/shaders.js?v={{ asset_version }}" defer></script>
 </head>
-<body>
+<body hx-boost="true">
   <div class="backdrop" data-shader="mesh" data-colors="#e8f6df,#f6faf4,#d2eec3,#e0f5ea" data-speed="0.12" data-fps="12" data-distortion="0.9" data-swirl="0.3" data-pixels="120000" aria-hidden="true"></div>
   <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
     <defs>
@@ -36,17 +39,17 @@
     </defs>
   </svg>
   {% set path = request.url.path if request else '' %}
+  <div id="page" hx-history-elt>
   <header class="top glass">
     <div class="bar">
       <a class="brand" href="/">
-        <span class="brand-mark" aria-hidden="true">γ</span>
+        <svg class="brand-mark" viewBox="0 0 22 32" aria-hidden="true" focusable="false"><path d="M3.5 4.5c5.5 0 7.5 8 7.5 15M18.5 4.5C14 4.5 11.5 11 11 19.5M11 19.5v7.5c0 1.6-1 2.4-2.6 2.2"/></svg>
         <span class="brand-copy"><strong>Гамма Банк</strong><small>Бизнес</small></span>
       </a>
       {% if user %}
       <div class="top-right">
-        {% if demo_tools %}<button type="button" class="secondary hints-toggle" data-hints-toggle aria-pressed="false" title="Пометки у мест, на которые стоит посмотреть">Подсказки для показа</button>{% endif %}
         <span id="pulse" hx-get="/pulse" hx-trigger="load" hx-swap="outerHTML" hidden></span>
-        {% if user.role.value == 'client' %}<span id="updates" class="updates" hx-get="/updates" hx-trigger="load, every 15s" hx-swap="outerHTML"></span>{% endif %}
+        {% if user.role.value == 'client' %}{% with count = 0, initial = true %}{% include "_updates.html" %}{% endwith %}{% endif %}
         {% set name_parts = user.name.full.split() %}
         <span class="avatar" aria-hidden="true">{{ name_parts[0][:1] }}{% if name_parts|length > 1 %}{{ name_parts[1][:1] }}{% endif %}</span>
         <div class="user-copy"><strong>{{ user.name.full }}</strong><small>{% if user.role.value == 'client' %}Кабинет предпринимателя{% elif user.role.value == 'credit_officer' %}Кредитный специалист{% else %}Поддержка клиентов{% endif %}</small></div>
@@ -63,7 +66,7 @@
     {% block content %}{% endblock %}
   </main>
   <footer class="site-foot">
-    Гамма Банк · Бизнес — учебный прототип: данные синтетические, подписание и выдача смоделированы.
+    Гамма Банк · Бизнес: учебный прототип: данные синтетические, подписание и выдача смоделированы.
     <a href="/legal">Условия и обработка данных</a>
   </footer>
   {% if user %}
@@ -87,5 +90,6 @@
     </div>
   </nav>
   {% endif %}
+  </div>
 </body>
 </html>

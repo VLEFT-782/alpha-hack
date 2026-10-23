@@ -28,7 +28,8 @@
 {% include "_chat.html" %}
 
 {% if (not staff) or (t.ticket.is_open and t.ticket.assignee_id == user.id) %}
-<form class="composer glass" method="post" action="{{ base }}/messages" enctype="multipart/form-data">
+<div id="composer-error" aria-live="polite"></div>
+<form class="composer glass" method="post" action="{{ base }}/messages" enctype="multipart/form-data" hx-post="{{ base }}/messages" hx-encoding="multipart/form-data" hx-target="#chat" hx-swap="outerHTML" hx-disabled-elt="find .composer-send">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label class="composer-attach" for="file" title="Прикрепить файл"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg><span class="sr-only">Файл (PDF, PNG или JPEG до 10 МиБ)</span></label>
   <input id="file" name="file" type="file" class="sr-only" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
@@ -68,7 +69,7 @@
   <details>
     <summary>Журнал действий по обращению</summary>
     <ul class="clean small">
-      {% for e in t.history %}<li>{{ e.at|datetime_ru }} · {{ audit_labels[e.action] }}: {{ e.summary }}{% if e.reason %} — {{ e.reason }}{% endif %}</li>{% endfor %}
+      {% for e in t.history %}<li>{{ e.at|datetime_ru }} · {{ audit_labels[e.action] }}: {{ e.summary }}{% if e.reason %}. Основание: {{ e.reason }}{% endif %}</li>{% endfor %}
     </ul>
   </details>
 </section>

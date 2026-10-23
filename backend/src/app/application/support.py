@@ -99,10 +99,12 @@ class SupportQueue:
 @value_object
 class SupportSignal:
     """Для отметки у вкладки: клиенту — когда поддержка писала в последний раз, сотруднику — сколько
-    открытых обращений ждут его ответа. «Прочитано» помнит браузер клиента, на сервере его нет."""
+    открытых обращений ждут его ответа и когда клиент писал в последний раз. «Прочитано» помнит
+    браузер, на сервере его нет."""
 
     last_reply_at: datetime | None
     waiting: int
+    last_client_at: datetime | None = None
 
 
 @value_object
@@ -317,21 +319,27 @@ def post_message(
     return problem or Refused(reason=CHANGED_ELSEWHERE)
 
 
-def _client_spoke_last(repos: Repositories, ticket: Ticket) -> bool:
+def _client_spoke_last(repos: Repositories, ticket: Ticket) -> datetime | None:
+    """Когда клиент написал последним, если поддержка ему ещё не ответила."""
     messages = repos.messages.list_for_ticket(ticket.id)
-    return bool(messages) and messages[-1].author_kind is AuthorKind.CLIENT
+    if messages and messages[-1].author_kind is AuthorKind.CLIENT:
+        return messages[-1].created_at
+    return None
 
 
 def support_signal(rt: Runtime, user: User) -> SupportSignal:
     """Данные для кружка у вкладки поддержки; кредитному специалисту отметка не нужна."""
     with rt.storage.transaction() as repos:
         if _is_support(user):
-            waiting = sum(
-                1
+            spoke = [
+                at
                 for ticket in repos.tickets.list_open()
-                if ticket.assignee_id in {None, user.id} and _client_spoke_last(repos, ticket)
+                if ticket.assignee_id in {None, user.id}
+                and (at := _client_spoke_last(repos, ticket)) is not None
+            ]
+            return SupportSignal(
+                last_reply_at=None, waiting=len(spoke), last_client_at=max(spoke, default=None)
             )
-            return SupportSignal(last_reply_at=None, waiting=waiting)
         if user.is_staff:
             return SupportSignal(last_reply_at=None, waiting=0)
         replies = [

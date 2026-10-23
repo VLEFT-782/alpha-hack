@@ -12,7 +12,7 @@
     <div class="bubble {{ line.message.author_kind.value }}" data-from="{{ line.message.author_kind.value }}" data-at="{{ line.message.created_at.isoformat() }}">
       <p class="bubble-meta">{{ line.author_label }} · {{ line.message.created_at|datetime_ru }}</p>
       {% if line.message.text %}<p>{{ line.message.text }}</p>{% endif %}
-      {% if line.attachment %}<p class="small attach"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg> <a href="/attachments/{{ line.attachment.id }}">{{ line.attachment.filename }}</a> <span class="muted">({{ line.attachment.size|size }})</span></p>{% endif %}
+      {% if line.attachment %}<p class="small attach"><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg> <a href="/attachments/{{ line.attachment.id }}" hx-boost="false">{{ line.attachment.filename }}</a> <span class="muted">({{ line.attachment.size|size }})</span></p>{% endif %}
     </div>
   {% else %}
     <p class="muted chat-empty">Сообщений пока нет.</p>

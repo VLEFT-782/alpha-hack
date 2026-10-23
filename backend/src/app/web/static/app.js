@@ -5,6 +5,7 @@
 
   // Число непросмотренных обновлений в названии вкладки.
   var baseTitle = document.title.replace(/^\(\d+\)\s*/, "");
+  function rememberTitle() { baseTitle = document.title.replace(/^\(\d+\)\s*/, ""); }
   function showCount() {
     var node = document.getElementById("updates");
     var count = node ? parseInt(node.getAttribute("data-count") || "0", 10) : 0;
@@ -46,13 +47,15 @@
     dialog.showModal();
     cancel.focus();
   }
+  // Слушатель на захвате: форму отправляет htmx на самой форме, и без остановки он успел бы раньше диалога.
   document.addEventListener("submit", function (event) {
     var form = event.target;
     if (!form.hasAttribute || !form.hasAttribute("data-confirm") || confirmed.has(form)) { return; }
     if (typeof HTMLDialogElement === "undefined") { return; }
     event.preventDefault();
+    event.stopImmediatePropagation();
     askConfirm(form);
-  });
+  }, true);
 
   // Уведомление скрывается через 5 секунд или по крестику.
   function hideToasts() {
@@ -83,11 +86,16 @@
   // когда поддержка писала в последний раз (/pulse), а «прочитано» помнит этот браузер.
   var SEEN_KEY = "support-seen";
   var seenBefore = "";
-  function readSeen() {
-    try { return window.localStorage.getItem(SEEN_KEY) || ""; } catch (error) { return ""; }
+  var STAFF_SEEN_KEY = "support-queue-seen";
+  function readSeen(key) {
+    try { return window.localStorage.getItem(key || SEEN_KEY) || ""; } catch (error) { return ""; }
   }
-  function writeSeen(value) {
-    try { if (value > readSeen()) { window.localStorage.setItem(SEEN_KEY, value); } } catch (error) { /* без памяти */ }
+  function writeSeen(value, key) {
+    try { if (value > readSeen(key)) { window.localStorage.setItem(key || SEEN_KEY, value); } } catch (error) { /* без памяти */ }
+  }
+  // Сотрудник поддержки смотрит раздел обращений (очередь или чат): всё, что пришло к этому моменту, он видел.
+  function staffOnSupport() {
+    return !document.hidden && /^\/bank\/support(\/(?!lookup)|$)/.test(window.location.pathname);
   }
   function markDot(link, on) {
     if (!link) { return; }
@@ -97,7 +105,7 @@
       label = document.createElement("span");
       label.className = "sr-only";
       label.setAttribute("data-dot-label", "");
-      label.textContent = " — есть новое";
+      label.textContent = ", есть новое";
       link.appendChild(label);
     } else if (!on && label) {
       label.remove();
@@ -113,16 +121,36 @@
     var reply = pulse.getAttribute("data-reply") || "";
     var waiting = parseInt(pulse.getAttribute("data-waiting") || "0", 10);
     markDot(document.querySelector('.bottom-nav a[href="/support"]'), Boolean(reply) && reply > readSeen() && !chatOnScreen());
-    markDot(document.querySelector('.bottom-nav a[href="/bank/support"]'), waiting > 0);
+    // Кружок у «Обращений»: пришло новое сообщение клиента, которое сотрудник ещё не видел. Когда он открыл раздел, кружок гаснет
+    // и вернётся только от следующего сообщения клиента.
+    var lastClient = pulse.getAttribute("data-client") || "";
+    var viewing = staffOnSupport();
+    if (viewing && lastClient) { writeSeen(lastClient, STAFF_SEEN_KEY); }
+    markDot(document.querySelector('.bottom-nav a[href="/bank/support"]'), waiting > 0 && !viewing && lastClient > readSeen(STAFF_SEEN_KEY));
+  }
+  // Новые ответы поддержки светятся точкой, пока человек их читает, и через несколько секунд на экране становятся прочитанными:
+  // точка гаснет, и при следующем открытии чата (в том числе после перехода без перезагрузки) её уже нет.
+  var READ_AFTER_MS = 3000;
+  var readTimer = 0;
+  function markRead() {
+    readTimer = 0;
+    var chat = chatOnScreen();
+    if (!chat) { return; }
+    chat.querySelectorAll(".bubble.is-new").forEach(function (bubble) { bubble.classList.remove("is-new"); });
+    seenBefore = chat.getAttribute("data-last-reply") || seenBefore;
   }
   function markChatSeen() {
     var chat = chatOnScreen();
     if (!chat) { return; }
+    var fresh = 0;
     chat.querySelectorAll('.bubble[data-from="support"]').forEach(function (bubble) {
-      bubble.classList.toggle("is-new", Boolean(seenBefore) && bubble.getAttribute("data-at") > seenBefore);
+      var isNew = bubble.getAttribute("data-at") > seenBefore;
+      bubble.classList.toggle("is-new", isNew);
+      if (isNew) { fresh += 1; }
     });
     writeSeen(chat.getAttribute("data-last-reply") || "");
     applyPulse();
+    if (fresh && !readTimer) { readTimer = window.setTimeout(markRead, READ_AFTER_MS); }
   }
 
   // Число вероятности плавно доходит до значения; один раз на значение.
@@ -140,39 +168,6 @@
         if (progress < 1) { requestAnimationFrame(frame); }
       }
       requestAnimationFrame(frame);
-    });
-  }
-
-  // Ярлычок подсказки не должен выходить за край экрана: у небольшого элемента в правой половине он прижимается к его
-  // правому краю, а ширина ограничивается свободным местом.
-  function placeHints() {
-    var width = document.documentElement.clientWidth;
-    document.querySelectorAll("[data-hint]").forEach(function (element) {
-      var box = element.getBoundingClientRect();
-      var flip = box.left + box.width / 2 > width / 2 && box.width < width * 0.6;
-      element.toggleAttribute("data-hint-flip", flip);
-      var room = flip ? box.right - 10 : width - box.left - 10;
-      element.style.setProperty("--hint-w", Math.max(120, Math.min(440, room - 8)) + "px");
-    });
-  }
-
-  // Подсказки для показа: переключатель есть только в режиме показа; выбор помнит браузер.
-  function setupHints() {
-    var toggle = document.querySelector("[data-hints-toggle]");
-    if (!toggle) { return; }
-    function apply(on) {
-      document.body.classList.toggle("show-hints", on);
-      if (on) { placeHints(); }
-      toggle.setAttribute("aria-pressed", on ? "true" : "false");
-    }
-    // По умолчанию включены: на показе они отмечают места, на которые стоит посмотреть. Выключенный выбор помнит браузер.
-    var stored = true;
-    try { stored = window.localStorage.getItem("hints") !== "0"; } catch (error) { stored = true; }
-    apply(stored);
-    toggle.addEventListener("click", function () {
-      var on = !document.body.classList.contains("show-hints");
-      apply(on);
-      try { window.localStorage.setItem("hints", on ? "1" : "0"); } catch (error) { /* без памяти */ }
     });
   }
 
@@ -196,6 +191,23 @@
       wrap.appendChild(toggle);
     });
   }
+
+  // Частичный запрос (опрос, отправка в чат) никогда не вставляет в блок целую страницу: так бывает, если сервер ответил
+  // переходом на вход или страницей ошибки. Страницу в странице не показываем: открываем адрес ответа как обычную страницу.
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var detail = event.detail;
+    var text = detail.xhr && detail.xhr.responseText;
+    if (detail.boosted || typeof text !== "string" || !/<html[\s>]/i.test(text)) { return; }
+    detail.shouldSwap = false;
+    var address = detail.xhr.responseURL;
+    if (address && address !== window.location.href) { window.location.assign(address); }
+  });
+
+  // Опрос скрытой вкладки не нужен: страница обновится при возвращении, а сервер и браузер не работают впустую.
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    var trigger = event.detail.elt && event.detail.elt.getAttribute && event.detail.elt.getAttribute("hx-trigger");
+    if (document.hidden && trigger && trigger.indexOf("every") !== -1) { event.preventDefault(); }
+  });
 
   // Опрос не должен мигать: если ответ совпал с прошлым, блок не заменяется вовсе.
   var lastPolled = {};
@@ -244,8 +256,8 @@
       state = JSON.parse(sessionStorage.getItem(KEY) || "null");
       sessionStorage.removeItem(KEY);
     } catch (error) { state = null; }
-    if (!state || Date.now() - state.at > 15000 || state.pages.indexOf(location.pathname) === -1) { return; }
-    if (location.hash) { return; }
+    if (!state || Date.now() - state.at > 15000 || state.pages.indexOf(location.pathname) === -1) { return false; }
+    if (location.hash) { return false; }
     var behavior = document.documentElement.style;
     behavior.scrollBehavior = "auto";
     var problem = document.querySelector('.error[role="alert"], .field-error');
@@ -258,6 +270,7 @@
       window.scrollTo(0, state.y);
     }
     behavior.scrollBehavior = "";
+    return true;
   }
 
   // Появление страницы: один раз при открытии, не при обновлении опрашиваемых блоков.
@@ -308,12 +321,118 @@
     grow();
   }
 
+  // Лента чата прокручивается внутри себя. Новое сообщение (своё или чужое, пока вы внизу) показывает конец ленты,
+  // а если вы читали выше, при обновлении лента остаётся на том же месте.
+  var threadState = null;
+  function chatThread() { return document.querySelector("#chat .chat-thread"); }
+  function scrollChatToEnd() {
+    var thread = chatThread();
+    if (thread) { thread.scrollTop = thread.scrollHeight; }
+  }
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var detail = event.detail;
+    threadState = null;
+    if (!detail.shouldSwap || !detail.target || detail.target.id !== "chat") { return; }
+    var thread = detail.target.querySelector(".chat-thread");
+    if (!thread) { return; }
+    var config = detail.requestConfig || {};
+    threadState = {
+      top: thread.scrollTop,
+      atEnd: thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48,
+      own: Boolean(config.verb) && config.verb !== "get"
+    };
+  });
+  document.addEventListener("htmx:afterSwap", function () {
+    var thread = chatThread();
+    if (threadState && thread) { thread.scrollTop = threadState.atEnd || threadState.own ? thread.scrollHeight : threadState.top; }
+    threadState = null;
+  });
+
+  // После успешной отправки поле очищается; при ошибке (сервер отвечает текстом ошибки в другое место) текст остаётся.
+  document.addEventListener("htmx:afterRequest", function (event) {
+    var form = event.detail.elt;
+    if (!form || !form.classList || !form.classList.contains("composer")) { return; }
+    var failed = !event.detail.successful || event.detail.xhr.getResponseHeader("HX-Retarget");
+    var note = document.getElementById("composer-error");
+    if (failed) { return; }
+    if (note) { note.textContent = ""; }
+    form.reset();
+    var label = form.querySelector("[data-file-name]");
+    if (label) { label.textContent = ""; label.hidden = true; }
+    var text = form.elements.text;
+    if (text) { text.style.height = "auto"; text.focus(); }
+  });
+  function composerNote(message) {
+    var note = document.getElementById("composer-error");
+    if (!note) { return; }
+    var box = document.createElement("div");
+    box.className = "error";
+    box.setAttribute("role", "alert");
+    box.textContent = message;
+    note.replaceChildren(box);
+  }
+  document.addEventListener("htmx:responseError", function (event) {
+    var form = event.detail.elt;
+    if (form && form.classList && form.classList.contains("composer")) {
+      composerNote(event.detail.xhr.status === 429 ? "Слишком часто. Подождите немного и отправьте снова." : "Сообщение не отправилось. Обновите страницу и попробуйте ещё раз.");
+    }
+  });
+  document.addEventListener("htmx:sendError", function (event) {
+    var form = event.detail.elt;
+    if (form && form.classList && form.classList.contains("composer")) { composerNote("Нет связи с сервером. Сообщение осталось в поле, отправьте его снова."); }
+  });
+
+  // Переходы без перезагрузки: ссылки и формы идут через htmx (hx-boost на body), подменяется только блок #page.
+  // Фон на шейдерах, значки и скрипты остаются живыми. Ответ с ошибкой проверки (400, 409) тоже страница, её показываем.
+  var navigating = false;
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    if (!event.detail.boosted) { return; }
+    navigating = true;
+    window.setTimeout(function () { if (navigating) { document.documentElement.classList.add("is-loading"); } }, 150);
+  });
+  function navigationDone() { navigating = false; document.documentElement.classList.remove("is-loading"); }
+  document.addEventListener("htmx:afterRequest", function (event) { if (event.detail.boosted) { navigationDone(); } });
+  document.addEventListener("htmx:sendError", navigationDone);
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var detail = event.detail;
+    if (!detail.boosted) { return; }
+    var text = detail.xhr && detail.xhr.responseText;
+    var page = document.getElementById("page");
+    if (typeof text !== "string" || text.indexOf('id="page"') === -1 || !page) {
+      // Не страница (файл, пустой ответ): для перехода по ссылке открываем адрес обычным способом.
+      detail.shouldSwap = false;
+      var verb = detail.requestConfig && detail.requestConfig.verb;
+      if (verb === "get" && detail.pathInfo && detail.pathInfo.requestPath) { window.location.assign(detail.pathInfo.requestPath); }
+      return;
+    }
+    detail.shouldSwap = true;
+    detail.isError = false;
+    detail.target = page;
+    detail.selectOverride = "#page > *";
+    detail.swapOverride = "innerHTML";
+    lastPolled = {};
+  });
+
   function refresh() { showCount(); hideToasts(); countUp(); applyPulse(); markChatSeen(); }
-  document.addEventListener("htmx:afterSwap", function () { refresh(); placeHints(); });
-  window.addEventListener("resize", placeHints);
-  document.addEventListener("visibilitychange", markChatSeen);
-  document.addEventListener("DOMContentLoaded", function () {
+  // Всё, что оживляет только что появившуюся страницу: при первой загрузке и после каждого перехода без перезагрузки.
+  function pageReady() {
+    rememberTitle();
     seenBefore = readSeen();
-    refresh(); setupHints(); setupRanges(); revealPasswords(); setupDemoLogin(); setupComposer(); restoreScroll(); intro();
+    refresh(); setupRanges(); revealPasswords(); setupDemoLogin(); setupComposer(); scrollChatToEnd();
+  }
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (event.detail.boosted) { return; }
+    refresh();
+  });
+  document.addEventListener("htmx:afterSettle", function (event) {
+    var detail = event.detail;
+    if (!detail.boosted || !detail.target || detail.target.id !== "page") { return; }
+    pageReady();
+    if (!restoreScroll()) { window.scrollTo(0, 0); }
+  });
+  document.addEventListener("htmx:historyRestore", function () { pageReady(); });
+  document.addEventListener("visibilitychange", function () { applyPulse(); markChatSeen(); });
+  document.addEventListener("DOMContentLoaded", function () {
+    pageReady(); restoreScroll(); intro();
   });
 })();

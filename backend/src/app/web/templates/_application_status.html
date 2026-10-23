@@ -72,11 +72,11 @@
   </section>
 
   {% if v.progress and v.progress.history %}
-  <section class="card history" data-hint="history" data-hint-text="История заявки для клиента: только закрытый список действий">
+  <section class="card history">
     <h2>История заявки</h2>
     <ol class="timeline">
       {% for item in v.progress.history %}
-        <li><time>{{ item.at|datetime_ru }}</time> {{ item.text }}{% if item.detail %}<span class="muted small"> — {{ item.detail }}</span>{% endif %}</li>
+        <li><time>{{ item.at|datetime_ru }}</time> {{ item.text }}{% if item.detail %}<span class="muted small">. {{ item.detail }}</span>{% endif %}</li>
       {% endfor %}
     </ol>
   </section>
