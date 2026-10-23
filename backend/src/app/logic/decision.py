@@ -5,6 +5,7 @@
 """
 
 import math
+from dataclasses import replace
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 
@@ -249,3 +250,44 @@ def suggest_amount(product: Product, terms: Terms, monthly_revenue: Decimal) -> 
     if rounded < product.min_amount.amount:
         return None
     return Money(amount=rounded)
+
+
+def _decides_approve(
+    product: Product,
+    term: TermMonths,
+    amount: Decimal,
+    data: DecisionInput,
+) -> bool:
+    terms = terms_for(product, data.risk_points, Money(amount=amount), term)
+    return decide(replace(data, terms=terms)).outcome is AutoOutcome.APPROVE
+
+
+def instant_amount(  # noqa: PLR0913 — входы решения перечислены явно, как в DecisionInput
+    product: Product,
+    term: TermMonths,
+    risk_points: int,
+    monthly_revenue: Decimal,
+    *,
+    has_history: bool,
+    delinquencies: int,
+) -> Money | None:
+    """Сумма решения сразу: наибольшая сумма с шагом 10 000 ₽ в пределах продукта, которую
+    автоматическое решение одобрит. Считает тот же `decide`, поэтому не расходится с решением."""
+    if risk_points < product.min_score or monthly_revenue <= 0:
+        return None
+    lowest = terms_for(product, risk_points, product.min_amount, term)
+    data = DecisionInput(
+        product=product,
+        terms=lowest,
+        risk_points=risk_points,
+        monthly_revenue=monthly_revenue,
+        has_history=has_history,
+        delinquencies=delinquencies,
+    )
+    ceiling = suggest_amount(product, replace(lowest, amount=product.max_amount), monthly_revenue)
+    if ceiling is None or decide(data).outcome is not AutoOutcome.APPROVE:
+        return None
+    amount = ceiling.amount
+    while amount >= product.min_amount.amount and not _decides_approve(product, term, amount, data):
+        amount -= SUGGESTION_STEP
+    return Money(amount=amount) if amount >= product.min_amount.amount else None

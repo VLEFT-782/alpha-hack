@@ -369,11 +369,13 @@ def _client_move_in_transaction(
     return Moved(application=after)
 
 
-def withdraw_application(rt: Runtime, user: User, application_id: UUID) -> MoveResult:
+def withdraw_application(
+    rt: Runtime, user: User, application_id: UUID, *, summary: str = "Клиент отозвал заявку"
+) -> MoveResult:
     move = ClientMove(
         target=ApplicationStatus.WITHDRAWN,
         action=AuditAction.WITHDRAWN,
-        summary="Клиент отозвал заявку",
+        summary=summary,
         note=WITHDRAWN_NOTE,
     )
     return _client_move(rt, user, application_id, move)

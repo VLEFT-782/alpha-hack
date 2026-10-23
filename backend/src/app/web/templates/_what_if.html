@@ -1,0 +1,29 @@
+{% macro cell(now, then, fmt) -%}
+  {%- set a = now.amount if now is not none and now.amount is defined else now -%}
+  {%- set b = then.amount if then is not none and then.amount is defined else then -%}
+  {%- set tone = '' if a == b else ('up' if (b or 0) > (a or 0) else 'down') -%}
+  <td>{{ fmt(now) }}</td>
+  <td class="then {{ tone }}">{% if tone == 'up' %}<span aria-hidden="true">↑</span> {% elif tone == 'down' %}<span aria-hidden="true">↓</span> {% endif %}{{ fmt(then) }}</td>
+{%- endmacro %}
+{% macro money_or_dash(value) %}{% if value is none %}нет{% else %}{{ value|money }}{% endif %}{% endmacro %}
+{% macro plain(value) %}{{ value }}{% endmacro %}
+{% macro pct(value) %}{{ value }}%{% endmacro %}
+{% if misread %}<p class="notice small" role="status">Не поняли значение, посчитали по текущему.</p>{% endif %}
+{% if comparison %}
+  {% set n = comparison.now %}{% set t = comparison.then %}
+  <table class="compare">
+    <thead><tr><th></th><th>Сейчас</th><th>Если</th></tr></thead>
+    <tbody>
+      <tr><th>Подходящих продуктов на {{ need.amount|money }}</th>{{ cell(n.suitable, t.suitable, plain) }}</tr>
+      <tr><th>Наибольшая сумма на {{ need.term.value }} мес.</th>{{ cell(n.largest_fitting, t.largest_fitting, money_or_dash) }}</tr>
+      {% if n.probability is not none %}<tr><th>Вероятность одобрения</th>{{ cell(n.probability, t.probability, pct) }}</tr>{% endif %}
+      {% if n.probability is not none %}<tr><th>Решение сразу до</th>{{ cell(n.instant, t.instant, money_or_dash) }}</tr>{% endif %}
+    </tbody>
+  </table>
+  {% if comparison.gone %}<p class="small factor-change">Уйдёт из оценки: {{ comparison.gone|join('; ') }}.</p>{% endif %}
+  {% if comparison.added %}<p class="small factor-change">Появится в оценке: {{ comparison.added|join('; ') }}.</p>{% endif %}
+  {% if not comparison.gone and not comparison.added and n == t %}<p class="small muted">Измените значения выше — разница появится здесь.</p>{% endif %}
+{% else %}
+  <p class="muted small">Чтобы сравнить, нужна финансовая анкета.</p>
+{% endif %}
+<p class="small muted">Это расчёт по вашим данным, а не заявка: сведения о компании не меняются.</p>

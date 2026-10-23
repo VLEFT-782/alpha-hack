@@ -36,6 +36,13 @@ from app.application.runtime import Runtime
 from app.domain.base import InvariantError, value_object
 from app.domain.dossier import User
 from app.domain.identity import parse_email
+from app.logic.statement import (
+    StatementError,
+    decode_statement,
+    parse_statement,
+    sample_statement,
+    summarize,
+)
 from app.mocks.scenarios import SCENARIOS
 from app.web.deps import ClientAuth, Deps, check_csrf
 from app.web.forms import (
@@ -46,6 +53,7 @@ from app.web.forms import (
     FieldError,
     FinanceForm,
     InnForm,
+    StatementForm,
     consent_form,
     csrf_form,
     details_form,
@@ -53,10 +61,18 @@ from app.web.forms import (
     finance_form,
     inn_form,
     parse_inn_field,
+    read_statement,
+    statement_form,
 )
 from app.web.labels import MEMBER_LABELS
 from app.web.render import page_context, render
-from app.web.views import DetailsValues, FinanceValues, build_company_view
+from app.web.views import (
+    DetailsValues,
+    FinanceValues,
+    build_company_view,
+    revenue_bars,
+    statement_values,
+)
 
 router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
@@ -79,9 +95,10 @@ def _dossier(deps: Deps, auth: ClientAuth, company_id: UUID) -> Dossier:
 
 @value_object
 class PageProblem:
-    """Ошибка, с которой страница компании показывается заново."""
+    """С чем страница компании показывается заново: ошибка или подставленные значения формы
+    (тогда `message` пустое, например после разбора выписки)."""
 
-    message: str
+    message: str | None
     field: str
     status_code: int
     overrides: tuple[tuple[str, object], ...] = ()
@@ -266,6 +283,49 @@ def finance(
         return _company_page(deps, request, auth, dossier, problem)
     save_finance(deps.rt, auth.user, company_id, parsed)
     return RedirectResponse(_company_url(company_id), status_code=SEE_OTHER)
+
+
+@router.post("/companies/{company_id}/statement", include_in_schema=False)
+def statement(
+    request: Request,
+    deps: Deps,
+    auth: ClientAuth,
+    company_id: UUID,
+    form: Annotated[StatementForm, Depends(statement_form)],
+) -> Response:
+    """Выписка заполняет поля финансовой анкеты; сохраняет клиент обычной кнопкой."""
+    check_csrf(auth, form.csrf)
+    dossier = _dossier(deps, auth, company_id)
+    try:
+        text = decode_statement(read_statement(form.file))
+        summary = summarize(parse_statement(text), dossier.company.inn.value)
+    except StatementError as error:
+        problem = PageProblem(
+            message=error.message, field="statement", status_code=status.HTTP_400_BAD_REQUEST
+        )
+        return _company_page(deps, request, auth, dossier, problem)
+    values = statement_values(summary, build_company_view(dossier).finance)
+    extra = (
+        ("finance_override", values),
+        ("statement", summary),
+        ("bars", revenue_bars(summary)),
+    )
+    filled = PageProblem(message=None, field="", status_code=status.HTTP_200_OK, overrides=extra)
+    return _company_page(deps, request, auth, dossier, filled)
+
+
+@router.get("/companies/{company_id}/statement/sample", include_in_schema=False)
+def statement_sample(deps: Deps, auth: ClientAuth, company_id: UUID) -> Response:
+    """Синтетическая выписка для показа: ИНН этой компании, 24 месяца до сегодня."""
+    dossier = _dossier(deps, auth, company_id)
+    inn = dossier.company.inn.value
+    content = sample_statement(inn, deps.rt.clock.now().date())
+    disposition = f'attachment; filename="vypiska-{inn}.txt"'
+    return Response(
+        content=content,
+        media_type="text/plain; charset=windows-1251",
+        headers={"Content-Disposition": disposition},
+    )
 
 
 @router.post("/companies/{company_id}/consent", include_in_schema=False)

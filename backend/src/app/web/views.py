@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from datetime import date
 from decimal import Decimal
 from types import MappingProxyType
 from uuid import UUID
@@ -16,6 +17,7 @@ from app.domain.money import KOPECK, Money
 from app.logic.guidance import BusinessMeaning, PlanStep
 from app.logic.readiness import BlockerKind, ConsentState, SourceState
 from app.logic.snapshot import Snapshot
+from app.logic.statement import StatementSummary
 from app.web.labels import (
     CLIENT_STEPS,
     HISTORY_LABELS,
@@ -279,6 +281,7 @@ class ApplicationView:
     meaning: BusinessMeaning | None = None
     offer_meaning: BusinessMeaning | None = None
     progress: ClientProgress | None = None
+    instant: Money | None = None
 
     @property
     def a(self) -> Application:
@@ -356,6 +359,7 @@ def build_application_view(
     *,
     extended: bool,
     progress: ClientProgress | None = None,
+    instant: Money | None = None,
 ) -> ApplicationView:
     application = card.application
     offer = application.offer
@@ -382,4 +386,70 @@ def build_application_view(
         meaning=guide.meaning,
         offer_meaning=guide.offer_meaning,
         progress=progress,
+        instant=instant,
+    )
+
+
+MONTH_SHORT = ("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+MONTH_FULL = (
+    "январь",
+    "февраль",
+    "март",
+    "апрель",
+    "май",
+    "июнь",
+    "июль",
+    "август",
+    "сентябрь",
+    "октябрь",
+    "ноябрь",
+    "декабрь",
+)
+FULL_HEIGHT = 100
+
+
+@value_object
+class Bar:
+    """Столбик графика выручки: подпись месяца, сумма и высота в процентах от наибольшего."""
+
+    month: date
+    short: str
+    full: str
+    value: Money
+    height: int
+    labelled: bool
+
+
+def revenue_bars(summary: StatementSummary) -> tuple[Bar, ...]:
+    """Подписаны только наибольший и последний месяцы: остальное видно при наведении и в таблице."""
+    values = [money.amount for _month, money in summary.monthly_revenue]
+    top = max(values, default=Decimal(0))
+    peak = values.index(top) if top > 0 else -1
+    last = len(values) - 1
+    return tuple(
+        Bar(
+            month=month,
+            short=MONTH_SHORT[month.month - 1],
+            full=f"{MONTH_FULL[month.month - 1]} {month.year}",
+            value=money,
+            height=int(money.amount * FULL_HEIGHT / top) if top > 0 else 0,
+            labelled=index in {peak, last},
+        )
+        for index, (month, money) in enumerate(summary.monthly_revenue)
+    )
+
+
+def statement_values(summary: StatementSummary, current: FinanceValues) -> FinanceValues:
+    """Поля анкеты по выписке; налоговый долг и остаток долга выписка не знает — они прежние."""
+
+    def rubles(money: Money | None, fallback: str) -> str:
+        return str(int(money.amount)) if money is not None else fallback
+
+    return FinanceValues(
+        revenue=rubles(summary.revenue_12m, current.revenue),
+        previous=rubles(summary.revenue_previous_12m, current.previous),
+        tax_debt=current.tax_debt,
+        has_loans="yes" if summary.has_loans else "no",
+        payments=rubles(summary.monthly_loan_payments, "") if summary.has_loans else "",
+        balance=current.balance,
     )

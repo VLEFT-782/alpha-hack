@@ -28,11 +28,18 @@
         {% set steps = guides[verdict.product.code].steps if guides and verdict.product.code in guides else () %}
         {% if steps %}{% with items=steps, heading="Что можно сделать" %}{% include "_plan.html" %}{% endwith %}{% endif %}
       {% else %}
-        <span class="badge {% if view.can_submit %}ok{% else %}warn{% endif %}">Подходит{% if not view.can_submit %} (ориентировочно){% endif %}</span>
+        {% set fast = instant.get(verdict.product.code) if instant else none %}
+        <div class="badges">
+          <span class="badge {% if view.can_submit %}ok{% else %}warn{% endif %}">Подходит{% if not view.can_submit %} (ориентировочно){% endif %}</span>
+          {% if fast is not none and verdict.amount.amount <= fast.amount %}<span class="badge instant"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg>Решение сразу</span>{% endif %}
+        </div>
         <div class="numbers">
           <div><strong>{{ verdict.annual_rate|percent }}</strong>годовых</div>
           <div><strong>{{ verdict.monthly_payment|money }}</strong>в месяц</div>
         </div>
+        {% if fast is not none %}
+          <p class="instant-line small">Решение сразу — до {{ fast|money }} на {{ verdict.term.value }} мес.{% if verdict.amount.amount > fast.amount %} <a href="/companies/{{ view.company_id }}/offers?amount={{ fast.amount|int }}&amp;term={{ verdict.term.value }}">Выбрать {{ fast|money }}</a>{% endif %}</p>
+        {% endif %}
         {% if guides and verdict.product.code in guides and guides[verdict.product.code].meaning %}
           {% with m=guides[verdict.product.code].meaning %}{% include "_meaning.html" %}{% endwith %}
         {% endif %}

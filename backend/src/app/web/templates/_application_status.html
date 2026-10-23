@@ -26,6 +26,17 @@
       {% endif %}
     {% endif %}
     <p><strong>Что дальше:</strong> {{ v.status.next_step }}</p>
+    {% if v.instant %}
+      <div class="card instant-card" data-hint="instant" data-hint-text="Решение сразу: заменить ожидание специалиста заявкой на меньшую сумму">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg>Можно получить решение сразу</h2>
+        <p>Заявка на {{ v.a.amount|money }} ждёт специалиста. На {{ v.instant|money }} банк ответит сразу: отзовём эту заявку и подадим новую на {{ v.instant|money }} на {{ v.a.term.value }} мес.</p>
+        <form method="post" action="/applications/{{ v.a.id }}/instant" data-confirm="Отозвать заявку на {{ v.a.amount|money }} и подать новую на {{ v.instant|money }} на {{ v.a.term.value }} мес.? Решение по новой придёт сразу.">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="request_key" value="instant-{{ v.a.id }}">
+          <button type="submit">Подать на {{ v.instant|money }}</button>
+        </form>
+      </div>
+    {% endif %}
 
     {% if v.has_offer %}
       <h2>Банк предлагает</h2>

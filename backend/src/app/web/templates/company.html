@@ -8,7 +8,7 @@
     <p class="small"><a href="/cabinet">← Мои компании</a></p>
     <h1>{{ view.title }}</h1>
     <p class="muted">ИНН {{ view.inn }}</p>
-    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+    {% if error and error_field != 'statement' %}<div class="error" role="alert">{{ error }}</div>{% endif %}
     {% if not view.is_owner %}<div class="notice">Вы участник компании: данные можно смотреть и дополнять, а согласие на запрос в БКИ и заявку оформляет владелец.</div>{% endif %}
     {% if view.name_mismatch %}
       <div class="notice">ФИО в учётной записи не совпадает с реестром. Если вы меняли фамилию, напишите в поддержку и приложите документ.
@@ -104,6 +104,52 @@
 
 <section id="step-finance" class="card step-card {% if view.finance_filled %}done{% endif %}">
   <h2>4. Финансы</h2>
+  <div class="statement" data-hint="statement" data-hint-text="Анкета из выписки: цифры считаются из файла клиент-банка">
+    <div class="statement-head">
+      <span class="statement-ico" aria-hidden="true"><svg class="icon"><use href="#i-doc"/></svg></span>
+      <div>
+        <h3>Заполнить из выписки</h3>
+        <p class="small muted">Выгрузите выписку из клиент-банка в формате «1С: Предприятие» — посчитаем выручку и платежи по кредитам сами. Файл не сохраняется.</p>
+      </div>
+    </div>
+    {% if error and error_field == 'statement' %}<div class="error small" role="alert">{{ error }}</div>{% endif %}
+    <form method="post" action="/companies/{{ view.company_id }}/statement" enctype="multipart/form-data" class="statement-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input id="statement-file" name="file" type="file" accept=".txt,text/plain">
+      <button type="submit" class="secondary">Загрузить выписку</button>
+      <a class="small" href="/companies/{{ view.company_id }}/statement/sample">Скачать пример выписки для этой компании</a>
+    </form>
+    {% if statement %}
+      <div class="statement-result">
+        <p class="statement-title"><strong>По выписке</strong> <span class="muted small">{{ statement.period_start.strftime('%d.%m.%Y') }} — {{ statement.period_end.strftime('%d.%m.%Y') }}, {{ statement.months }} мес.</span></p>
+        {% if statement.revenue_12m is none %}<div class="notice small">Выписка за {{ statement.months }} мес.: для выручки за год нужна выписка хотя бы за 12 месяцев.</div>{% endif %}
+        <figure class="revenue-chart">
+          <figcaption class="small muted">Выручка по месяцам, ₽</figcaption>
+          <div class="rev-bars" role="img" aria-label="Выручка по месяцам за последние 12 месяцев">
+            {% for bar in bars %}
+              <div class="rev-slot" data-month="{{ bar.month.isoformat() }}" tabindex="0" style="--h: {{ bar.height }}%; --i: {{ loop.index0 }}">
+                <span class="rev-tip">{{ bar.full }}: {{ bar.value|money }}</span>
+                {% if bar.labelled %}<span class="rev-value">{{ (bar.value.amount / 1000)|round|int }} тыс.</span>{% endif %}
+                <span class="rev-bar"></span>
+                <span class="rev-month">{{ bar.short }}</span>
+              </div>
+            {% endfor %}
+          </div>
+          <details class="small"><summary>Таблица</summary>
+            <table class="queue"><tbody>{% for bar in bars %}<tr><td>{{ bar.full }}</td><td>{{ bar.value|money }}</td></tr>{% endfor %}</tbody></table>
+          </details>
+        </figure>
+        <dl class="facts small">
+          {% if statement.revenue_12m is not none %}<dt>Выручка за 12 месяцев</dt><dd>{{ statement.revenue_12m|money }}</dd>{% endif %}
+          {% if statement.revenue_previous_12m is not none %}<dt>За предыдущие 12 месяцев</dt><dd>{{ statement.revenue_previous_12m|money }}</dd>{% endif %}
+          <dt>Платежи по кредитам</dt><dd>{% if statement.has_loans %}{{ statement.monthly_loan_payments|money }} в месяц (среднее за 3 месяца){% else %}не найдены{% endif %}</dd>
+          <dt>Налоги и взносы</dt><dd>{{ statement.taxes|money }} за период — для сведения</dd>
+        </dl>
+        <p class="small muted">Не учли как выручку: {{ statement.excluded_count }} операций на сумму {{ statement.excluded_amount|money }} — свои переводы, кредиты, возвраты.</p>
+        <p class="success small">Поля ниже заполнены по выписке. Проверьте цифры и нажмите «Сохранить». Выписка не показывает налоговую задолженность{% if statement.has_loans %} и остаток долга по кредитам{% endif %} — укажите {% if statement.has_loans %}их{% else %}её{% endif %} сами.</p>
+      </div>
+    {% endif %}
+  </div>
   <form method="post" action="/companies/{{ view.company_id }}/finance">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="grid-2">
@@ -142,7 +188,9 @@
       </div>
       <div class="field">
         <label for="debt_balance">Остаток долга по кредитам, ₽</label>
-        <input id="debt_balance" name="debt_balance" type="text" inputmode="numeric" value="{{ f.balance }}">
+        {% set ask_balance = statement is defined and statement and statement.has_loans and not f.balance %}
+        <input id="debt_balance" name="debt_balance" type="text" inputmode="numeric" value="{{ f.balance }}"{% if ask_balance %} class="needs" autofocus aria-describedby="balance-note"{% endif %}>
+        {% if ask_balance %}<p id="balance-note" class="field-error">Укажите остаток долга: выписка его не показывает.</p>{% endif %}
         <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Общий долг показывает нагрузку на бизнес. Данные бюро могут прийти сами.</span></p>
       </div>
     </div>
