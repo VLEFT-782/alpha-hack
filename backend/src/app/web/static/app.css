@@ -5,6 +5,17 @@
    Цвет несёт смысл: зелёный для главного и успеха, янтарный для ожидания, красный для отказа.
    Движение только там, где оно объясняет состояние; эффекты на шейдерах необязательны (shaders.js). */
 
+/* Шрифт знака γ: настоящий Georgia, если он установлен (macOS, Windows), иначе Gelasio, близкий по форме.
+   Без этого на Linux подставляется случайный шрифт, и буква выглядит иначе. ADR-0024. */
+@font-face {
+  font-family: "Gamma Glyph";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: local("Georgia Bold"), local("Georgia-Bold"), url("/static/fonts/gelasio-wght.ttf") format("truetype");
+  unicode-range: U+03B3;
+}
+
 @font-face {
   font-family: "Inter";
   font-style: normal;
@@ -160,29 +171,15 @@ header.top a.brand {
   text-decoration: none;
 }
 
-/* Та же буква, что на странице входа (серебро на зелёном), но без шейдера: неподвижная, без переливов. */
+/* Та же буква, что на странице входа, но неподвижная, без фона и одного серебряного цвета. */
 .brand-mark {
-  display: grid;
   flex: none;
-  width: 42px;
-  height: 42px;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 13px;
-  background: linear-gradient(150deg, #43b230 0%, #279347 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 34px;
+  color: #a1ada6;
+  font-family: "Gamma Glyph", Georgia, "Times New Roman", serif;
+  font-size: 44px;
   font-weight: 700;
   line-height: 1;
-}
-.brand-mark::before {
-  content: "γ";
-  background: linear-gradient(160deg, #ffffff 0%, #e4ece6 38%, #ffffff 52%, #b8c9bc 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 1px 1px rgba(10, 60, 20, 0.35));
+  transform: translateY(-9px);
 }
 
 .brand-copy { display: flex; flex-direction: column; gap: 1px; line-height: 1.15; }
@@ -1149,7 +1146,7 @@ dialog.confirm .actions { justify-content: flex-end; margin-top: 0; }
   height: 132px;
   place-items: center;
   color: rgba(255, 255, 255, 0.9);
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: "Gamma Glyph", Georgia, "Times New Roman", serif;
   font-size: 120px;
   font-weight: 700;
   line-height: 1;

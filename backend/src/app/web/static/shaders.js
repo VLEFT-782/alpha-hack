@@ -49,7 +49,7 @@
     canvas.width = size;
     canvas.height = size;
     var ctx = canvas.getContext("2d");
-    var family = "Georgia, 'Times New Roman', serif";
+    var family = "'Gamma Glyph', Georgia, 'Times New Roman', serif";
     ctx.font = "700 400px " + family;
     var box = ctx.measureText(glyph);
     var width = box.actualBoundingBoxLeft + box.actualBoundingBoxRight;
@@ -198,7 +198,9 @@
       // Знак готовится после фона и после первой отрисовки страницы: обработка картинки тяжёлая и не должна мешать появлению входа.
       var logoSetup = logos.length
         ? new Promise(function (resolve) { window.setTimeout(resolve, 150); }).then(function () {
-            return Promise.all([import(VENDOR + "shaders/liquid-metal.js"), glyphUrl(logos[0].dataset.glyph || "γ")]);
+            var glyph = logos[0].dataset.glyph || "γ";
+            var fontReady = document.fonts && document.fonts.load ? document.fonts.load("700 400px 'Gamma Glyph'", glyph).catch(function () { return []; }) : Promise.resolve([]);
+            return Promise.all([import(VENDOR + "shaders/liquid-metal.js"), fontReady.then(function () { return glyphUrl(glyph); })]);
           }).then(function (pair) {
             return pair[0].toProcessedLiquidMetal(pair[1]).then(function (result) { return loadImage(URL.createObjectURL(result.pngBlob)); }).then(function (image) { return { metal: pair[0], image: image }; });
           })
