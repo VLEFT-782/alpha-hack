@@ -225,3 +225,11 @@ def test_staff_queue_counts_are_pills_not_text_in_brackets() -> None:
     page = officer.client.get("/bank/support").text
     assert 'class="count"' in page
     assert "Мои (" not in page
+
+
+def test_offer_parameters_card_does_not_stick_over_the_what_if_card() -> None:
+    """Параметры и «Что если» стоят в одной колонке: липкая карточка заезжала на соседнюю."""
+    css = (Path(__file__).parents[1] / "src/app/web/static/app.css").read_text()
+    rules = re.findall(r"\.offer-parameters\s*\{([^}]*)\}", css)
+    assert rules
+    assert not any("sticky" in rule or "fixed" in rule for rule in rules)

@@ -70,7 +70,7 @@
   --r-card: 20px;
   --r-row: 18px;
   --r-ctl: 10px;
-  --page: 1200px;
+  --page: 1120px;
   --gutter: 28px;
   --nav-h: 69px;
   --side: 0px;
@@ -430,7 +430,7 @@ input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; margin:
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
-.radio-row label:hover { border-color: #b4c8ae; }
+.radio-row label:hover { border-color: var(--line-strong); background: #fbfbfa; }
 .radio-row label:has(input:checked) { border-color: var(--green); background: var(--green-soft); }
 label:has(> input[type="checkbox"]) { display: flex; align-items: flex-start; gap: 12px; font-weight: 500; }
 
@@ -653,7 +653,7 @@ dl.facts, .facts { display: grid; grid-template-columns: minmax(140px, max-conte
 /* ---------- Подбор продукта ---------- */
 
 .offer-layout { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); align-items: start; gap: 18px; }
-.offer-parameters { position: sticky; top: 96px; padding: 25px; }
+.offer-parameters { padding: 25px; }
 .offer-side { display: grid; min-width: 0; gap: 16px; }
 .offer-parameters h2 { margin-bottom: 6px; }
 .offer-parameters > .muted { margin-bottom: 22px; }
@@ -1258,7 +1258,6 @@ body.intro main { animation: enter 0.3s ease-out both; }
   .company-open { margin-left: auto; }
   #progress { grid-template-columns: 1fr; }
   .offer-layout { grid-template-columns: 1fr; }
-  .offer-parameters { position: static; }
   .offer-card { grid-template-columns: 1fr; }
   .offer-card .numbers { gap: 24px; }
   .offer-card .numbers strong { font-size: 24px; }
@@ -1381,3 +1380,18 @@ input.needs { border-color: var(--green); box-shadow: 0 0 0 3px rgba(56, 162, 37
 .draft-head h2 { margin: 0; }
 .draft-text { margin-top: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: #ffffff; white-space: pre-line; }
 textarea.filled { animation: pulse 0.9s ease-out; border-color: var(--green); }
+
+/* Флажки и переключатели: без зелёного ореола при наведении и фокусе. */
+input[type="checkbox"]:focus, input[type="radio"]:focus { border-color: inherit; box-shadow: none; outline: none; }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 2px solid rgba(60, 64, 60, 0.45); outline-offset: 2px; }
+.radio-row label:has(input:focus-visible) { border-color: var(--line-strong); }
+
+/* Блок «Дополнительно» в финансовой анкете: две колонки, поля ввода на одной высоте. */
+.extra-finance { margin: 6px 0 20px; padding: 0 20px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: #ffffff; }
+.extra-finance > summary { padding: 14px 0; font-weight: 600; cursor: pointer; }
+.extra-finance[open] > summary { border-bottom: 1px solid var(--line-soft); }
+.extra-finance > .hint { margin: 14px 0 16px; max-width: 64ch; }
+.extra-finance .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; padding-bottom: 20px; }
+.extra-finance .field { display: grid; grid-template-rows: 1fr auto; gap: 6px; margin: 0; }
+.extra-finance .field > label { align-self: end; margin: 0; }
+@media (max-width: 640px) { .extra-finance .grid-2 { grid-template-columns: minmax(0, 1fr); } }

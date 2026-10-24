@@ -331,7 +331,7 @@ def statement_sample(deps: Deps, auth: ClientAuth, company_id: UUID) -> Response
     disposition = f'attachment; filename="vypiska-{inn}.txt"'
     return Response(
         content=content,
-        media_type="text/plain; charset=windows-1251",
+        media_type="text/plain; charset=utf-8",
         headers={"Content-Disposition": disposition},
     )
 

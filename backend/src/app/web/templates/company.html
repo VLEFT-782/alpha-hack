@@ -106,7 +106,7 @@
       <span class="statement-ico" aria-hidden="true"><svg class="icon"><use href="#i-doc"/></svg></span>
       <div>
         <h3>Заполнить из выписки</h3>
-        <p class="small muted">Выгрузите выписку из клиент-банка в формате «1С: Предприятие», посчитаем выручку и платежи по кредитам сами. Файл не сохраняется.</p>
+        <p class="small muted">Нужен текстовый файл «Экспорт в 1С» из вашего клиент-банка: раздел «Выписки», выписка по расчётному счёту за 12–24 месяца, формат «1С» (первая строка файла 1CClientBankExchange). По ней мы сами посчитаем выручку и платежи по кредитам. Файл не сохраняется. Нет под рукой файла? Скачайте пример ниже.</p>
       </div>
     </div>
     {% if error and error_field == 'statement' %}<div class="error small" role="alert">{{ error }}</div>{% endif %}
@@ -193,14 +193,14 @@
     </div>
     <details class="extra-finance"{% if f.expenses or f.active_loans or f.reserve or f.customer_share or f.supplier_share or f.import_share %} open{% endif %}>
       <summary>Дополнительно (необязательно)</summary>
-      <p class="hint">Чем больше вы расскажете, тем точнее специалист оценит заявку. Не знаете значение, оставьте поле пустым, мы не подставим ноль.</p>
+      <p class="hint">Чем больше вы расскажете, тем точнее специалист оценит заявку. Доли клиента и поставщика считайте от выручки и закупок за год. Не знаете значение, оставьте поле пустым: ноль мы не подставим.</p>
       <div class="grid-2">
         <div class="field">
           <label for="monthly_expenses">Расходы в месяц, ₽</label>
           <input id="monthly_expenses" name="monthly_expenses" type="text" inputmode="numeric" value="{{ f.expenses }}">
         </div>
         <div class="field">
-          <label for="active_loans">Сколько сейчас действующих кредитов</label>
+          <label for="active_loans">Действующих кредитов, шт.</label>
           <input id="active_loans" name="active_loans" type="text" inputmode="numeric" value="{{ f.active_loans }}">
         </div>
         <div class="field">
@@ -208,15 +208,15 @@
           <input id="cash_reserve" name="cash_reserve" type="text" inputmode="numeric" value="{{ f.reserve }}">
         </div>
         <div class="field">
-          <label for="customer_share">Доля крупнейшего клиента в выручке, %</label>
+          <label for="customer_share">Доля крупнейшего клиента, %</label>
           <input id="customer_share" name="customer_share" type="text" inputmode="numeric" value="{{ f.customer_share }}">
         </div>
         <div class="field">
-          <label for="supplier_share">Доля крупнейшего поставщика в закупках, %</label>
+          <label for="supplier_share">Доля крупнейшего поставщика, %</label>
           <input id="supplier_share" name="supplier_share" type="text" inputmode="numeric" value="{{ f.supplier_share }}">
         </div>
         <div class="field">
-          <label for="import_share">Доля импортных затрат, %</label>
+          <label for="import_share">Доля импорта в затратах, %</label>
           <input id="import_share" name="import_share" type="text" inputmode="numeric" value="{{ f.import_share }}">
         </div>
       </div>
