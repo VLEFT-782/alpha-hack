@@ -670,7 +670,7 @@ def test_req_fun_005_newest_application_across_all_companies(
 
 
 def test_req_fun_005_application_of_another_client_is_not_used(world: World) -> None:
-    other = register_without_patronymic(world)
+    other = world.register("other@example.ru")
     world.submit(other, world.onboard(other))
     client = world.register()
     support, ticket_id = taken(world, client)
