@@ -6,10 +6,21 @@ from typing import Literal
 from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import bank_api, client_api
+from app.application.system import system_state
 from app.application.worker import BackgroundWorker
 from app.domain.base import InvariantError, require, value_object
+from app.observability.http import (
+    Observer,
+    database_metrics,
+    request_id_of,
+    request_observer,
+    status_payload,
+)
+from app.observability.logs import BUFFER, configure_logging
+from app.observability.metrics import Metrics
 from app.settings import load_database_settings
 from app.storage.readiness import PostgresReadinessProbe, ReadinessProbe
 from app.web.deps import WebDeps
@@ -58,7 +69,11 @@ def _start(web: WebModule) -> None:
         web.worker.start()
 
 
-def create_app(probe: ReadinessProbe, web: WebModule | None = None) -> FastAPI:
+def create_app(
+    probe: ReadinessProbe, web: WebModule | None = None, metrics: Metrics | None = None
+) -> FastAPI:
+    metrics = metrics or Metrics()
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if web is not None:
@@ -79,6 +94,24 @@ def create_app(probe: ReadinessProbe, web: WebModule | None = None) -> FastAPI:
         redoc_url=None,
     )
 
+    observer = Observer(metrics=metrics, logs=BUFFER)
+    app.state.observer = observer
+    app.add_middleware(BaseHTTPMiddleware, dispatch=request_observer(observer))
+    _mount_diagnostics(app, probe, web, observer)
+    app.include_router(client_api.router)
+    app.include_router(bank_api.router)
+    app.add_exception_handler(InvariantError, _invariant_error)
+    app.add_exception_handler(Exception, _unexpected_error)
+    if web is not None:
+        mount_web(app, web.deps)
+    return app
+
+
+def _mount_diagnostics(
+    app: FastAPI, probe: ReadinessProbe, web: WebModule | None, observer: Observer
+) -> None:
+    """Проверки процесса и базы, метрики и состояние компонентов: без входа, только агрегаты."""
+
     @app.get("/health", summary="Доступность процесса", operation_id="health")
     def health() -> HealthResponse:
         return HealthResponse(status="ok")
@@ -95,12 +128,18 @@ def create_app(probe: ReadinessProbe, web: WebModule | None = None) -> FastAPI:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return ReadinessResponse(status="unavailable")
 
-    app.include_router(client_api.router)
-    app.include_router(bank_api.router)
-    app.add_exception_handler(InvariantError, _invariant_error)
-    if web is not None:
-        mount_web(app, web.deps)
-    return app
+    @app.get("/metrics", summary="Метрики процесса", operation_id="metrics")
+    def metrics_text() -> PlainTextResponse:
+        extra = database_metrics(web.deps.rt) if web is not None else []
+        return PlainTextResponse(
+            observer.metrics.render(extra), media_type="text/plain; version=0.0.4"
+        )
+
+    @app.get("/status", summary="Состояние компонентов", operation_id="status")
+    def component_status() -> JSONResponse:
+        if web is None:
+            return JSONResponse({"status": "ok", "components": []})
+        return JSONResponse(status_payload(system_state(web.deps.rt)))
 
 
 def _invariant_error(request: Request, error: Exception) -> Response:
@@ -110,7 +149,18 @@ def _invariant_error(request: Request, error: Exception) -> Response:
     return PlainTextResponse(f"Данные не прошли проверку: {error}", status.HTTP_400_BAD_REQUEST)
 
 
+def _unexpected_error(request: Request, _error: Exception) -> Response:
+    """Непредвиденная ошибка без веб-части: JSON с номером запроса, без сведений об исключении."""
+    request_id = request_id_of(request)
+    body = {"detail": "Внутренняя ошибка сервера", "request_id": request_id}
+    return JSONResponse(body, status.HTTP_500_INTERNAL_SERVER_ERROR, {"X-Request-Id": request_id})
+
+
 def build_app() -> FastAPI:
     from app.wiring import build_web_module  # noqa: PLC0415 — сборка зависит от окружения процесса
 
-    return create_app(PostgresReadinessProbe(load_database_settings()), build_web_module())
+    configure_logging()
+    metrics = Metrics()
+    return create_app(
+        PostgresReadinessProbe(load_database_settings()), build_web_module(metrics), metrics
+    )

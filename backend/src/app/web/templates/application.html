@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Заявка · Альфа Шанс{% endblock %}
+{% block title %}Заявка · Гамма Банк{% endblock %}
 {% block content %}
 <section>
   <p class="small"><a href="/companies/{{ v.company_id }}">← {{ v.title }}</a> · <a href="/cabinet">Мои заявки</a></p>
@@ -23,6 +23,16 @@
   </dl>
   {% if v.a.risk_reasons %}<p class="small muted">Что повлияло на оценку: {{ v.a.risk_reasons|join('; ') }}.</p>{% endif %}
 </section>
+
+{% if v.meaning %}
+<section class="card">
+  {% with m=v.meaning %}{% include "_meaning.html" %}{% endwith %}
+  {% if v.offer_meaning %}
+    <h3>Другие условия, которые предлагает банк</h3>
+    {% with m=v.offer_meaning %}{% include "_meaning.html" %}{% endwith %}
+  {% endif %}
+</section>
+{% endif %}
 
 <section class="card">
   <details>

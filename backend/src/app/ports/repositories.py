@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.audit import AuditEvent, AuditScope
+from app.domain.audit import AuditAction, AuditEvent, AuditScope, ChainLink
 from app.domain.base import value_object
 from app.domain.credit import Application, ApplicationStatus
 from app.domain.dossier import (
@@ -18,7 +18,9 @@ from app.domain.dossier import (
 )
 from app.domain.facts import Fact, SourceKind
 from app.domain.identity import Email, Inn, PersonName
+from app.domain.policy import PolicyStatus, PolicyVersion
 from app.domain.support import Attachment, AttachmentInfo, Message, Ticket
+from app.domain.system import Heartbeat, QueueStat
 
 
 class DuplicateError(Exception):
@@ -88,6 +90,10 @@ class SourceRequestRepository(Protocol):
 
     def find_latest(self, company_id: UUID, source: SourceKind) -> SourceRequest | None: ...
 
+    def list_for_company(self, company_id: UUID) -> tuple[SourceRequest, ...]:
+        """Все запросы к источникам по компании, сначала старые."""
+        ...
+
     def claim_due(
         self, now: datetime, lease_until: datetime, limit: int
     ) -> tuple[SourceRequest, ...]:
@@ -142,6 +148,54 @@ class AuditRepository(Protocol):
 
     def list_recent(self, scope: AuditScope, limit: int) -> tuple[AuditEvent, ...]: ...
 
+    def list_for_request(self, request_id: str) -> tuple[AuditEvent, ...]: ...
+
+    def last_hash(self) -> str | None: ...
+
+    def list_chain(self, after_seq: int, limit: int) -> tuple[ChainLink, ...]:
+        """Записи цепочки по порядку номера, начиная после `after_seq`."""
+        ...
+
+    def has_since(
+        self, application_id: UUID, actor_id: UUID, action: AuditAction, since: datetime
+    ) -> bool:
+        """Было ли такое действие этого исполнителя по заявке начиная с `since`."""
+        ...
+
+
+class HeartbeatRepository(Protocol):
+    def start(self, name: str, at: datetime) -> None:
+        """Отмечает запуск работника; число тактов и пауза сбрасываются."""
+        ...
+
+    def beat(self, name: str, at: datetime, error: str | None) -> None: ...
+
+    def set_paused(self, name: str, paused: bool) -> None: ...  # noqa: FBT001 — состояние, а не режим
+
+    def find(self, name: str) -> Heartbeat | None: ...
+
+
+class MonitorRepository(Protocol):
+    """Сводные величины для страницы системы и метрик: только чтение."""
+
+    def applications_by_status(self) -> tuple[tuple[str, int], ...]: ...
+
+    def source_queues(self) -> tuple[QueueStat, ...]: ...
+
+    def count_stuck(self, status: ApplicationStatus, updated_before: datetime) -> int: ...
+
+    def oldest_waiting_review(self) -> datetime | None: ...
+
+    def audit_by_action(self) -> tuple[tuple[str, int], ...]: ...
+
+
+class SeenRepository(Protocol):
+    def mark(self, user_id: UUID, application_id: UUID, status: str, at: datetime) -> None: ...
+
+    def statuses_for(self, user_id: UUID) -> tuple[tuple[UUID, str], ...]:
+        """Какой статус каждой заявки клиент видел последним."""
+        ...
+
 
 class TicketRepository(Protocol):
     def add(self, ticket: Ticket) -> None: ...
@@ -175,6 +229,37 @@ class AttachmentRepository(Protocol):
         ...
 
 
+class PolicyRepository(Protocol):
+    """Версии кредитной политики. Изменить можно только состояние, параметры неизменны."""
+
+    def add(self, version: PolicyVersion) -> None:
+        """DuplicateError, если появился бы второй черновик или вторая действующая версия."""
+        ...
+
+    def set_status(
+        self,
+        version_id: UUID,
+        status: PolicyStatus,
+        *,
+        activated_by: UUID | None = None,
+        activated_at: datetime | None = None,
+    ) -> None: ...
+
+    def find_by_id(self, version_id: UUID) -> PolicyVersion | None: ...
+
+    def find_by_number(self, number: int) -> PolicyVersion | None: ...
+
+    def active(self) -> PolicyVersion | None: ...
+
+    def draft(self) -> PolicyVersion | None: ...
+
+    def list_all(self) -> tuple[PolicyVersion, ...]:
+        """Все версии, новые первыми."""
+        ...
+
+    def next_number(self) -> int: ...
+
+
 @value_object
 class Repositories:
     """Все хранилища одной транзакции."""
@@ -192,9 +277,17 @@ class Repositories:
     tickets: TicketRepository
     messages: MessageRepository
     attachments: AttachmentRepository
+    heartbeats: HeartbeatRepository
+    monitor: MonitorRepository
+    seen: SeenRepository
+    policies: PolicyRepository
 
 
 class Storage(Protocol):
     def transaction(self) -> AbstractContextManager[Repositories]:
         """Одна транзакция: либо всё записано, либо ничего."""
+        ...
+
+    def wipe(self) -> None:
+        """Удаляет все данные (сброс демонстрации, ADR-0020)."""
         ...

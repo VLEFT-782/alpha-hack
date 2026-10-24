@@ -209,6 +209,23 @@ def list_invitations(rt: Runtime, user: User) -> tuple[Invitation, ...]:
         return tuple(invitation for invitation in found if invitation is not None)
 
 
+def list_pending_requests(rt: Runtime, user: User) -> tuple[Invitation, ...]:
+    """Запросы доступа, которые пользователь отправил и на которые владелец ещё не ответил."""
+    with rt.storage.transaction() as repos:
+        found = []
+        for membership in repos.companies.list_memberships(user.id):
+            company = repos.companies.find_by_id(membership.company_id)
+            if membership.status is MembershipStatus.REQUESTED and company is not None:
+                found.append(
+                    Invitation(
+                        membership=membership,
+                        company=company,
+                        title=f"Компания, ИНН {company.inn.value}",
+                    )
+                )
+        return tuple(found)
+
+
 def accept_invitation(rt: Runtime, user: User, company_id: UUID) -> Saved | Refused | NoAccess:
     answer = Answer(
         company_id=company_id,

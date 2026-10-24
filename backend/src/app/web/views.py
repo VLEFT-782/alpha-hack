@@ -1,15 +1,23 @@
+from collections.abc import Mapping
+from datetime import date
 from decimal import Decimal
+from types import MappingProxyType
 from uuid import UUID
 
 from app.application.dossier import Dossier
+from app.application.guidance import application_guide, offers_guides
+from app.application.offers import OffersUnavailable, OffersView
+from app.application.progress import ClientProgress
 from app.application.queries import ApplicationCard
 from app.domain.base import value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.facts import FactCode
 from app.domain.lifecycle import ActorKind, can_move, is_open
 from app.domain.money import KOPECK, Money
+from app.logic.guidance import BusinessMeaning, PlanStep
 from app.logic.readiness import BlockerKind, ConsentState, SourceState
 from app.logic.snapshot import Snapshot
+from app.logic.statement import StatementSummary
 from app.web.labels import (
     CLIENT_STEPS,
     HISTORY_LABELS,
@@ -206,6 +214,49 @@ class Step:
 
 
 @value_object
+class PlanItem:
+    """Шаг плана для страницы: текст и ссылка на подбор с подставленными суммой и сроком."""
+
+    text: str
+    href: str | None
+
+
+def plan_items(steps: tuple[PlanStep, ...], company_id: UUID) -> tuple[PlanItem, ...]:
+    return tuple(
+        PlanItem(
+            text=step.text,
+            href=(
+                f"/companies/{company_id}/offers"
+                f"?amount={int(step.target.amount.amount)}&term={step.target.term.value}"
+                if step.target is not None
+                else None
+            ),
+        )
+        for step in steps
+    )
+
+
+@value_object
+class OfferGuideView:
+    steps: tuple[PlanItem, ...]
+    meaning: BusinessMeaning | None
+
+
+def plan_guides(
+    result: OffersView | OffersUnavailable, company_id: UUID
+) -> Mapping[str, OfferGuideView]:
+    """Подсказки по карточкам продуктов экрана подбора; ключ — код продукта."""
+    if not isinstance(result, OffersView):
+        return MappingProxyType({})
+    return MappingProxyType(
+        {
+            code: OfferGuideView(steps=plan_items(guide.steps, company_id), meaning=guide.meaning)
+            for code, guide in offers_guides(result).items()
+        }
+    )
+
+
+@value_object
 class Totals:
     total: Money
     overpayment: Money
@@ -226,6 +277,11 @@ class ApplicationView:
     can_withdraw: bool
     is_owner: bool
     extended: bool
+    plan: tuple[PlanItem, ...] | None = None
+    meaning: BusinessMeaning | None = None
+    offer_meaning: BusinessMeaning | None = None
+    progress: ClientProgress | None = None
+    instant: Money | None = None
 
     @property
     def a(self) -> Application:
@@ -298,10 +354,18 @@ def product_title(products: tuple[Product, ...], code: str) -> str:
 
 
 def build_application_view(
-    card: ApplicationCard, products: tuple[Product, ...], *, extended: bool
+    card: ApplicationCard,
+    products: tuple[Product, ...],
+    *,
+    extended: bool,
+    progress: ClientProgress | None = None,
+    instant: Money | None = None,
 ) -> ApplicationView:
     application = card.application
     offer = application.offer
+    guide = application_guide(
+        application, next((p for p in products if p.code == application.product_code), None)
+    )
     return ApplicationView(
         application=application,
         company_id=card.company.id,
@@ -318,4 +382,74 @@ def build_application_view(
         and can_move(application.status, ApplicationStatus.WITHDRAWN, ActorKind.CLIENT),
         is_owner=card.is_owner,
         extended=extended,
+        plan=plan_items(guide.plan, card.company.id) if guide.plan is not None else None,
+        meaning=guide.meaning,
+        offer_meaning=guide.offer_meaning,
+        progress=progress,
+        instant=instant,
+    )
+
+
+MONTH_SHORT = ("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+MONTH_FULL = (
+    "январь",
+    "февраль",
+    "март",
+    "апрель",
+    "май",
+    "июнь",
+    "июль",
+    "август",
+    "сентябрь",
+    "октябрь",
+    "ноябрь",
+    "декабрь",
+)
+FULL_HEIGHT = 100
+
+
+@value_object
+class Bar:
+    """Столбик графика выручки: подпись месяца, сумма и высота в процентах от наибольшего."""
+
+    month: date
+    short: str
+    full: str
+    value: Money
+    height: int
+    labelled: bool
+
+
+def revenue_bars(summary: StatementSummary) -> tuple[Bar, ...]:
+    """Подписаны только наибольший и последний месяцы: остальное видно при наведении и в таблице."""
+    values = [money.amount for _month, money in summary.monthly_revenue]
+    top = max(values, default=Decimal(0))
+    peak = values.index(top) if top > 0 else -1
+    last = len(values) - 1
+    return tuple(
+        Bar(
+            month=month,
+            short=MONTH_SHORT[month.month - 1],
+            full=f"{MONTH_FULL[month.month - 1]} {month.year}",
+            value=money,
+            height=int(money.amount * FULL_HEIGHT / top) if top > 0 else 0,
+            labelled=index in {peak, last},
+        )
+        for index, (month, money) in enumerate(summary.monthly_revenue)
+    )
+
+
+def statement_values(summary: StatementSummary, current: FinanceValues) -> FinanceValues:
+    """Поля анкеты по выписке; налоговый долг и остаток долга выписка не знает — они прежние."""
+
+    def rubles(money: Money | None, fallback: str) -> str:
+        return str(int(money.amount)) if money is not None else fallback
+
+    return FinanceValues(
+        revenue=rubles(summary.revenue_12m, current.revenue),
+        previous=rubles(summary.revenue_previous_12m, current.previous),
+        tax_debt=current.tax_debt,
+        has_loans="yes" if summary.has_loans else "no",
+        payments=rubles(summary.monthly_loan_payments, "") if summary.has_loans else "",
+        balance=current.balance,
     )

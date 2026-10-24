@@ -2,6 +2,7 @@ from datetime import datetime
 from types import MappingProxyType
 from uuid import UUID
 
+from app.application.context import current_request_id
 from app.domain.audit import AuditAction, AuditEvent
 from app.domain.base import require, value_object
 from app.domain.dossier import User, UserRole
@@ -48,6 +49,9 @@ class AuditDraft:
     company_id: UUID | None = None
     ticket_id: UUID | None = None
     subject_user_id: UUID | None = None
+    from_status: str | None = None
+    to_status: str | None = None
+    rules_version: str | None = None
 
 
 def write_audit(
@@ -65,6 +69,10 @@ def write_audit(
         company_id=draft.company_id,
         ticket_id=draft.ticket_id,
         subject_user_id=draft.subject_user_id,
+        request_id=current_request_id(),
+        from_status=draft.from_status,
+        to_status=draft.to_status,
+        rules_version=draft.rules_version,
     )
     repos.audit.add(event)
     return event

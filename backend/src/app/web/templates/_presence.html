@@ -1,0 +1,7 @@
+{% if support_online is not none %}
+  {% if support_online > 0 %}
+    <p class="presence" data-presence="{{ support_online }}">Сейчас на связи: {{ support_online }} {% if support_online % 10 == 1 and support_online % 100 != 11 %}сотрудник{% elif support_online % 10 in (2, 3, 4) and not (support_online % 100 in (12, 13, 14)) %}сотрудника{% else %}сотрудников{% endif %} поддержки</p>
+  {% else %}
+    <p class="presence away" data-presence="0">Сейчас никого нет на связи: сообщение сохранится, мы ответим, как только вернёмся</p>
+  {% endif %}
+{% endif %}

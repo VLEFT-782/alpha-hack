@@ -37,6 +37,42 @@ STAFF = (
 )
 
 
+@value_object
+class DemoLogin:
+    """Строка на странице входа в режиме показа: кто это и чем войти."""
+
+    icon: str
+    title: str
+    hint: str
+    email: str
+    password: str
+
+
+DEMO_LOGINS = (
+    DemoLogin(
+        icon="user",
+        title="Предприниматель",
+        hint="Кабинет клиента: компании, заявки, чат поддержки",
+        email=DEMO_EMAIL,
+        password=DEMO_PASSWORD,
+    ),
+    DemoLogin(
+        icon="scale",
+        title="Кредитный специалист",
+        hint="Очередь заявок, решения, система насквозь",
+        email=OFFICER_EMAIL,
+        password=DEMO_PASSWORD,
+    ),
+    DemoLogin(
+        icon="headset",
+        title="Поддержка",
+        hint="Обращения клиентов, поиск запроса, журнал",
+        email=SUPPORT_EMAIL,
+        password=DEMO_PASSWORD,
+    ),
+)
+
+
 def ensure_demo_user(rt: Runtime) -> bool:
     """Заводит демо-клиента Анну; повторный вызов ничего не меняет."""
     data = RegistrationData(

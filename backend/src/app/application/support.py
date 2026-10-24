@@ -9,6 +9,7 @@ from dataclasses import replace
 from uuid import UUID
 
 from app.application.audit import AuditDraft, actor_of, write_audit
+from app.application.queries import list_applications
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.runtime import Runtime
 from app.domain.audit import AuditAction, AuditEvent
@@ -26,6 +27,7 @@ from app.domain.support import (
     TicketTopic,
     find_content_type,
 )
+from app.logic.drafts import DraftContext, compose_draft
 from app.ports.repositories import DuplicateError, Repositories
 
 UNSAFE_FILENAME = re.compile(r"[^\w\-. ()]")
@@ -483,3 +485,26 @@ def get_attachment(rt: Runtime, user: User, attachment_id: UUID) -> Attachment |
     if ticket is None or not _visible(user, ticket):
         return NoAccess()
     return attachment
+
+
+def support_draft(rt: Runtime, staff: User, ticket_id: UUID) -> str | None:
+    """Черновик ответа для сотрудника, который ведёт открытое обращение; ничего не сохраняет
+    (docs/features/support-draft/spec.md)."""
+    view = get_ticket(rt, staff, ticket_id)
+    if not _is_support(staff) or isinstance(view, NoAccess):
+        return None
+    ticket = view.ticket
+    if not ticket.is_open or ticket.assignee_id != staff.id:
+        return None
+    from_client = [line for line in view.lines if line.message.author_kind is AuthorKind.CLIENT]
+    latest = next(iter(list_applications(rt, view.client)), None)
+    context = DraftContext(
+        first_name=view.client.name.first_name,
+        patronymic=view.client.name.patronymic,
+        topic=ticket.topic,
+        client_attached_file=view.has_client_file,
+        last_client_text=from_client[-1].message.text if from_client else "",
+        application=latest.application if latest else None,
+        company_title=latest.title if latest else None,
+    )
+    return compose_draft(context)

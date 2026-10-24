@@ -14,7 +14,7 @@ from uuid import UUID
 from app.application.audit import SYSTEM, Actor, AuditDraft, actor_of, write_audit
 from app.application.common import find_active_membership
 from app.application.results import NoAccess, Refused
-from app.application.runtime import Runtime, WorkerRuntime
+from app.application.runtime import WORKER_NAME, Runtime, WorkerRuntime
 from app.domain.audit import AuditAction
 from app.domain.base import require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
@@ -22,6 +22,7 @@ from app.domain.dossier import MembershipRole, User
 from app.domain.lifecycle import can_move, is_open
 from app.logic.decision import (
     APPROVED_NOTE,
+    RULES_VERSION,
     WAIT_NOTE,
     AutoDecision,
     AutoOutcome,
@@ -101,6 +102,8 @@ def commit(repos: Repositories, ids: IdSource, actor: Actor, change: Change) -> 
     if not repos.applications.save(after, before.version):
         return False
     audit = replace(change.audit, application_id=after.id, company_id=after.company_id)
+    if moved:
+        audit = replace(audit, from_status=before.status.value, to_status=after.status.value)
     write_audit(repos, ids, after.updated_at, actor, audit)
     return True
 
@@ -148,6 +151,7 @@ def _decide(rt: WorkerRuntime, repos: Repositories, application: Application) ->
         action=AuditAction.AUTO_DECISION,
         summary=summary,
         reason="; ".join(decision.bank_reasons),
+        rules_version=RULES_VERSION,
     )
     return commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
 
@@ -243,11 +247,50 @@ def _disburse_next(rt: WorkerRuntime) -> bool:
         return False
 
 
+def _hand_over(rt: WorkerRuntime, repos: Repositories, application: Application) -> bool:
+    minutes = int(rt.ops.stuck_processing.total_seconds() // 60)
+    after = replace(
+        advance(application, rt.clock.now()),
+        status=ApplicationStatus.MANUAL_REVIEW,
+        probability=None,
+        client_note=WAIT_NOTE,
+    )
+    audit = AuditDraft(
+        action=AuditAction.STUCK_HANDED_OVER,
+        summary="Заявка передана специалисту: система не обработала её вовремя",
+        reason=f"Заявка не обработана автоматически за {minutes} мин.",
+    )
+    return commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
+
+
+def _watchdog_may_act(rt: WorkerRuntime, repos: Repositories) -> bool:
+    """Сторож действует, только если фон работает непрерывно дольше порога и не на паузе."""
+    beat = repos.heartbeats.find(WORKER_NAME)
+    if beat is None or beat.paused:
+        return False
+    return rt.clock.now() - beat.started_at >= rt.ops.stuck_processing
+
+
+def watchdog(rt: WorkerRuntime) -> int:
+    """Передаёт специалисту заявки, которые слишком долго «В обработке» (ADR-0020)."""
+    handed = 0
+    for _ in range(BATCH_SIZE):
+        with rt.storage.transaction() as repos:
+            if not _watchdog_may_act(rt, repos):
+                return handed
+            before = rt.clock.now() - rt.ops.stuck_processing
+            due = repos.applications.claim_due(ApplicationStatus.IN_PROCESSING, before, 1)
+            if not due or not _hand_over(rt, repos, due[0]):
+                return handed
+            handed += 1
+    return handed
+
+
 def process_applications(rt: WorkerRuntime) -> int:
     """Фоновый шаг: решение по новым заявкам и выдача по подписанным. Возвращает число переходов."""
     decided = sum(1 for _ in range(BATCH_SIZE) if _decide_next(rt))
     paid = sum(1 for _ in range(BATCH_SIZE) if _disburse_next(rt))
-    return decided + paid
+    return decided + paid + watchdog(rt)
 
 
 @value_object
@@ -326,11 +369,13 @@ def _client_move_in_transaction(
     return Moved(application=after)
 
 
-def withdraw_application(rt: Runtime, user: User, application_id: UUID) -> MoveResult:
+def withdraw_application(
+    rt: Runtime, user: User, application_id: UUID, *, summary: str = "Клиент отозвал заявку"
+) -> MoveResult:
     move = ClientMove(
         target=ApplicationStatus.WITHDRAWN,
         action=AuditAction.WITHDRAWN,
-        summary="Клиент отозвал заявку",
+        summary=summary,
         note=WITHDRAWN_NOTE,
     )
     return _client_move(rt, user, application_id, move)

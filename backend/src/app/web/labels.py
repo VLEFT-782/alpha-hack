@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from types import MappingProxyType
 
 from app.domain.audit import AuditAction
@@ -63,6 +63,11 @@ def tax_label(raw: str) -> str:
 def money_text(value: Money | Decimal | str) -> str:
     amount = value.amount if isinstance(value, Money) else Decimal(value)
     return format_money(Money(amount=amount))
+
+
+def share_text(share: Decimal) -> str:
+    """Доля выручки в процентах, целым числом: «27%»."""
+    return f"{(share * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)}%"
 
 
 def date_text(raw: str) -> str:
@@ -227,6 +232,10 @@ AUDIT_LABELS = MappingProxyType(
         AuditAction.MEMBER_INVITED: "Приглашение",
         AuditAction.INVITATION_ACCEPTED: "Приглашение принято",
         AuditAction.INVITATION_DECLINED: "Приглашение отклонено",
+        AuditAction.APPLICATION_VIEWED: "Сотрудник открыл заявку",
+        AuditAction.STUCK_HANDED_OVER: "Передана специалисту по таймауту",
+        AuditAction.DEMO_FAULT_CHANGED: "Сбой режима показа",
+        AuditAction.DEMO_RESET: "Сброс демонстрации",
     }
 )
 TOPIC_LABELS = MappingProxyType(
@@ -240,6 +249,29 @@ TOPIC_LABELS = MappingProxyType(
 def datetime_text(moment: datetime) -> str:
     """Время для показа: по Москве, без секунд."""
     return moment.astimezone(MOSCOW).strftime("%d.%m.%Y %H:%M")
+
+
+def time_text(moment: datetime) -> str:
+    """Время суток по Москве с секундами: «12:03:41»."""
+    return moment.astimezone(MOSCOW).strftime("%H:%M:%S")
+
+
+MINUTES_IN_HOUR = 60
+HOURS_IN_DAY = 24
+
+
+def duration_text(span: timedelta) -> str:
+    """Сколько прошло, коротко: «меньше минуты», «12 мин», «1 ч 5 мин», «2 дн. 3 ч»."""
+    minutes = int(span.total_seconds() // MINUTES_IN_HOUR)
+    if minutes < 1:
+        return "меньше минуты"
+    hours, rest = divmod(minutes, MINUTES_IN_HOUR)
+    if hours == 0:
+        return f"{rest} мин"
+    days, hours = divmod(hours, HOURS_IN_DAY)
+    if days == 0:
+        return f"{hours} ч {rest} мин" if rest else f"{hours} ч"
+    return f"{days} дн. {hours} ч" if hours else f"{days} дн."
 
 
 KILOBYTE = 1024

@@ -2,7 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse
 
 from app.application.applications import (
     ApplicationCreated,
@@ -14,20 +14,26 @@ from app.application.applications import (
 from app.application.dossier import Dossier, load_dossier, refresh_stale_sources
 from app.application.offers import OffersView, calculate_offers
 from app.application.results import NoAccess
+from app.application.throttle import submission_wait
+from app.application.whatif import current_what_if, instant_amounts, what_if
 from app.domain.base import value_object
 from app.domain.credit import NeedRequest
-from app.web.deps import ClientAuth, Deps, check_csrf
+from app.web.deps import ClientAuth, Deps, check_csrf, refuse_after
 from app.web.forms import (
     FieldError,
     NeedQuery,
     SubmissionForm,
+    WhatIfQuery,
     need_query,
     parse_need_strict,
     parse_need_tolerant,
+    parse_what_if,
     submission_form,
+    what_if_query,
 )
 from app.web.render import page_context, render
-from app.web.views import build_company_view
+from app.web.toasts import Toast, redirect_with_toast
+from app.web.views import build_company_view, plan_guides
 
 router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
@@ -44,14 +50,21 @@ def _offers_context(
     deps: Deps, auth: ClientAuth, dossier: Dossier, need: NeedRequest
 ) -> dict[str, object]:
     result = calculate_offers(deps.rt.products, dossier, need, deps.rt.clock.now().date())
+    current = current_what_if(dossier)
     return page_context(
         auth,
         view=build_company_view(dossier),
         offers=result if isinstance(result, OffersView) else None,
+        guides=plan_guides(result, dossier.company.id),
         need=need,
         bounds=deps.bounds,
         request_key=deps.rt.ids.new_token(),
         error=None,
+        instant=dict(instant_amounts(deps.rt, dossier, need.term)),
+        current=current,
+        change=current,
+        comparison=what_if(deps.rt, dossier, need, current),
+        misread=False,
     )
 
 
@@ -82,6 +95,31 @@ def offers_list(
     return render(deps, request, "_offers_list.html", _offers_context(deps, auth, dossier, need))
 
 
+@router.get("/companies/{company_id}/offers/what-if", include_in_schema=False)
+def offers_what_if(
+    request: Request,
+    deps: Deps,
+    auth: ClientAuth,
+    company_id: UUID,
+    values: Annotated[WhatIfQuery, Depends(what_if_query)],
+) -> HTMLResponse:
+    """Сравнение «сейчас → если»: ничего не сохраняет (docs/features/what-if/spec.md)."""
+    dossier = _dossier(deps, auth, company_id)
+    need = parse_need_tolerant(values.need, deps.bounds)
+    current = current_what_if(dossier)
+    parsed = parse_what_if(values, current)
+    context = page_context(
+        auth,
+        view=build_company_view(dossier),
+        need=need,
+        current=current,
+        change=parsed.change,
+        comparison=what_if(deps.rt, dossier, need, parsed.change),
+        misread=parsed.misread,
+    )
+    return render(deps, request, "_what_if.html", context)
+
+
 @router.post("/companies/{company_id}/applications", include_in_schema=False)
 def create_application(
     request: Request,
@@ -103,10 +141,11 @@ def create_application(
         need=need,
         request_key=form.request_key,
     )
+    refuse_after(submission_wait(deps.rt, auth.user, submission))
     result = submit_application(deps.rt, auth.user, submission)
     match result:
         case ApplicationCreated() | ApplicationExists():
-            return RedirectResponse(f"/applications/{result.application.id}", status_code=SEE_OTHER)
+            return redirect_with_toast(f"/applications/{result.application.id}", Toast.SUBMITTED)
         case SubmissionRefused():
             refusal = Refusal(reasons=result.reasons, need=need)
             return _refused(deps, request, auth, company_id, refusal)

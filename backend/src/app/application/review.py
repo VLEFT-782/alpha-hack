@@ -3,8 +3,10 @@
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from types import MappingProxyType
 from uuid import UUID
 
 from app.application.audit import AuditDraft, actor_of
@@ -19,19 +21,31 @@ from app.application.lifecycle import (
 )
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.runtime import Runtime
-from app.domain.audit import AuditAction, AuditEvent, AuditScope
+from app.domain.audit import (
+    AuditAction,
+    AuditEvent,
+    AuditScope,
+    Decider,
+    decided_by,
+    last_decision,
+)
 from app.domain.base import InvariantError, require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import Company, User, UserRole
 from app.domain.facts import FactCode
 from app.domain.money import Money, TermMonths, parse_money
 from app.logic.decision import (
+    RULES_VERSION,
     AutoDecision,
+    AutoOutcome,
+    RuleCheck,
     decide,
     decision_input,
+    explain,
     suggest_amount,
     terms_for,
 )
+from app.logic.opinion import DECIDED_STATUSES, Advice, Opinion, second_opinion
 from app.ports.repositories import Repositories
 
 QUEUE_LIMIT = 200
@@ -69,6 +83,8 @@ class QueueItem:
     title: str
     inn: str
     assignee_name: str | None
+    waiting_for: timedelta | None = None
+    overdue: bool = False
 
 
 @value_object
@@ -76,6 +92,11 @@ class ReviewQueue:
     waiting: tuple[QueueItem, ...]
     mine: tuple[QueueItem, ...]
     recent: tuple[QueueItem, ...]
+    review_sla: timedelta = timedelta(minutes=30)
+
+    @property
+    def overdue_count(self) -> int:
+        return sum(item.overdue for item in (*self.waiting, *self.mine))
 
 
 @value_object
@@ -97,6 +118,32 @@ class BankCard:
     monthly_revenue: Decimal
     suggestion: Money | None
     extended: bool = False
+    rules: tuple[RuleCheck, ...] = ()
+    rules_version: str | None = None
+    opinion: Opinion | None = None
+    opinion_titles: tuple[tuple[UUID, str], ...] = ()
+
+    @property
+    def decided_label(self) -> str | None:
+        """«Решено системой» или «Решено: ФИО» по последней записи решения в истории."""
+        found = last_decision(tuple(line.event for line in self.history))
+        if found is None:
+            return None
+        if decided_by(found) is Decider.SYSTEM:
+            return "Решено системой"
+        label = next(line.actor_label for line in self.history if line.event is found)
+        return f"Решено: {label}"
+
+    @property
+    def auto_event(self) -> AuditEvent | None:
+        return next(
+            (
+                line.event
+                for line in reversed(self.history)
+                if line.event.action is AuditAction.AUTO_DECISION
+            ),
+            None,
+        )
 
     @property
     def payment_share(self) -> Decimal | None:
@@ -135,13 +182,25 @@ def _user_label(repos: Repositories, user_id: UUID | None) -> str | None:
     return user.name.full if user else None
 
 
-def _item(repos: Repositories, application: Application) -> QueueItem:
+@value_object
+class QueueClock:
+    """Сейчас и норма рассмотрения: по ним считается, сколько заявка ждёт и не просрочена ли."""
+
+    now: datetime
+    sla: timedelta
+
+
+def _item(repos: Repositories, application: Application, clock: QueueClock) -> QueueItem:
     company = repos.companies.find_by_id(application.company_id)
+    waiting = application.status is ApplicationStatus.MANUAL_REVIEW
+    age = clock.now - application.created_at if waiting else None
     return QueueItem(
         application=application,
         title=company_title(application, company),
         inn=company.inn.value if company else "",
         assignee_name=_user_label(repos, application.assignee_id),
+        waiting_for=age,
+        overdue=age is not None and age > clock.sla,
     )
 
 
@@ -149,14 +208,16 @@ def review_queue(rt: Runtime, officer: User) -> ReviewQueue | Forbidden:
     """Очередь: заявки на ручном рассмотрении от старых к новым; мои; последние по всем статусам."""
     if not _is_officer(officer):
         return Forbidden()
+    clock = QueueClock(now=rt.clock.now(), sla=rt.ops.review_sla)
     with rt.storage.transaction() as repos:
         manual = repos.applications.list_by_status((ApplicationStatus.MANUAL_REVIEW,), QUEUE_LIMIT)
-        waiting = tuple(_item(repos, a) for a in manual if a.assignee_id is None)
-        mine = tuple(_item(repos, a) for a in manual if a.assignee_id == officer.id)
+        waiting = tuple(_item(repos, a, clock) for a in manual if a.assignee_id is None)
+        mine = tuple(_item(repos, a, clock) for a in manual if a.assignee_id == officer.id)
         recent = tuple(
-            _item(repos, a) for a in repos.applications.list_recent(ALL_STATUSES, QUEUE_LIMIT)
+            _item(repos, a, clock)
+            for a in repos.applications.list_recent(ALL_STATUSES, QUEUE_LIMIT)
         )
-    return ReviewQueue(waiting=waiting, mine=mine, recent=recent)
+    return ReviewQueue(waiting=waiting, mine=mine, recent=recent, review_sla=clock.sla)
 
 
 def _history(repos: Repositories, events: tuple[AuditEvent, ...]) -> tuple[HistoryLine, ...]:
@@ -176,6 +237,7 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
     # Правила автоматического решения и подсказка суммы нужны только расширенному режиму.
     manual = application.status is ApplicationStatus.MANUAL_REVIEW
     decision = decide(data) if data and rt.extended_process and manual else None
+    opinion = _opinion(repos, application) if manual else None
     suggestion = (
         suggest_amount(product, application.terms, revenue)
         if product and revenue > 0 and rt.extended_process
@@ -193,7 +255,57 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
         monthly_revenue=revenue,
         suggestion=suggestion,
         extended=rt.extended_process,
+        rules=explain(data) if data and rt.extended_process else (),
+        rules_version=RULES_VERSION if rt.extended_process else None,
+        opinion=opinion,
+        opinion_titles=_titles(repos, opinion),
     )
+
+
+DECIDED_LIMIT = 500
+ADVICE_TEXT = MappingProxyType(
+    {
+        Advice.APPROVE: "одобрить",
+        Advice.REJECT: "отказать",
+        Advice.COUNTER: "предложить другие условия",
+    }
+)
+OUTCOME_ADVICE = MappingProxyType(
+    {
+        OfficerOutcome.APPROVE: Advice.APPROVE,
+        OfficerOutcome.REJECT: Advice.REJECT,
+        OfficerOutcome.COUNTER: Advice.COUNTER,
+    }
+)
+
+
+def _opinion(repos: Repositories, application: Application) -> Opinion:
+    """Второе мнение по решённым заявкам банка (docs/features/second-opinion/spec.md)."""
+    decided = repos.applications.list_recent(DECIDED_STATUSES, DECIDED_LIMIT)
+    return second_opinion(application, decided)
+
+
+def _titles(repos: Repositories, opinion: Opinion | None) -> tuple[tuple[UUID, str], ...]:
+    if opinion is None:
+        return ()
+    return tuple(
+        (
+            n.application.id,
+            company_title(n.application, repos.companies.find_by_id(n.application.company_id)),
+        )
+        for n in opinion.nearest
+    )
+
+
+def _with_opinion(
+    change: Change | Refused, advice: Advice | None, outcome: OfficerOutcome
+) -> Change | Refused:
+    """К записи о решении добавляется, совпало ли оно с советом второго мнения."""
+    if isinstance(change, Refused) or advice is None or advice not in ADVICE_TEXT:
+        return change
+    verdict = "совпало" if OUTCOME_ADVICE[outcome] is advice else "не совпало"
+    summary = f"{change.audit.summary} · второе мнение: {ADVICE_TEXT[advice]}, {verdict}"
+    return replace(change, audit=replace(change.audit, summary=summary))
 
 
 def get_bank_card(
@@ -318,12 +430,16 @@ def decide_application(
 ) -> ReviewResult:
     """Ручное решение: одобрить, отказать или предложить другие условия. Повтор не дублирует."""
 
+    with rt.storage.transaction() as repos:
+        current = repos.applications.find_by_id(application_id)
+        advice = _opinion(repos, current).advice if current is not None else None
+
     def build(application: Application) -> Change | Refused:
         if application.status is not ApplicationStatus.MANUAL_REVIEW:
             return Refused(reason="Решение по заявке уже принято")
         if application.assignee_id != officer.id:
             return Refused(reason="Сначала возьмите заявку в работу")
-        return _decided(rt, application, decision)
+        return _with_opinion(_decided(rt, application, decision), advice, decision.outcome)
 
     return _apply(rt, officer, application_id, build)
 
@@ -346,9 +462,10 @@ def list_recent_applications(
     """Заявки в одном состоянии, сначала недавно изменённые (не больше QUEUE_LIMIT)."""
     if not _is_officer(officer):
         return Forbidden()
+    clock = QueueClock(now=rt.clock.now(), sla=rt.ops.review_sla)
     with rt.storage.transaction() as repos:
         return tuple(
-            _item(repos, a) for a in repos.applications.list_recent((status,), QUEUE_LIMIT)
+            _item(repos, a, clock) for a in repos.applications.list_recent((status,), QUEUE_LIMIT)
         )
 
 
@@ -390,3 +507,62 @@ def parse_officer_decision(raw: RawDecision) -> OfficerDecision:
     amount = parse_money(_amount_text(raw.amount))
     term = TermMonths(value=_whole_months(raw.term))
     return OfficerDecision(outcome=outcome, note=raw.note, amount=amount, term=term)
+
+
+STATUS_OF_OUTCOME = MappingProxyType(
+    {
+        AutoOutcome.APPROVE: ApplicationStatus.APPROVED.value,
+        AutoOutcome.REJECT: ApplicationStatus.REJECTED.value,
+        AutoOutcome.MANUAL: ApplicationStatus.MANUAL_REVIEW.value,
+    }
+)
+
+
+@value_object
+class Replay:
+    """Пересчёт автоматического решения по сохранённому снимку и сравнение с записанным."""
+
+    recorded_status: str | None
+    recomputed_status: str
+    recorded_version: str | None
+    current_version: str
+
+    @property
+    def matches(self) -> bool:
+        return self.recorded_status == self.recomputed_status
+
+    @property
+    def version_changed(self) -> bool:
+        return self.recorded_version is not None and self.recorded_version != self.current_version
+
+
+def _recompute(
+    rt: Runtime, application: Application, events: tuple[AuditEvent, ...]
+) -> Replay | Refused:
+    product = next((p for p in rt.products if p.code == application.product_code), None)
+    recorded = next((e for e in reversed(events) if e.action is AuditAction.AUTO_DECISION), None)
+    if product is None or recorded is None:
+        return Refused(reason="По этой заявке нет автоматического решения: пересчитывать нечего")
+    outcome = decide(decision_input(application, product)).outcome
+    return Replay(
+        recorded_status=recorded.to_status,
+        recomputed_status=STATUS_OF_OUTCOME[outcome],
+        recorded_version=recorded.rules_version,
+        current_version=RULES_VERSION,
+    )
+
+
+def replay_decision(
+    rt: Runtime, officer: User, application_id: UUID
+) -> Replay | NoAccess | Forbidden | Refused:
+    """Только расширенный режим: в режиме спецификации автоматических решений нет."""
+    if not _is_officer(officer):
+        return Forbidden()
+    if not rt.extended_process:
+        return Refused(reason=EXTENDED_ONLY)
+    with rt.storage.transaction() as repos:
+        application = repos.applications.find_by_id(application_id)
+        events = repos.audit.list_for_application(application_id) if application else ()
+    if application is None:
+        return NoAccess()
+    return _recompute(rt, application, events)

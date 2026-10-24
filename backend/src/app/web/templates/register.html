@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Регистрация · Альфа Шанс{% endblock %}
+{% block title %}Регистрация · Гамма Банк{% endblock %}
 {% block content %}
 <section class="card auth-card">
   <h1>Регистрация</h1>
-  <p class="muted">Шаг 1 из нескольких: расскажите о себе. Данные о компании подтянутся из реестра сами.</p>
+  <p class="muted">Шаг 1 из 5: расскажите о себе. Дальше компания, согласие на кредитную историю, финансы и подбор. Данные о компании подтянутся из реестра сами.</p>
   {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/register">
     <input type="hidden" name="form_token" value="{{ form_token }}">
@@ -22,7 +22,7 @@
       </div>
       <div class="field">
         <label for="phone">Телефон</label>
-        <input id="phone" name="phone" type="tel" value="{{ form.phone if form else '' }}" placeholder="+7 900 000-00-00" autocomplete="tel" required>
+        <input id="phone" name="phone" type="tel" value="{{ form.phone if form else '' }}" placeholder="Например, +7 900 123-45-67" autocomplete="tel" required>
         <div class="hint">Для связи. Код подтверждения мы не отправляем.</div>
       </div>
       <div class="field">
@@ -38,7 +38,7 @@
     <div class="field">
       <label>
         <input type="checkbox" name="consent" value="on" {% if form and form.consent == 'on' %}checked{% endif %} required>
-        Согласен на обработку персональных данных
+        <span>Согласен на обработку персональных данных на условиях <a href="/legal" target="_blank" rel="noopener">«Условия и обработка данных»</a></span>
       </label>
     </div>
     <div class="actions">

@@ -6,6 +6,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
+from app.application.accounts import AuthContext, find_auth
+from app.domain.base import InvariantError
+from app.observability.http import REQUEST_ID_HEADER, request_id_of
 from app.web import (
     application_routes,
     auth_routes,
@@ -13,8 +16,9 @@ from app.web import (
     company_routes,
     offer_routes,
     support_routes,
+    system_routes,
 )
-from app.web.deps import LoginRequired, WebDeps, WrongSection
+from app.web.deps import COOKIE_NAME, LoginRequired, WebDeps, WrongSection
 from app.web.render import STATIC_DIR, page_context, render
 
 HX_REQUEST = "HX-Request"
@@ -30,6 +34,7 @@ ERROR_TITLES = MappingProxyType(
         status.HTTP_403_FORBIDDEN: "Действие недоступно",
         status.HTTP_404_NOT_FOUND: "Не найдено",
         status.HTTP_413_CONTENT_TOO_LARGE: "Слишком большой файл",
+        status.HTTP_429_TOO_MANY_REQUESTS: "Слишком часто",
     }
 )
 MAX_BODY_BYTES = 11 * 1024 * 1024
@@ -48,15 +53,67 @@ def _wrong_section(request: Request, error: Exception) -> Response:
     return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
 
+def _error_page(request: Request, title: str, message: str, code: int) -> HTMLResponse:
+    deps = request.app.state.web
+    context = page_context(_known_user(request, deps), title=title, message=message)
+    page: HTMLResponse = render(deps, request, "error.html", context, code)
+    return page
+
+
+def _invalid_data(request: Request, error: Exception) -> Response:
+    """Данные не прошли проверку предметной области: API отвечает 422, страница — 400 с выходом."""
+    if request.url.path.startswith(API_PREFIX):
+        return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+    return _error_page(
+        request, "Данные не прошли проверку", str(error), status.HTTP_400_BAD_REQUEST
+    )
+
+
 def _http_error(request: Request, error: Exception) -> Response:
     if not isinstance(error, HTTPException):
         raise error
     if request.url.path.startswith(API_PREFIX):
         return JSONResponse({"detail": error.detail}, error.status_code, headers=error.headers)
-    deps = request.app.state.web
     title = ERROR_TITLES.get(error.status_code, "Что-то пошло не так")
-    context = page_context(None, title=title, message=str(error.detail))
-    page: HTMLResponse = render(deps, request, "error.html", context, error.status_code)
+    page = _error_page(request, title, str(error.detail), error.status_code)
+    for name, value in (error.headers or {}).items():
+        page.headers[name] = value
+    return page
+
+
+UNEXPECTED_MESSAGE = (
+    "Мы уже знаем об ошибке. Ваши данные сохранены: всё, что вы успели отправить, на месте. "
+    "Попробуйте обновить страницу или вернуться на главную."
+)
+
+
+def _known_user(request: Request, deps: WebDeps) -> AuthContext | None:
+    """Кто открыл страницу, если это можно выяснить: для ссылки в поддержку на странице ошибки."""
+    token = request.cookies.get(COOKIE_NAME)
+    try:
+        return find_auth(deps.rt, token) if token else None
+    except Exception:  # noqa: BLE001 — сбой базы не должен ломать страницу ошибки
+        return None
+
+
+def _unexpected_error(request: Request, _error: Exception) -> Response:
+    """Непредвиденная ошибка: страница с номером запроса, без сведений об исключении."""
+    request_id = request_id_of(request)
+    headers = {REQUEST_ID_HEADER: request_id}
+    if request.url.path.startswith(API_PREFIX) or not hasattr(request.app.state, "web"):
+        body = {"detail": "Внутренняя ошибка сервера", "request_id": request_id}
+        return JSONResponse(body, status.HTTP_500_INTERNAL_SERVER_ERROR, headers)
+    deps = request.app.state.web
+    context = page_context(
+        _known_user(request, deps),
+        title="Что-то пошло не так",
+        message=UNEXPECTED_MESSAGE,
+        request_id=request_id,
+    )
+    page: HTMLResponse = render(
+        deps, request, "error.html", context, status.HTTP_500_INTERNAL_SERVER_ERROR
+    )
+    page.headers[REQUEST_ID_HEADER] = request_id
     return page
 
 
@@ -64,7 +121,14 @@ async def _security_headers(request: Request, call_next: RequestResponseEndpoint
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
         # Тело больше разрешённого не принимается вовсе: файл до 10 МиБ плюс поля формы.
-        return PlainTextResponse("Файл больше 10 МиБ", status.HTTP_413_CONTENT_TOO_LARGE)
+        if request.url.path.startswith(API_PREFIX):
+            return PlainTextResponse("Файл больше 10 МиБ", status.HTTP_413_CONTENT_TOO_LARGE)
+        return _error_page(
+            request,
+            ERROR_TITLES[status.HTTP_413_CONTENT_TOO_LARGE],
+            "Файл больше 10 МиБ. Уменьшите его или пришлите частями.",
+            status.HTTP_413_CONTENT_TOO_LARGE,
+        )
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
@@ -80,8 +144,11 @@ def mount_web(app: FastAPI, deps: WebDeps) -> None:
     app.include_router(company_routes.router)
     app.include_router(offer_routes.router)
     app.include_router(application_routes.router)
+    app.include_router(system_routes.router)
     app.include_router(support_routes.router)
     app.include_router(bank_routes.router)
     app.add_exception_handler(LoginRequired, _login_required)
     app.add_exception_handler(WrongSection, _wrong_section)
     app.add_exception_handler(HTTPException, _http_error)
+    app.add_exception_handler(InvariantError, _invalid_data)
+    app.add_exception_handler(Exception, _unexpected_error)

@@ -24,7 +24,9 @@ class FakeProbe:
         return None
 
 
-def make_client(world: World, *, cookie_secure: bool = False) -> TestClient:
+def make_client(
+    world: World, *, cookie_secure: bool = False, raise_server_exceptions: bool = True
+) -> TestClient:
     deps = WebDeps(
         rt=world.rt,
         templates=make_templates(),
@@ -32,13 +34,17 @@ def make_client(world: World, *, cookie_secure: bool = False) -> TestClient:
         cookie_secure=cookie_secure,
     )
     app = create_app(FakeProbe(), WebModule(deps=deps))
-    return TestClient(app, follow_redirects=False)
+    return TestClient(app, follow_redirects=False, raise_server_exceptions=raise_server_exceptions)
 
 
 class Browser:
-    def __init__(self, world: World, *, cookie_secure: bool = False) -> None:
+    def __init__(
+        self, world: World, *, cookie_secure: bool = False, raise_server_exceptions: bool = True
+    ) -> None:
         self.world = world
-        self.client = make_client(world, cookie_secure=cookie_secure)
+        self.client = make_client(
+            world, cookie_secure=cookie_secure, raise_server_exceptions=raise_server_exceptions
+        )
 
     def csrf(self, path: str) -> str:
         found = CSRF_PATTERN.search(self.client.get(path).text)

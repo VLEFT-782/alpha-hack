@@ -1,11 +1,12 @@
 {% extends "base.html" %}
-{% block title %}{{ card.title }} · заявка · Альфа Шанс{% endblock %}
+{% block title %}{{ card.title }} · заявка · Гамма Банк{% endblock %}
 {% block content %}
 {% set a = card.application %}
 <section>
-  <p class="small"><a href="/bank/applications">← Очередь заявок</a></p>
+  <p class="small"><a href="/bank/applications">← Очередь заявок</a> · <a href="/bank/applications/{{ a.id }}/trace" data-hint="trace" data-hint-text="Путь заявки: переходы, запросы к источникам, номера запросов">Путь заявки</a></p>
   <h1>{{ card.title }}</h1>
   <p class="muted small">ИНН {{ card.company.inn.value }} · подана {{ a.created_at|datetime_ru }}{% if card.client %} · заявитель {{ card.client.name.full }}, {{ card.client.email.value }}{% endif %}</p>
+  {% if card.decided_label %}<p><span class="badge muted">{{ card.decided_label }}</span></p>{% endif %}
   {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
 </section>
 
@@ -39,6 +40,76 @@
   <p class="small">Среднемесячная выручка: {{ card.monthly_revenue|money }}{% if card.payment_share is not none %}; платёж — {{ card.payment_share|percent }} выручки{% endif %}.</p>
 </section>
 </div>
+
+{% if card.opinion %}{% set op = card.opinion %}{% set titles = dict(card.opinion_titles) %}
+<section class="card opinion" data-hint="opinion" data-hint-text="Второе мнение: похожие заявки, противоречия и совет">
+  <div class="opinion-head">
+    <span class="opinion-ico" aria-hidden="true"><svg class="icon"><use href="#i-scale"/></svg></span>
+    <div><h2>Второе мнение</h2><p class="small muted">По похожим заявкам банка и данным заявки. Совет не обязателен: решение за вами.</p></div>
+  </div>
+  <div class="opinion-advice {{ op.advice.value if op.advice else 'none' }}">
+    {% if op.advice %}
+      <strong>{{ {'approve': 'Одобрить', 'reject': 'Отказать', 'counter': 'Предложить другие условия', 'documents': 'Запросить документы'}[op.advice.value] }}</strong>
+      {% if op.confidence is not none %}<span class="opinion-confidence">уверенность {{ op.confidence }}%</span>{% endif %}
+    {% endif %}
+    <p class="small">{{ op.basis }}</p>
+  </div>
+  {% if op.contradictions or op.signals %}
+    <ul class="opinion-flags small">
+      {% for item in op.contradictions %}<li class="flag bad">{{ item }}</li>{% endfor %}
+      {% for item in op.signals %}<li class="flag warn">{{ item }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  <p class="small">Из {{ op.similar }} похожих заявок: одобрено {{ op.approved }}, отказ {{ op.rejected }}, другие условия {{ op.countered }}.</p>
+  {% if op.similar %}
+    <div class="opinion-split" aria-hidden="true">
+      <span class="ok" style="flex-grow: {{ op.approved }}"></span><span class="bad" style="flex-grow: {{ op.rejected }}"></span><span class="warn" style="flex-grow: {{ op.countered }}"></span>
+    </div>
+  {% endif %}
+  {% if op.nearest %}
+    <table class="queue small">
+      <thead><tr><th>Ближайшие</th><th>Сумма и срок</th><th>Оценка</th><th>Исход</th></tr></thead>
+      <tbody>
+      {% for n in op.nearest %}
+        <tr><td><a href="/bank/applications/{{ n.application.id }}">{{ titles.get(n.application.id, 'Заявка') }}</a></td>
+          <td>{{ n.application.amount|money }}, {{ n.application.term.value }} мес.</td>
+          <td>{{ n.application.risk_points }}</td>
+          <td><span class="badge {{ {'approved': 'ok', 'rejected': 'bad', 'counter': 'warn'}[n.outcome.value] }}">{{ {'approved': 'одобрено', 'rejected': 'отказ', 'counter': 'другие условия'}[n.outcome.value] }}</span></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card how-decided" data-hint="decision" data-hint-text="Как получено решение: правила по шагам и воспроизведение">
+  <h2>Как получено решение</h2>
+  {% if card.extended and card.rules %}
+    <p class="small muted">Версия правил: <code>{{ card.rules_version }}</code>{% if card.auto_event and card.auto_event.rules_version and card.auto_event.rules_version != card.rules_version %} · решение записано по версии <code>{{ card.auto_event.rules_version }}</code>{% endif %}. Входные данные — из снимка заявки ниже.</p>
+    <div class="table-scroll">
+      <table class="rules">
+        <thead><tr><th>Правило</th><th>Значение</th><th>Порог</th><th>Итог</th></tr></thead>
+        <tbody>
+        {% for rule in card.rules %}
+          <tr class="{% if rule.passed %}rule-ok{% else %}rule-fail{% endif %}">
+            <td>{{ rule.title }}</td><td>{{ rule.value }}</td><td>{{ rule.threshold }}</td>
+            <td>{% if rule.passed %}<span class="badge ok">выполнено</span>{% elif rule.fail_means.value == 'reject' %}<span class="badge bad">не выполнено → отказ</span>{% else %}<span class="badge warn">не выполнено → специалисту</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if card.auto_event %}
+      <form method="post" action="/bank/applications/{{ a.id }}/replay" hx-post="/bank/applications/{{ a.id }}/replay" hx-target="#replay-result" hx-swap="innerHTML">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="secondary">Воспроизвести решение</button>
+      </form>
+      <div id="replay-result" aria-live="polite"></div>
+    {% endif %}
+  {% else %}
+    <p class="small">Оценка риска {{ a.risk_points }} из 100 — справка для специалиста. Автоматических решений в этом режиме нет: решение принимает специалист.</p>
+  {% endif %}
+</section>
 
 {% if card.can_decide %}
 <section class="card">

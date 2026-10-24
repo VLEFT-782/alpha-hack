@@ -8,6 +8,7 @@ from fastapi.templating import Jinja2Templates
 from app.application.accounts import AuthContext, find_auth
 from app.application.offers import NeedBounds
 from app.application.runtime import Runtime
+from app.application.throttle import Limited, seconds_to_wait
 from app.domain.base import value_object
 from app.domain.dossier import User, UserRole
 
@@ -44,6 +45,8 @@ def require_auth(request: Request, deps: Deps) -> AuthContext:
     auth = find_auth(deps.rt, token) if token else None
     if auth is None:
         raise LoginRequired
+    if auth.user.role is UserRole.SUPPORT and deps.rt.presence is not None:
+        deps.rt.presence.touch(auth.user.id, deps.rt.clock.now())
     return auth
 
 
@@ -107,3 +110,21 @@ def check_form_token(request: Request, token: str) -> None:
     cookie = request.cookies.get(FORM_TOKEN_COOKIE, "")
     if not cookie or not hmac.compare_digest(cookie, token):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Страница устарела, обновите её")
+
+
+LIMIT_TEXT = "Слишком часто, попробуйте через минуту."
+
+
+def enforce_rate(rt: Runtime, user: User, action: Limited) -> None:
+    """Если лимит действия исчерпан, прерывает запрос ответом 429 с `Retry-After`."""
+    refuse_after(seconds_to_wait(rt, user, action))
+
+
+def refuse_after(wait: int | None) -> None:
+    """Ответ 429 с `Retry-After`, если нужно подождать."""
+    if wait is not None:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            LIMIT_TEXT,
+            headers={"Retry-After": str(wait)},
+        )

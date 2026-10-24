@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Система · Гамма Банк{% endblock %}
+{% block content %}
+<section class="page-heading" data-hint="system" data-hint-text="Страница системы: компоненты, очереди, сбои показа и их починка">
+  <div>
+    <h1>Система</h1>
+    <p class="muted">Состояние компонентов, очередей и нагрузки. Страница обновляется сама раз в 2 секунды. Устройство: docs/architecture/observability.md.</p>
+  </div>
+</section>
+{% include "_system_panel.html" %}
+
+<section class="card">
+  <h2>Целостность журнала аудита</h2>
+  <p class="muted small">Каждая запись хранит хэш предыдущей. Проверка пересчитывает всю цепочку по порядку.</p>
+  <form hx-post="/bank/system/chain" hx-target="#chain-result" hx-swap="innerHTML" method="post" action="/bank/system/chain">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="secondary">Проверить журнал</button>
+  </form>
+  <div id="chain-result" aria-live="polite"></div>
+</section>
+
+{% if demo_tools %}
+<section class="card" id="demo-tools">
+  <h2>Режим показа: сбои и сброс</h2>
+  <p class="muted small">Сбои действуют только на смоделированные источники и фоновую работу этого сервера, данные клиентов не меняются. Каждое действие записывается в журнал.</p>
+  {% for target, title in (('registry', 'Реестр'), ('bureau', 'БКИ')) %}
+  <form method="post" action="/bank/system/faults" class="actions inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="target" value="{{ target }}">
+    <strong>{{ title }}:</strong>
+    <button type="submit" name="mode" value="ok" class="secondary">работает</button>
+    <button type="submit" name="mode" value="slow" class="secondary">медленно</button>
+    <button type="submit" name="mode" value="down" class="secondary">недоступен</button>
+  </form>
+  {% endfor %}
+  <form method="post" action="/bank/system/faults" class="actions inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="target" value="worker">
+    <strong>Фоновая работа:</strong>
+    <button type="submit" name="mode" value="ok" class="secondary">работает</button>
+    <button type="submit" name="mode" value="down" class="secondary">пауза</button>
+  </form>
+  <form method="post" action="/bank/system/reset" data-confirm="Все данные демонстрации будут удалены, демо-учётки созданы заново, вам придётся войти снова. Журнал аудита будет очищен: в новом журнале останется запись о сбросе с числом удалённых записей. Продолжить?">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirm" value="yes">
+    <button type="submit" class="danger">Сбросить демонстрацию</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

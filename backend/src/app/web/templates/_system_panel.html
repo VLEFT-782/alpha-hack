@@ -1,0 +1,68 @@
+<div id="system-panel" hx-get="/bank/system/panel" hx-trigger="every 2s" hx-swap="outerHTML" hx-sync="this:replace">
+  <section class="card">
+    <h2>Общее состояние: <span class="badge {{ {'ok': 'ok', 'degraded': 'warn', 'down': 'bad'}[state.overall.value] }}">{{ overall }}</span></h2>
+    <div class="table-scroll">
+      <table class="queue">
+        <thead><tr><th>Компонент</th><th>Состояние</th><th>Причина</th><th>Последний успех</th></tr></thead>
+        <tbody>
+        {% for c in state.components %}
+          <tr data-component="{{ c.name }}" data-health="{{ c.health.value }}">
+            <td>{{ c.title }}</td>
+            <td><span class="badge {{ {'ok': 'ok', 'degraded': 'warn', 'down': 'bad'}[c.health.value] }}">{{ {'ok': 'работает', 'degraded': 'с перебоями', 'down': 'не работает'}[c.health.value] }}</span></td>
+            <td>{{ c.detail }}</td>
+            <td>{% if c.last_ok_at %}{{ c.last_ok_at|datetime_ru }}{% else %}<span class="muted">нет</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted ai-module" data-ai="{{ 'on' if state.ai_model else 'off' }}">ИИ-модуль: {% if state.ai_model %}настроен: модель <code>{{ state.ai_model }}</code>{% else %}не подключён — основной сценарий работает без него{% endif %}</p>
+  </section>
+
+  <div class="grid-2">
+    <section class="card">
+      <h2>Заявки и очереди</h2>
+      <p class="small muted">Заявки по состояниям</p>
+      <p>{% for name, count in state.applications %}<span class="badge muted">{{ name }}: {{ count }}</span> {% else %}<span class="muted">Заявок пока нет.</span>{% endfor %}</p>
+      <p class="small muted">Запросы к источникам</p>
+      <p>{% for q in state.queues %}<span class="badge muted">{{ 'реестр' if q.source.value == 'registry' else 'БКИ' }}: ждёт {{ q.depth }}</span> {% endfor %}</p>
+      <p class="small">
+        {% if state.review_waiting_seconds is none %}Свободных заявок у специалистов нет.
+        {% else %}Самая старая свободная заявка ждёт {{ (state.review_waiting_seconds // 60) }} мин.{% if state.review_overdue %} <span class="badge bad">дольше нормы</span>{% endif %}
+        {% endif %}
+      </p>
+    </section>
+    <section class="card">
+      <h2>Нагрузка за 5 минут</h2>
+      <dl class="facts">
+        <dt>Запросов</dt><dd>{{ load.requests }} ({{ load.per_minute }} в минуту)</dd>
+        <dt>Доля ошибок 5xx</dt><dd>{{ (load.error_share * 100)|round(1) }}%</dd>
+        <dt>Время ответа p50</dt><dd>{{ load.p50_ms }} мс</dd>
+        <dt>Время ответа p95</dt><dd>{{ load.p95_ms }} мс</dd>
+      </dl>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Последние предупреждения и ошибки</h2>
+    {% if problems %}
+    <div class="table-scroll">
+      <table class="queue">
+        <thead><tr><th>Время</th><th>Уровень</th><th>Номер запроса</th><th>Сообщение</th></tr></thead>
+        <tbody>
+        {% for p in problems %}
+          <tr>
+            <td>{{ p['at'][11:19] }}</td>
+            <td><span class="badge {{ 'bad' if p['level'] != 'WARNING' else 'warn' }}">{{ p['level'] }}</span></td>
+            <td>{{ p['request_id'] or '' }}</td>
+            <td>{{ (p['message'] or '')[:200] }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">Предупреждений и ошибок нет.</p>
+    {% endif %}
+  </section>
+</div>

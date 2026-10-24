@@ -1,0 +1,9 @@
+<div class="plan" data-hint="plan" data-hint-text="План действий: что сделать после отказа или сомнения">
+  <h3>{{ heading }}</h3>
+  <ul>
+    {% for item in items %}
+      <li>{{ item.text }}{% if item.href %} <a href="{{ item.href }}">Показать на экране подбора</a>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  <p class="small muted">Шаги — ориентир по вашим данным, а не обещание решения.</p>
+</div>

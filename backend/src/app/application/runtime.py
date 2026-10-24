@@ -1,7 +1,21 @@
 from app.domain.base import value_object
 from app.domain.credit import Product
+from app.domain.system import OpsConfig
 from app.ports.repositories import Storage
-from app.ports.services import BureauSource, Clock, IdSource, PasswordHasher, RegistrySource
+from app.ports.services import (
+    AiModel,
+    BureauSource,
+    Clock,
+    FaultControl,
+    IdSource,
+    PasswordHasher,
+    PresenceTracker,
+    RateLimiter,
+    RegistrySource,
+    SourceMonitor,
+)
+
+WORKER_NAME = "source-worker"
 
 
 @value_object
@@ -20,6 +34,12 @@ class Runtime:
     ids: IdSource
     products: tuple[Product, ...]
     extended_process: bool = False
+    ops: OpsConfig = OpsConfig()
+    monitor: SourceMonitor | None = None
+    faults: FaultControl | None = None
+    limiter: RateLimiter | None = None
+    presence: PresenceTracker | None = None
+    ai: AiModel | None = None
 
 
 @value_object
@@ -33,3 +53,5 @@ class WorkerRuntime:
     ids: IdSource
     products: tuple[Product, ...] = ()
     extended_process: bool = False
+    ops: OpsConfig = OpsConfig()
+    monitor: SourceMonitor | None = None

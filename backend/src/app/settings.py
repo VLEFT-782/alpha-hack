@@ -1,9 +1,11 @@
 import os
+from datetime import timedelta
 
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
 from app.domain.base import InvariantError, require, value_object
+from app.domain.system import OpsConfig
 
 DATABASE_DRIVER = "postgresql+psycopg"
 CONFIGURATION_ERROR = "DATABASE_URL должен задавать PostgreSQL через psycopg, хост и базу"
@@ -35,7 +37,21 @@ def load_database_settings() -> DatabaseSettings:
 
 DEFAULT_REGISTRY_URL = "http://mocks:8001"
 DEFAULT_BUREAU_URL = "http://mocks:8001"
+DEFAULT_MOCKS_URL = "http://mocks:8001"
 TRUE_VALUES = frozenset({"1", "true", "yes"})
+
+
+@value_object
+class AiSettings:
+    """Подключение модели ИИ (ADR-0021): без адреса модуль выключен."""
+
+    url: str | None
+    model: str
+    api_key: str | None
+    timeout_seconds: int
+
+
+DEFAULT_AI_MODEL = "local-model"
 
 
 @value_object
@@ -47,11 +63,47 @@ class AppSettings:
     worker_enabled: bool
     seed_demo: bool
     extended_process: bool
+    ops: OpsConfig
+    mocks_url: str
+    ai: AiSettings
 
 
 def _flag(name: str, *, default: bool) -> bool:
     raw = os.environ.get(name)
     return default if raw is None else raw.strip().lower() in TRUE_VALUES
+
+
+def _number(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return default
+
+
+def load_ops_config() -> OpsConfig:
+    """Пороги наблюдаемости из окружения; по умолчанию рабочие гипотезы (observability.md)."""
+    return OpsConfig(
+        heartbeat_stale=timedelta(seconds=_number("HEARTBEAT_STALE_SECONDS", 10)),
+        stuck_processing=timedelta(minutes=_number("STUCK_PROCESSING_MINUTES", 5)),
+        stuck_signed=timedelta(minutes=_number("STUCK_SIGNED_MINUTES", 2)),
+        review_sla=timedelta(minutes=_number("REVIEW_SLA_MINUTES", 30)),
+        submissions_per_minute=_number("RATE_SUBMISSIONS_PER_MINUTE", 10),
+        messages_per_minute=_number("RATE_MESSAGES_PER_MINUTE", 30),
+        support_presence=timedelta(seconds=_number("SUPPORT_PRESENCE_SECONDS", 120)),
+        demo_tools=_flag("DEMO_TOOLS", default=False),
+    )
+
+
+def load_ai_settings() -> AiSettings:
+    return AiSettings(
+        url=os.environ.get("AI_URL") or None,
+        model=os.environ.get("AI_MODEL") or DEFAULT_AI_MODEL,
+        api_key=os.environ.get("AI_API_KEY") or None,
+        timeout_seconds=_number("AI_TIMEOUT_SECONDS", 10),
+    )
 
 
 def load_app_settings() -> AppSettings:
@@ -63,4 +115,7 @@ def load_app_settings() -> AppSettings:
         worker_enabled=_flag("WORKER_ENABLED", default=True),
         seed_demo=_flag("SEED_DEMO", default=False),
         extended_process=_flag("PROCESS_EXTENDED", default=True),
+        ops=load_ops_config(),
+        mocks_url=os.environ.get("MOCKS_URL", DEFAULT_MOCKS_URL),
+        ai=load_ai_settings(),
     )

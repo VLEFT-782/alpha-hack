@@ -1,0 +1,5 @@
+{% if chain.__class__.__name__ == 'ChainIntact' %}
+  <div class="success" role="status">Цепочка цела: проверено записей {{ chain.checked }}.{% if chain.checked == 0 %} Журнал пока пуст.{% endif %}</div>
+{% else %}
+  <div class="error" role="alert">Цепочка нарушена в записи № {{ chain.seq }} (проверено до неё: {{ chain.checked }}). Записи с этого номера не доверять, сравните с резервной копией базы.</div>
+{% endif %}

@@ -1,6 +1,12 @@
 from sqlalchemy import create_engine
 
-from app.adapters.sources import HttpBureauSource, HttpRegistrySource, new_client
+from app.adapters.ai import DisabledAiModel, OpenAiCompatibleModel, new_ai_client
+from app.adapters.sources import (
+    HttpBureauSource,
+    HttpFaultControl,
+    HttpRegistrySource,
+    new_client,
+)
 from app.adapters.system import ScryptPasswordHasher, SecureIds, SystemClock
 from app.api.application import WebModule
 from app.application.demo import ensure_demo_users
@@ -8,7 +14,12 @@ from app.application.offers import need_bounds
 from app.application.runtime import Runtime, WorkerRuntime
 from app.application.worker import BackgroundWorker
 from app.catalog.products import load_products
-from app.settings import load_app_settings
+from app.observability.metrics import Metrics
+from app.observability.monitor import InMemorySourceMonitor
+from app.observability.presence import PresenceBoard
+from app.observability.ratelimit import SlidingWindowLimiter
+from app.ports.services import AiModel
+from app.settings import AiSettings, load_app_settings
 from app.storage.postgres import PostgresStorage
 from app.web.deps import WebDeps
 from app.web.render import make_templates
@@ -18,7 +29,7 @@ MAX_OVERFLOW = 5
 POOL_TIMEOUT_SECONDS = 10
 
 
-def build_web_module() -> WebModule:
+def build_web_module(metrics: Metrics | None = None) -> WebModule:
     """Собирает настоящие адаптеры из окружения: PostgreSQL, часы, хэш пароля, HTTP-источники."""
     settings = load_app_settings()
     engine = create_engine(
@@ -33,6 +44,10 @@ def build_web_module() -> WebModule:
     clock = SystemClock()
     ids = SecureIds()
     products = load_products()
+    metrics = metrics or Metrics()
+    monitor = InMemorySourceMonitor()
+    client = new_client()
+    faults = HttpFaultControl(settings.mocks_url, client) if settings.ops.demo_tools else None
     runtime = Runtime(
         storage=storage,
         hasher=ScryptPasswordHasher(),
@@ -40,8 +55,13 @@ def build_web_module() -> WebModule:
         ids=ids,
         products=products,
         extended_process=settings.extended_process,
+        ops=settings.ops,
+        monitor=monitor,
+        faults=faults,
+        limiter=SlidingWindowLimiter(),
+        presence=PresenceBoard(),
+        ai=_ai_model(settings.ai),
     )
-    client = new_client()
     worker_runtime = WorkerRuntime(
         storage=storage,
         registry=HttpRegistrySource(settings.registry_url, client),
@@ -50,6 +70,8 @@ def build_web_module() -> WebModule:
         ids=ids,
         products=products,
         extended_process=settings.extended_process,
+        ops=settings.ops,
+        monitor=monitor,
     )
     deps = WebDeps(
         rt=runtime,
@@ -57,9 +79,23 @@ def build_web_module() -> WebModule:
         bounds=need_bounds(products),
         cookie_secure=settings.cookie_secure,
     )
-    worker = BackgroundWorker(worker_runtime) if settings.worker_enabled else None
+    worker = (
+        BackgroundWorker(
+            worker_runtime, on_tick=metrics.count_tick, on_failure=metrics.count_failure
+        )
+        if settings.worker_enabled
+        else None
+    )
     seed = (lambda: _seed(runtime)) if settings.seed_demo else None
     return WebModule(deps=deps, worker=worker, seed=seed)
+
+
+def _ai_model(settings: AiSettings) -> AiModel:
+    """Модель ИИ по настройке; без адреса модуль выключен и сеть не используется."""
+    if settings.url is None:
+        return DisabledAiModel()
+    client = new_ai_client(settings.timeout_seconds)
+    return OpenAiCompatibleModel(settings.url, settings.model, client, settings.api_key)
 
 
 def _seed(runtime: Runtime) -> None:

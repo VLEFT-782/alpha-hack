@@ -1,0 +1,13 @@
+<div class="meaning" data-hint="meaning" data-hint-text="Что условия значат для бизнеса клиента">
+  <h3>Что это значит для вашего бизнеса</h3>
+  <ul>
+    <li>Платёж <strong>{{ m.payment|money }}</strong> в месяц — {{ m.payment_share|share_text }} среднемесячной выручки.</li>
+    <li>После этого платежа и текущих платежей по кредитам остаётся {{ m.remaining|money }} выручки в месяц.</li>
+    <li>Всего вы выплатите {{ m.total|money }}, из них проценты {{ m.overpayment|money }}.</li>
+    {% if m.longer %}
+      <li>На срок {{ m.longer.term.value }} мес. (на 12 мес. дольше) платёж меньше на {{ m.longer.payment_decrease|money }}, но проценты больше на {{ m.longer.overpayment_increase|money }}.</li>
+    {% endif %}
+  </ul>
+  <p class="meaning-conclusion">{{ m.conclusion }}</p>
+  <p class="small muted">Ориентир по вашим данным, не обещание решения банка.</p>
+</div>

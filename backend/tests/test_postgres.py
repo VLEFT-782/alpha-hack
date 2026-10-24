@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 from alembic import command
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 from world import LLC_INN, PASSWORD, World
 
 from app.application.accounts import (
@@ -23,14 +24,20 @@ from app.application.applications import (
     submit_application,
 )
 from app.application.company_steps import CompanyOpened, CompanyTaken, start_company
+from app.application.demo import STAFF
 from app.application.dossier import Dossier, load_dossier
 from app.application.lifecycle import Acknowledgement, sign_contract
+from app.application.progress import client_progress, count_updates, mark_seen, record_view
 from app.application.results import Refused
+from app.application.runtime import WORKER_NAME
+from app.application.system import check_audit_chain, reset_demo
+from app.domain.audit import AuditAction, ChainBroken, ChainIntact, Decider
 from app.domain.credit import NeedRequest
-from app.domain.dossier import Company
-from app.domain.facts import FactCode
+from app.domain.dossier import Company, UserRole
+from app.domain.facts import FactCode, SourceKind
 from app.domain.identity import parse_email, parse_person_name, parse_phone
 from app.domain.money import Money, TermMonths
+from app.logic.decision import RULES_VERSION
 from app.ports.repositories import DuplicateError
 from app.storage.migrate import alembic_config
 from app.storage.postgres import PostgresStorage
@@ -247,3 +254,119 @@ def test_signing_into_a_busy_company_is_refused_not_a_server_error(postgres_engi
     extended_rt = replace(manual.rt, extended_process=True)
     refused = sign_contract(extended_rt, user, first.id, Acknowledgement(read_terms=True))
     assert isinstance(refused, Refused)
+
+
+def test_audit_chain_is_intact_on_postgres_and_detects_tampering(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    world.submit(user, world.onboard(user))
+    world.decide_in_background()
+    result = check_audit_chain(world.rt)
+    assert isinstance(result, ChainIntact)
+    assert result.checked >= 2
+    # Подмена записи в обход приложения: триггер отключают, цепочка это замечает.
+    with postgres_engine.begin() as connection:
+        trigger = "audit_events_append_only"
+        connection.execute(text(f"ALTER TABLE audit_events DISABLE TRIGGER {trigger}"))
+        first = "(SELECT min(seq) FROM audit_events)"
+        tamper = f"UPDATE audit_events SET summary = 'Подмена' WHERE seq = {first}"  # noqa: S608
+        connection.execute(text(tamper))
+        connection.execute(text(f"ALTER TABLE audit_events ENABLE TRIGGER {trigger}"))
+    broken = check_audit_chain(world.rt)
+    assert isinstance(broken, ChainBroken)
+    assert broken.seq == 1
+
+
+def test_audit_rows_cannot_be_updated_or_truncated_without_the_demo_flag(
+    postgres_engine: Engine,
+) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    world.submit(user, world.onboard(user))
+    for statement in ("UPDATE audit_events SET summary = 'x'", "TRUNCATE audit_events CASCADE"):
+        with pytest.raises(DBAPIError), postgres_engine.begin() as connection:
+            connection.execute(text(statement))
+
+
+def test_demo_reset_on_postgres_wipes_everything_and_anchors_the_journal(
+    postgres_engine: Engine,
+) -> None:
+    world = pg_world(postgres_engine)
+    officer = world.staff(UserRole.CREDIT_OFFICER, "officer@example.ru")
+    user = world.register()
+    world.submit(user, world.onboard(user))
+    with postgres_engine.connect() as connection:
+        removed = connection.execute(text("SELECT count(*) FROM audit_events")).scalar_one()
+    assert reset_demo(world.rt, officer) is None
+    with postgres_engine.connect() as connection:
+        events = connection.execute(text("SELECT action, reason, seq FROM audit_events")).all()
+        applications = connection.execute(text("SELECT count(*) FROM applications")).scalar_one()
+        users = connection.execute(text("SELECT count(*) FROM users")).scalar_one()
+    assert applications == 0
+    assert users == len(STAFF) + 1
+    assert [e[0] for e in events] == ["demo_reset"]
+    assert str(removed) in events[0][1]
+    assert isinstance(check_audit_chain(world.rt), ChainIntact)
+
+
+def test_migration_numbers_and_hashes_old_audit_records(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    world.submit(user, world.onboard(user))
+    config = alembic_config()
+    with postgres_engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0003")
+        probe = text(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'audit_events'"
+        )
+        columns = connection.execute(probe).scalars().all()
+        assert "hash" not in columns
+        command.upgrade(config, "head")
+    result = check_audit_chain(world.rt)
+    assert isinstance(result, ChainIntact)
+    assert result.checked > 0
+
+
+def test_heartbeat_monitor_and_seen_on_postgres(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    application = world.submit(user, world.onboard(user))
+    now = world.clock.now()
+    with world.storage.transaction() as repos:
+        repos.heartbeats.start(WORKER_NAME, now)
+        repos.heartbeats.beat(WORKER_NAME, now + timedelta(seconds=1), "ошибка")
+        repos.heartbeats.set_paused(WORKER_NAME, paused=True)
+        repos.seen.mark(user.id, application.id, "in_processing", now)
+        repos.seen.mark(user.id, application.id, "approved", now)
+    with world.storage.transaction() as repos:
+        beat = repos.heartbeats.find(WORKER_NAME)
+        seen = repos.seen.statuses_for(user.id)
+        by_status = dict(repos.monitor.applications_by_status())
+        queues = repos.monitor.source_queues()
+    assert beat is not None
+    assert (beat.ticks, beat.paused, beat.last_error) == (1, True, "ошибка")
+    assert seen == ((application.id, "approved"),)
+    assert by_status["in_processing"] == 1
+    assert {q.source for q in queues} == {SourceKind.REGISTRY, SourceKind.BUREAU}
+
+
+def test_guided_progress_on_postgres(postgres_engine: Engine) -> None:
+    world = pg_world(postgres_engine)
+    user = world.register()
+    application = world.submit(user, world.onboard(user))
+    mark_seen(world.rt, user, application)
+    assert count_updates(world.rt, user) == 0
+    world.decide_in_background()
+    assert count_updates(world.rt, user) == 1
+    officer = world.staff(UserRole.CREDIT_OFFICER, "officer@example.ru")
+    record_view(world.rt, officer, application.id)
+    record_view(world.rt, officer, application.id)
+    progress = client_progress(world.rt, world.application(application.id))
+    texts = [entry.text for entry in progress.history]
+    assert texts.count("Сотрудник банка открыл заявку") == 1
+    assert progress.live.decided_by is Decider.SYSTEM
+    with world.storage.transaction() as repos:
+        events = repos.audit.list_for_application(application.id)
+    auto = next(e for e in events if e.action is AuditAction.AUTO_DECISION)
+    assert auto.rules_version == RULES_VERSION

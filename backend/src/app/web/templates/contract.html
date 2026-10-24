@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Договор · Альфа Шанс{% endblock %}
+{% block title %}Договор · Гамма Банк{% endblock %}
 {% block content %}
 <section>
   <p class="small"><a href="/applications/{{ v.a.id }}">← Заявка</a></p>
@@ -21,7 +21,7 @@
     <dt>Выдача</dt><dd>на расчётный счёт заёмщика после подписания</dd>
   </dl>
   <p class="small muted">Демонстрационный договор: условия выше те, что одобрил банк; других условий в нём нет.</p>
-  <form method="post" action="/applications/{{ v.a.id }}/sign">
+  <form method="post" action="/applications/{{ v.a.id }}/sign" data-confirm="Договор будет подписан простой электронной подписью, после этого банк перечислит средства на счёт компании. Подписать договор?">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field">
       <label><input type="checkbox" name="agree" value="on" required> Я ознакомился с условиями договора и подписываю его простой электронной подписью</label>
