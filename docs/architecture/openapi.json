@@ -3133,6 +3133,36 @@
             "type": "string",
             "title": "Debt Balance",
             "default": "0"
+          },
+          "monthly_expenses": {
+            "type": "string",
+            "title": "Monthly Expenses",
+            "default": ""
+          },
+          "active_loans": {
+            "type": "string",
+            "title": "Active Loans",
+            "default": ""
+          },
+          "cash_reserve": {
+            "type": "string",
+            "title": "Cash Reserve",
+            "default": ""
+          },
+          "customer_share": {
+            "type": "string",
+            "title": "Customer Share",
+            "default": ""
+          },
+          "supplier_share": {
+            "type": "string",
+            "title": "Supplier Share",
+            "default": ""
+          },
+          "import_share": {
+            "type": "string",
+            "title": "Import Share",
+            "default": ""
           }
         },
         "type": "object",

@@ -191,6 +191,36 @@
         <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Общий долг показывает нагрузку на бизнес. Данные бюро могут прийти сами.</span></p>
       </div>
     </div>
+    <details class="extra-finance"{% if f.expenses or f.active_loans or f.reserve or f.customer_share or f.supplier_share or f.import_share %} open{% endif %}>
+      <summary>Дополнительно (необязательно)</summary>
+      <p class="hint">Чем больше вы расскажете, тем точнее специалист оценит заявку. Не знаете значение, оставьте поле пустым, мы не подставим ноль.</p>
+      <div class="grid-2">
+        <div class="field">
+          <label for="monthly_expenses">Расходы в месяц, ₽</label>
+          <input id="monthly_expenses" name="monthly_expenses" type="text" inputmode="numeric" value="{{ f.expenses }}">
+        </div>
+        <div class="field">
+          <label for="active_loans">Сколько сейчас действующих кредитов</label>
+          <input id="active_loans" name="active_loans" type="text" inputmode="numeric" value="{{ f.active_loans }}">
+        </div>
+        <div class="field">
+          <label for="cash_reserve">Денежный резерв, ₽</label>
+          <input id="cash_reserve" name="cash_reserve" type="text" inputmode="numeric" value="{{ f.reserve }}">
+        </div>
+        <div class="field">
+          <label for="customer_share">Доля крупнейшего клиента в выручке, %</label>
+          <input id="customer_share" name="customer_share" type="text" inputmode="numeric" value="{{ f.customer_share }}">
+        </div>
+        <div class="field">
+          <label for="supplier_share">Доля крупнейшего поставщика в закупках, %</label>
+          <input id="supplier_share" name="supplier_share" type="text" inputmode="numeric" value="{{ f.supplier_share }}">
+        </div>
+        <div class="field">
+          <label for="import_share">Доля импортных затрат, %</label>
+          <input id="import_share" name="import_share" type="text" inputmode="numeric" value="{{ f.import_share }}">
+        </div>
+      </div>
+    </details>
     {% if view.bureau and view.bureau.payments %}
       <p class="hint">По данным бюро кредитных историй: платежи {{ view.bureau.payments }} в месяц, остаток долга {{ view.bureau.balance }}. В расчёте используются они.</p>
     {% endif %}

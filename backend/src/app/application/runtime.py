@@ -1,6 +1,7 @@
 from app.domain.base import value_object
 from app.domain.credit import Product
 from app.domain.system import OpsConfig
+from app.logic.risk_model import RiskModel
 from app.ports.repositories import Storage
 from app.ports.services import (
     AiModel,
@@ -40,6 +41,7 @@ class Runtime:
     limiter: RateLimiter | None = None
     presence: PresenceTracker | None = None
     ai: AiModel | None = None
+    risk_model: RiskModel | None = None
 
 
 @value_object

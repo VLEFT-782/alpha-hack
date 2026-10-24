@@ -110,6 +110,25 @@ def save_company_details(
     return Saved()
 
 
+def _optional_facts(data: FinanceData) -> list[tuple[FactCode, FactValue]]:
+    """Необязательные сведения: пустое поле факта не создаёт, нулём пропуск не заменяется."""
+    money = (
+        (FactCode.MONTHLY_EXPENSES, data.monthly_expenses),
+        (FactCode.CASH_RESERVE, data.cash_reserve),
+    )
+    numbers = (
+        (FactCode.ACTIVE_LOANS_COUNT, data.active_loans),
+        (FactCode.LARGEST_CUSTOMER_SHARE, data.customer_share),
+        (FactCode.LARGEST_SUPPLIER_SHARE, data.supplier_share),
+        (FactCode.IMPORT_COST_SHARE, data.import_share),
+    )
+    found: list[tuple[FactCode, FactValue]] = [
+        (code, value.text()) for code, value in money if value is not None
+    ]
+    found.extend((code, number) for code, number in numbers if number is not None)
+    return found
+
+
 def save_finance(rt: Runtime, user: User, company_id: UUID, data: FinanceData) -> Saved | NoAccess:
     now = rt.clock.now()
     declared: list[tuple[FactCode, FactValue]] = [
@@ -120,6 +139,7 @@ def save_finance(rt: Runtime, user: User, company_id: UUID, data: FinanceData) -
     ]
     if data.revenue_previous_12m is not None:
         declared.append((FactCode.REVENUE_PREVIOUS_12M, data.revenue_previous_12m.text()))
+    declared.extend(_optional_facts(data))
     drafts = tuple(_client_draft(code, value, user, Trust.DECLARED) for code, value in declared)
     with rt.storage.transaction() as repos:
         if find_active_membership(repos, user.id, company_id) is None:

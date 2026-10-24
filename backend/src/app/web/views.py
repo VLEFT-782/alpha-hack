@@ -74,6 +74,12 @@ class FinanceValues:
     has_loans: str
     payments: str
     balance: str
+    expenses: str = ""
+    active_loans: str = ""
+    reserve: str = ""
+    customer_share: str = ""
+    supplier_share: str = ""
+    import_share: str = ""
 
 
 @value_object
@@ -159,6 +165,10 @@ def _details_values(snapshot: Snapshot, registry: RegistryCard | None) -> Detail
     )
 
 
+def _plain_int(value: int | None) -> str:
+    return "" if value is None else str(value)
+
+
 def _finance_values(snapshot: Snapshot) -> FinanceValues:
     tax_debt = snapshot.find_bool(FactCode.HAS_TAX_DEBT)
     declared = snapshot.find_text(FactCode.DECLARED_MONTHLY_PAYMENTS)
@@ -171,6 +181,12 @@ def _finance_values(snapshot: Snapshot) -> FinanceValues:
         has_loans="" if declared is None else has_loans,
         payments=payments,
         balance=_plain(snapshot.find_text(FactCode.DECLARED_DEBT_BALANCE)),
+        expenses=_plain(snapshot.find_text(FactCode.MONTHLY_EXPENSES)),
+        active_loans=_plain_int(snapshot.find_int(FactCode.ACTIVE_LOANS_COUNT)),
+        reserve=_plain(snapshot.find_text(FactCode.CASH_RESERVE)),
+        customer_share=_plain_int(snapshot.find_int(FactCode.LARGEST_CUSTOMER_SHARE)),
+        supplier_share=_plain_int(snapshot.find_int(FactCode.LARGEST_SUPPLIER_SHARE)),
+        import_share=_plain_int(snapshot.find_int(FactCode.IMPORT_COST_SHARE)),
     )
 
 

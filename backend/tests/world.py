@@ -31,6 +31,7 @@ from app.application.lifecycle import process_applications
 from app.application.runtime import Runtime, WorkerRuntime
 from app.application.sources import process_due_requests
 from app.catalog.products import load_products
+from app.catalog.risk_model import load_risk_model
 from app.domain.credit import Application, NeedRequest
 from app.domain.dossier import User, UserRole
 from app.domain.identity import (
@@ -152,6 +153,7 @@ class World:
             limiter=SlidingWindowLimiter(),
             presence=PresenceBoard(),
             ai=ai,
+            risk_model=load_risk_model(),
         )
         self.worker = WorkerRuntime(
             storage=self.storage,

@@ -260,6 +260,12 @@ def _finance_values(form: FinanceForm) -> FinanceValues:
         has_loans=raw.has_loans,
         payments=raw.monthly_payments,
         balance=raw.debt_balance,
+        expenses=raw.monthly_expenses,
+        active_loans=raw.active_loans,
+        reserve=raw.cash_reserve,
+        customer_share=raw.customer_share,
+        supplier_share=raw.supplier_share,
+        import_share=raw.import_share,
     )
 
 

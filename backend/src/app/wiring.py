@@ -14,6 +14,7 @@ from app.application.offers import need_bounds
 from app.application.runtime import Runtime, WorkerRuntime
 from app.application.worker import BackgroundWorker
 from app.catalog.products import load_products
+from app.catalog.risk_model import load_risk_model
 from app.observability.metrics import Metrics
 from app.observability.monitor import InMemorySourceMonitor
 from app.observability.presence import PresenceBoard
@@ -61,6 +62,7 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
         limiter=SlidingWindowLimiter(),
         presence=PresenceBoard(),
         ai=_ai_model(settings.ai),
+        risk_model=load_risk_model(),
     )
     worker_runtime = WorkerRuntime(
         storage=storage,

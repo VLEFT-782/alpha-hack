@@ -124,6 +124,12 @@ class FinanceIn:
     has_loans: bool = True
     monthly_payments: str = "0"
     debt_balance: str = "0"
+    monthly_expenses: str = ""
+    active_loans: str = ""
+    cash_reserve: str = ""
+    customer_share: str = ""
+    supplier_share: str = ""
+    import_share: str = ""
 
 
 @value_object

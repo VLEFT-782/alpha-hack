@@ -52,6 +52,12 @@ class FinanceData:
     has_tax_debt: bool
     monthly_payments: Money
     debt_balance: Money
+    monthly_expenses: Money | None = None
+    active_loans: int | None = None
+    cash_reserve: Money | None = None
+    customer_share: int | None = None
+    supplier_share: int | None = None
+    import_share: int | None = None
 
 
 @value_object
@@ -62,6 +68,12 @@ class RawFinanceForm:
     has_loans: str
     monthly_payments: str
     debt_balance: str
+    monthly_expenses: str = ""
+    active_loans: str = ""
+    cash_reserve: str = ""
+    customer_share: str = ""
+    supplier_share: str = ""
+    import_share: str = ""
 
 
 YES = "yes"
@@ -71,6 +83,27 @@ NO = "no"
 def _parse_yes_no(raw: str, message: str) -> bool:
     require(raw in {YES, NO}, message)
     return raw == YES
+
+
+MAX_LOANS = 100
+MAX_PERCENT = 100
+
+
+def _optional_money(raw: str) -> Money | None:
+    text = raw.strip()
+    return parse_money(text) if text else None
+
+
+def _optional_int(raw: str, upper: int, message: str) -> int | None:
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        number = int(text)
+    except ValueError as error:
+        raise InvariantError(message) from error
+    require(0 <= number <= upper, message)
+    return number
 
 
 def parse_finance(raw: RawFinanceForm) -> FinanceData:
@@ -84,4 +117,18 @@ def parse_finance(raw: RawFinanceForm) -> FinanceData:
         if has_loans
         else Money(amount=Decimal(0)),
         debt_balance=parse_money(raw.debt_balance) if has_loans else Money(amount=Decimal(0)),
+        monthly_expenses=_optional_money(raw.monthly_expenses),
+        active_loans=_optional_int(
+            raw.active_loans, MAX_LOANS, "Число кредитов: целое число от 0 до 100"
+        ),
+        cash_reserve=_optional_money(raw.cash_reserve),
+        customer_share=_optional_int(
+            raw.customer_share, MAX_PERCENT, "Доля клиента: целое число процентов от 0 до 100"
+        ),
+        supplier_share=_optional_int(
+            raw.supplier_share, MAX_PERCENT, "Доля поставщика: целое число процентов от 0 до 100"
+        ),
+        import_share=_optional_int(
+            raw.import_share, MAX_PERCENT, "Доля импорта: целое число процентов от 0 до 100"
+        ),
     )

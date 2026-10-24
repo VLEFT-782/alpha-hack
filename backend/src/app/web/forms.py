@@ -170,6 +170,12 @@ def finance_form(  # noqa: PLR0913 — поля формы перечисляю�
     has_loans: Annotated[str, Form()] = "",
     monthly_payments: Annotated[str, Form()] = "",
     debt_balance: Annotated[str, Form()] = "",
+    monthly_expenses: Annotated[str, Form()] = "",
+    active_loans: Annotated[str, Form()] = "",
+    cash_reserve: Annotated[str, Form()] = "",
+    customer_share: Annotated[str, Form()] = "",
+    supplier_share: Annotated[str, Form()] = "",
+    import_share: Annotated[str, Form()] = "",
 ) -> FinanceForm:
     raw = RawFinanceForm(
         revenue_12m=revenue_12m,
@@ -178,6 +184,12 @@ def finance_form(  # noqa: PLR0913 — поля формы перечисляю�
         has_loans=has_loans,
         monthly_payments=monthly_payments,
         debt_balance=debt_balance,
+        monthly_expenses=monthly_expenses,
+        active_loans=active_loans,
+        cash_reserve=cash_reserve,
+        customer_share=customer_share,
+        supplier_share=supplier_share,
+        import_share=import_share,
     )
     return FinanceForm(csrf=csrf, raw=raw)
 

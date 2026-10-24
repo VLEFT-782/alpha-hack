@@ -41,6 +41,20 @@
 </section>
 </div>
 
+{% if card.assessment %}{% set m = card.assessment %}
+<section class="card model-assessment">
+  <h2>Оценка модели (прототип)</h2>
+  <p class="small muted">Модель {{ m.model_version }}, обучена на синтетических данных. Это справка: решение, статус заявки и вероятность, которую видит клиент, она не меняет.</p>
+  <p>Вероятность одобрения <strong>{{ m.approval }}%</strong>{% if m.rule_blocks_auto %}, с учётом правила третьего кредита <strong>{{ m.approval_with_rule }}%</strong>{% endif %}. Вероятность возврата <strong>{{ m.repayment }}%</strong>.</p>
+  {% if m.flags %}
+    <p class="small"><strong>Красные флаги:</strong></p>
+    <ul class="small">{% for flag in m.flags %}<li>{{ flag.message }}: {{ flag.observed }} (порог: {{ flag.threshold }})</li>{% endfor %}</ul>
+  {% else %}
+    <p class="small muted">Красных флагов нет.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if card.opinion %}{% set op = card.opinion %}{% set titles = dict(card.opinion_titles) %}
 <section class="card opinion">
   <div class="opinion-head">
