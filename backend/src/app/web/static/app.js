@@ -197,7 +197,9 @@
   document.addEventListener("htmx:beforeSwap", function (event) {
     var detail = event.detail;
     var text = detail.xhr && detail.xhr.responseText;
-    if (detail.boosted || typeof text !== "string" || !/<html[\s>]/i.test(text)) { return; }
+    // Очереди банка опрашивают целую страницу и берут из неё блок через hx-select: для них страница в ответе нормальна.
+    var picksBlock = Boolean(detail.elt && detail.elt.hasAttribute && detail.elt.hasAttribute("hx-select"));
+    if (detail.boosted || picksBlock || typeof text !== "string" || !/<html[\s>]/i.test(text)) { return; }
     detail.shouldSwap = false;
     var address = detail.xhr.responseURL;
     if (address && address !== window.location.href) { window.location.assign(address); }
