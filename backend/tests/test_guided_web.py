@@ -68,6 +68,47 @@ def test_offers_show_what_conditions_mean_for_the_business() -> None:
     assert "Ориентир по вашим данным, не обещание" in html
 
 
+def test_suitable_offer_opens_overpayment_and_charts() -> None:
+    browser, company = onboarded(World())
+    html = browser.client.get(f"/companies/{company}/offers?amount=1000000&term=24").text
+    assert "Переплата и график платежей" in html
+    assert "Переплата" in html
+    assert html.count('class="repayment-chart"') >= 3
+    assert "Из чего складывается выплата" in html
+    assert "Платёж по месяцам" in html
+    assert "Остаток долга" in html
+
+
+def test_unsuitable_offer_has_no_charts() -> None:
+    browser, company = onboarded(World(), revenue="6 000 000")
+    html = browser.client.get(f"/companies/{company}/offers?amount=5000000&term=24").text
+    assert "Не подходит" in html
+    suitable_cards = html.count("Подходит")
+    assert html.count("Переплата и график платежей") == suitable_cards
+
+
+def test_company_submits_several_independent_applications() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    first = submit(world, browser, company, amount="300000")
+    second = submit(world, browser, company, amount="400000")
+    assert first != second
+    listing = browser.client.get("/applications").text
+    assert str(first) in listing
+    assert str(second) in listing
+
+
+def test_offers_page_tells_that_another_application_is_already_open() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    before = browser.client.get(f"/companies/{company}/offers?amount=300000&term=24").text
+    assert "подана отдельно" not in before
+    submit(world, browser, company, amount="300000")
+    after = browser.client.get(f"/companies/{company}/offers?amount=300000&term=24").text
+    assert "подана отдельно" in after
+    assert "Выбрать и подать заявку" in after
+
+
 def test_no_revenue_means_no_meaning_block() -> None:
     world = World()
     browser = signed_in(world)

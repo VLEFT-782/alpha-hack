@@ -12,7 +12,8 @@ import pytest
 from world import World, bad_bureau, llc_record, no_history
 
 from app.application.applications import (
-    SubmissionRefused,
+    ApplicationCreated,
+    ApplicationExists,
     SubmissionRequest,
     submit_application,
 )
@@ -111,15 +112,50 @@ def test_three_delinquencies_are_rejected_with_plain_reason(world: World) -> Non
     assert "просрочки" in rejected.client_note
 
 
-def test_second_open_application_for_company_is_refused(world: World) -> None:
+def test_company_can_have_several_open_applications_at_once(world: World) -> None:
     client = world.register()
     company_id = world.onboard(client)
-    world.submit(client, company_id)
+    first = world.submit(client, company_id)
     need = NeedRequest(amount=Money(amount=Decimal(500_000)), term=TermMonths(value=12))
     request = SubmissionRequest(
         company_id=company_id, product_code="working-capital", need=need, request_key="other"
     )
-    assert isinstance(submit_application(world.rt, client, request), SubmissionRefused)
+    created = submit_application(world.rt, client, request)
+    assert isinstance(created, ApplicationCreated)
+    assert created.application.id != first.id
+    assert world.application(first.id).status is ApplicationStatus.IN_PROCESSING
+    assert created.application.status is ApplicationStatus.IN_PROCESSING
+
+
+def test_repeated_request_key_still_returns_the_same_application(world: World) -> None:
+    client = world.register()
+    company_id = world.onboard(client)
+    first = world.submit(client, company_id)
+    need = NeedRequest(amount=Money(amount=Decimal(500_000)), term=TermMonths(value=12))
+    request = SubmissionRequest(
+        company_id=company_id,
+        product_code="working-capital",
+        need=need,
+        request_key=first.request_key,
+    )
+    again = submit_application(world.rt, client, request)
+    assert isinstance(again, ApplicationExists)
+    assert again.application.id == first.id
+
+
+def test_withdrawing_one_application_leaves_the_others_untouched(world: World) -> None:
+    client = world.register()
+    company_id = world.onboard(client)
+    first = world.submit(client, company_id)
+    need = NeedRequest(amount=Money(amount=Decimal(500_000)), term=TermMonths(value=12))
+    request = SubmissionRequest(
+        company_id=company_id, product_code="working-capital", need=need, request_key="other"
+    )
+    second = submit_application(world.rt, client, request)
+    assert isinstance(second, ApplicationCreated)
+    assert isinstance(withdraw_application(world.rt, client, first.id), Moved)
+    assert world.application(first.id).status is ApplicationStatus.WITHDRAWN
+    assert world.application(second.application.id).status is ApplicationStatus.IN_PROCESSING
 
 
 def test_officer_takes_and_second_officer_is_refused(world: World) -> None:

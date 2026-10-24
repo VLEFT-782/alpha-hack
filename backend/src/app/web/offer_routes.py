@@ -17,8 +17,9 @@ from app.application.offers import OffersView, calculate_offers
 from app.application.results import NoAccess
 from app.application.throttle import submission_wait
 from app.domain.base import value_object
-from app.domain.credit import NeedRequest
+from app.domain.credit import NeedRequest, Suitable
 from app.logic.offers import filter_verdicts
+from app.web.charts import RepaymentChart, build_chart
 from app.web.deps import ClientAuth, Deps, check_csrf, refuse_after
 from app.web.forms import (
     FieldError,
@@ -47,6 +48,17 @@ def _dossier(deps: Deps, auth: ClientAuth, company_id: UUID) -> Dossier:
     return dossier
 
 
+def _charts(shown: OffersView | None) -> dict[str, RepaymentChart]:
+    """Переплата и графики по каждому подходящему продукту; ключ — код продукта."""
+    if shown is None:
+        return {}
+    return {
+        verdict.product.code: build_chart(verdict)
+        for verdict in shown.verdicts
+        if isinstance(verdict, Suitable)
+    }
+
+
 def _offers_context(
     deps: Deps,
     auth: ClientAuth,
@@ -69,9 +81,10 @@ def _offers_context(
         offer_filter=chosen,
         products=deps.rt.products,
         guides=plan_guides(result, dossier.company.id),
+        charts=_charts(shown),
         need=need,
         bounds=deps.bounds,
-        request_key=deps.rt.ids.new_token(),
+        request_keys={product.code: deps.rt.ids.new_token() for product in deps.rt.products},
         error=None,
     )
 

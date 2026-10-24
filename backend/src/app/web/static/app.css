@@ -76,12 +76,13 @@
 
 * { box-sizing: border-box; }
 
-html { scroll-padding-top: 88px; }
+html { scroll-padding-top: 88px; overscroll-behavior-y: none; background: var(--bg); }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 
 body {
   min-width: 320px;
   margin: 0;
+  overscroll-behavior-y: none;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
@@ -105,7 +106,7 @@ body {
 
 /* Холсты шейдеров повторяют скругление своего блока. */
 [data-shader] canvas { border-radius: inherit; }
-.hero > canvas { border-radius: 28px; }
+.hero > canvas { border-radius: 28px; clip-path: inset(0 round 28px); }
 
 /* Живой фон. Пока шейдер не загрузился (или его нет), остаётся мягкий градиент на CSS. */
 .backdrop {
@@ -529,6 +530,9 @@ dl.facts, .facts { display: grid; grid-template-columns: minmax(140px, max-conte
   padding: 26px 40px;
   border-radius: 28px;
   clip-path: inset(0 round 28px);
+  /* Маска заставляет браузер с видеокартой обрезать по скруглению и холст шейдера: без неё углы после загрузки шейдера становились острыми. */
+  -webkit-mask-image: radial-gradient(#ffffff, #000000);
+  mask-image: radial-gradient(#ffffff, #000000);
   background: linear-gradient(105deg, #e3f4d7 0%, #e1f2d3 60%, #bde6a3 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7), var(--shadow-card);
 }
@@ -952,6 +956,40 @@ table.rules tr.rule-fail td:first-child { font-weight: 650; }
 .plan li + li, .meaning li + li { margin-top: 6px; }
 .card > .meaning:first-child, .card > .plan:first-child { margin-top: 0; }
 .meaning-conclusion { margin: 8px 0 4px; font-weight: 650; }
+
+/* ---------- Переплата и график платежей ---------- */
+
+.offer-card .repayment { grid-column: 1 / -1; grid-row: auto; }
+.repayment { --chart-principal: var(--green); --chart-interest: #7db4e6; border: 1px solid var(--line-soft); border-radius: 13px; background: var(--surface-2); }
+.repayment[open] { border-color: var(--green-line); }
+.repayment summary { display: flex; min-height: 52px; align-items: center; gap: 12px; padding: 12px 18px; cursor: pointer; font-weight: 650; list-style: none; }
+.repayment summary::-webkit-details-marker { display: none; }
+.repayment summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: -4px 2px 0 0; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform 160ms ease; }
+.repayment[open] summary::after { margin-top: 4px; transform: rotate(-135deg); }
+.repayment summary:hover { background: var(--green-tint); border-radius: 12px; }
+.repayment-hint { margin-left: auto; color: var(--muted); font-size: 14px; font-weight: 500; }
+.repayment-body { display: grid; gap: 18px; padding: 4px 18px 18px; }
+.repayment-body > p { margin: 0; }
+.repayment-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px 28px; }
+.repayment-totals > div { color: var(--muted); font-size: 13px; }
+.repayment-totals strong { display: block; color: var(--text); font-size: 22px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.25; }
+.repayment-chart { margin: 0; }
+.repayment-chart figcaption { margin-bottom: 8px; font-size: 14px; font-weight: 650; }
+.repayment-chart svg { display: block; width: 100%; height: 150px; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.repayment-chart .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.repayment-chart rect.principal { fill: var(--chart-principal); }
+.repayment-chart rect.interest { fill: var(--chart-interest); }
+.repayment-chart g:hover rect { opacity: 0.75; }
+.repayment-chart .balance-area { fill: var(--green-soft); }
+.repayment-chart .balance-line { fill: none; stroke: var(--green-ink); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.repayment-split { display: flex; height: 22px; overflow: hidden; border-radius: 999px; background: var(--neutral-bg); }
+.repayment-split .principal { background: var(--chart-principal); }
+.repayment-split .interest { background: var(--chart-interest); }
+.repayment-legend, .repayment-axis { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; margin: 8px 0 0; }
+.repayment-legend span { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+.repayment-legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.repayment-legend .dot.principal { background: var(--chart-principal); }
+.repayment-legend .dot.interest { background: var(--chart-interest); }
 .history .timeline li:last-child::before { background: var(--green); }
 
 .skeleton { display: grid; gap: 8px; margin: 8px 0 12px; }

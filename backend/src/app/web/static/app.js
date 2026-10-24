@@ -203,6 +203,22 @@
     if (address && address !== window.location.href) { window.location.assign(address); }
   });
 
+  // Список предложений пересчитывается при движении ползунков: раскрытые блоки «Переплата и график платежей» остаются раскрытыми.
+  var openRepayments = [];
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var target = event.detail.target;
+    if (!target || target.id !== "offers-list") { return; }
+    openRepayments = Array.prototype.map.call(target.querySelectorAll("details.repayment[open]"), function (item) { return item.getAttribute("data-key"); });
+  });
+  document.addEventListener("htmx:afterSwap", function (event) {
+    var target = event.detail.target;
+    if (!target || target.id !== "offers-list") { return; }
+    openRepayments.forEach(function (key) {
+      var item = target.querySelector('details.repayment[data-key="' + key + '"]');
+      if (item) { item.open = true; }
+    });
+  });
+
   // Опрос скрытой вкладки не нужен: страница обновится при возвращении, а сервер и браузер не работают впустую.
   document.addEventListener("htmx:beforeRequest", function (event) {
     var trigger = event.detail.elt && event.detail.elt.getAttribute && event.detail.elt.getAttribute("hx-trigger");
