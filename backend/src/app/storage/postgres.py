@@ -50,6 +50,7 @@ from app.domain.facts import Fact, FactCode, FactValue, SourceKind, Trust
 from app.domain.identity import Email, Inn, PersonName, Phone
 from app.domain.lifecycle import ActorKind
 from app.domain.money import Money, TermMonths
+from app.domain.policy import FIRST_NUMBER, PolicyParams, PolicyStatus, PolicyVersion
 from app.domain.support import (
     Attachment,
     AttachmentInfo,
@@ -1168,6 +1169,103 @@ class PgSeen:
         return tuple((application_id, status) for application_id, status in rows)
 
 
+def _policy(row: RowMapping) -> PolicyVersion:
+    return PolicyVersion(
+        id=row["id"],
+        number=row["number"],
+        params=PolicyParams(
+            auto_approve_from=row["auto_approve_from"],
+            auto_reject_below=row["auto_reject_below"],
+            reject_delinquencies=row["reject_delinquencies"],
+            auto_payment_share=Decimal(row["auto_payment_share"]),
+        ),
+        status=PolicyStatus(row["status"]),
+        note=row["note"],
+        created_by=row["created_by"],
+        created_at=row["created_at"],
+        activated_by=row["activated_by"],
+        activated_at=row["activated_at"],
+    )
+
+
+class PgPolicies:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def add(self, version: PolicyVersion) -> None:
+        params = version.params
+        values = {
+            "id": version.id,
+            "number": version.number,
+            "auto_approve_from": params.auto_approve_from,
+            "auto_reject_below": params.auto_reject_below,
+            "reject_delinquencies": params.reject_delinquencies,
+            "auto_payment_share": params.auto_payment_share,
+            "status": version.status.value,
+            "note": version.note,
+            "created_by": version.created_by,
+            "created_at": version.created_at,
+            "activated_by": version.activated_by,
+            "activated_at": version.activated_at,
+        }
+        try:
+            with self._connection.begin_nested():
+                self._connection.execute(insert(tables.policy_versions).values(**values))
+        except IntegrityError as error:
+            _duplicate_or_raise(error)
+
+    def set_status(
+        self,
+        version_id: UUID,
+        status: PolicyStatus,
+        *,
+        activated_by: UUID | None = None,
+        activated_at: datetime | None = None,
+    ) -> None:
+        changes: dict[str, object] = {"status": status.value}
+        if activated_at is not None:
+            changes |= {"activated_by": activated_by, "activated_at": activated_at}
+        columns = tables.policy_versions.c
+        try:
+            with self._connection.begin_nested():
+                self._connection.execute(
+                    update(tables.policy_versions).where(columns.id == version_id).values(**changes)
+                )
+        except IntegrityError as error:
+            _duplicate_or_raise(error)
+
+    def _one(self, condition: ColumnElement[bool]) -> PolicyVersion | None:
+        row = (
+            self._connection.execute(select(tables.policy_versions).where(condition))
+            .mappings()
+            .first()
+        )
+        return _policy(row) if row else None
+
+    def find_by_id(self, version_id: UUID) -> PolicyVersion | None:
+        return self._one(tables.policy_versions.c.id == version_id)
+
+    def find_by_number(self, number: int) -> PolicyVersion | None:
+        return self._one(tables.policy_versions.c.number == number)
+
+    def active(self) -> PolicyVersion | None:
+        return self._one(tables.policy_versions.c.status == PolicyStatus.ACTIVE.value)
+
+    def draft(self) -> PolicyVersion | None:
+        return self._one(tables.policy_versions.c.status == PolicyStatus.DRAFT.value)
+
+    def list_all(self) -> tuple[PolicyVersion, ...]:
+        columns = tables.policy_versions.c
+        rows = self._connection.execute(
+            select(tables.policy_versions).order_by(columns.number.desc())
+        ).mappings()
+        return tuple(_policy(row) for row in rows)
+
+    def next_number(self) -> int:
+        top = self._connection.execute(select(func.max(tables.policy_versions.c.number))).scalar()
+        return FIRST_NUMBER if top is None else int(top) + 1
+
+
 def repositories_for(connection: Connection) -> Repositories:
     return Repositories(
         users=PgUsers(connection),
@@ -1186,6 +1284,7 @@ def repositories_for(connection: Connection) -> Repositories:
         heartbeats=PgHeartbeats(connection),
         monitor=PgMonitor(connection),
         seen=PgSeen(connection),
+        policies=PgPolicies(connection),
     )
 
 

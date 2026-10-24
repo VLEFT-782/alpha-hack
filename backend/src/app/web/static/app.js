@@ -309,6 +309,21 @@
     });
   }
 
+  // Черновик ответа поддержки: вставляется в поле сообщения без перехода по ссылке.
+  function setupDraft() {
+    var insert = document.querySelector("[data-draft-insert]");
+    var source = document.getElementById("draft-text");
+    var field = document.getElementById("text");
+    if (!insert || !source || !field) { return; }
+    insert.addEventListener("click", function (event) {
+      event.preventDefault();
+      field.value = source.textContent.trim();
+      field.focus();
+      field.classList.add("filled");
+      setTimeout(function () { field.classList.remove("filled"); }, 900);
+    });
+  }
+
   // Поле ввода чата: растёт по тексту, Enter отправляет, Shift+Enter переносит строку, выбранный файл виден в поле.
   // На устройстве с сенсорным экраном (основной указатель — палец) Enter остаётся переносом строки.
   function setupComposer() {
@@ -434,7 +449,7 @@
   function pageReady() {
     rememberTitle();
     seenBefore = readSeen();
-    refresh(); setupRanges(); revealPasswords(); setupDemoLogin(); setupComposer(); scrollChatToEnd();
+    refresh(); setupRanges(); revealPasswords(); setupDemoLogin(); setupComposer(); setupDraft(); scrollChatToEnd();
   }
   document.addEventListener("htmx:afterSwap", function (event) {
     if (event.detail.boosted) { return; }

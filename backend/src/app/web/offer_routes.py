@@ -16,6 +16,7 @@ from app.application.dossier import Dossier, load_dossier, refresh_stale_sources
 from app.application.offers import OffersView, calculate_offers
 from app.application.results import NoAccess
 from app.application.throttle import submission_wait
+from app.application.whatif import current_what_if, instant_amounts, what_if
 from app.domain.base import value_object
 from app.domain.credit import NeedRequest, Suitable
 from app.logic.offers import filter_verdicts
@@ -27,11 +28,14 @@ from app.web.forms import (
     NeedQuery,
     OffersQuery,
     SubmissionForm,
+    WhatIfQuery,
     offers_query,
     parse_need_strict,
     parse_need_tolerant,
     parse_offer_filter,
+    parse_what_if,
     submission_form,
+    what_if_query,
 )
 from app.web.render import page_context, render
 from app.web.toasts import Toast, redirect_with_toast
@@ -67,6 +71,7 @@ def _offers_context(
     chosen_filter: FilterQuery | None = None,
 ) -> dict[str, object]:
     result = calculate_offers(deps.rt.products, dossier, need, deps.rt.clock.now().date())
+    current = current_what_if(dossier)
     chosen = parse_offer_filter(chosen_filter or FilterQuery(), deps.rt.products)
     shown = (
         replace(result, verdicts=filter_verdicts(result.verdicts, chosen))
@@ -86,6 +91,11 @@ def _offers_context(
         bounds=deps.bounds,
         request_keys={product.code: deps.rt.ids.new_token() for product in deps.rt.products},
         error=None,
+        instant=dict(instant_amounts(deps.rt, dossier, need.term)),
+        current=current,
+        change=current,
+        comparison=what_if(deps.rt, dossier, need, current),
+        misread=False,
     )
 
 
@@ -116,6 +126,31 @@ def offers_list(
     need = parse_need_tolerant(query.need, deps.bounds)
     context = _offers_context(deps, auth, dossier, need, query.filters)
     return render(deps, request, "_offers_list.html", context)
+
+
+@router.get("/companies/{company_id}/offers/what-if", include_in_schema=False)
+def offers_what_if(
+    request: Request,
+    deps: Deps,
+    auth: ClientAuth,
+    company_id: UUID,
+    values: Annotated[WhatIfQuery, Depends(what_if_query)],
+) -> HTMLResponse:
+    """Сравнение «сейчас → если»: ничего не сохраняет (docs/features/what-if/spec.md)."""
+    dossier = _dossier(deps, auth, company_id)
+    need = parse_need_tolerant(values.need, deps.bounds)
+    current = current_what_if(dossier)
+    parsed = parse_what_if(values, current)
+    context = page_context(
+        auth,
+        view=build_company_view(dossier),
+        need=need,
+        current=current,
+        change=parsed.change,
+        comparison=what_if(deps.rt, dossier, need, parsed.change),
+        misread=parsed.misread,
+    )
+    return render(deps, request, "_what_if.html", context)
 
 
 @router.post("/companies/{company_id}/applications", include_in_schema=False)

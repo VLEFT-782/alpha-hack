@@ -10,6 +10,7 @@
 </section>
 
 <div class="offer-layout">
+  <div class="offer-side">
   <section class="card offer-parameters">
     <h2>Параметры кредита</h2>
     <p class="muted small">Укажите сумму и срок, чтобы сравнить предложения.</p>
@@ -58,6 +59,29 @@
       <p class="muted small">Условие по платежу и «только подходящие» скрывают продукты, которые вам не подходят.</p>
     </form>
   </section>
+  <section class="card what-if">
+    <h2>Что если</h2>
+    <p class="muted small">Прикиньте, что изменится, если вырастет выручка, закроется кредит или будет погашен налоговый долг.</p>
+    <form id="what-if-form" hx-get="/companies/{{ view.company_id }}/offers/what-if" hx-include="#need" hx-trigger="input changed delay:300ms, change, input from:#need delay:300ms" hx-target="#what-if-result" hx-swap="innerHTML">
+      <div class="field">
+        <label for="wi-revenue">Выручка за 12 месяцев, ₽</label>
+        <input id="wi-revenue" name="revenue" type="text" inputmode="numeric" value="{{ current.revenue_12m.amount|int }}">
+      </div>
+      <div class="field">
+        <label for="wi-payments">Платежи по кредитам в месяц, ₽</label>
+        <input id="wi-payments" name="payments" type="text" inputmode="numeric" value="{{ current.monthly_payments.amount|int }}">
+      </div>
+      <div class="field">
+        <label for="wi-tax">Задолженность по налогам</label>
+        <select id="wi-tax" name="tax_debt">
+          <option value="no" {% if not current.tax_debt %}selected{% endif %}>Нет</option>
+          <option value="yes" {% if current.tax_debt %}selected{% endif %}>Есть</option>
+        </select>
+      </div>
+    </form>
+    <div id="what-if-result" aria-live="polite">{% include "_what_if.html" %}</div>
+  </section>
+  </div>
   <div id="offers-list" class="offers-results">
     {% include "_offers_list.html" %}
   </div>

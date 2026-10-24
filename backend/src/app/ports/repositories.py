@@ -18,6 +18,7 @@ from app.domain.dossier import (
 )
 from app.domain.facts import Fact, SourceKind
 from app.domain.identity import Email, Inn, PersonName
+from app.domain.policy import PolicyStatus, PolicyVersion
 from app.domain.support import Attachment, AttachmentInfo, Message, Ticket
 from app.domain.system import Heartbeat, QueueStat
 
@@ -228,6 +229,37 @@ class AttachmentRepository(Protocol):
         ...
 
 
+class PolicyRepository(Protocol):
+    """Версии кредитной политики. Изменить можно только состояние, параметры неизменны."""
+
+    def add(self, version: PolicyVersion) -> None:
+        """DuplicateError, если появился бы второй черновик или вторая действующая версия."""
+        ...
+
+    def set_status(
+        self,
+        version_id: UUID,
+        status: PolicyStatus,
+        *,
+        activated_by: UUID | None = None,
+        activated_at: datetime | None = None,
+    ) -> None: ...
+
+    def find_by_id(self, version_id: UUID) -> PolicyVersion | None: ...
+
+    def find_by_number(self, number: int) -> PolicyVersion | None: ...
+
+    def active(self) -> PolicyVersion | None: ...
+
+    def draft(self) -> PolicyVersion | None: ...
+
+    def list_all(self) -> tuple[PolicyVersion, ...]:
+        """Все версии, новые первыми."""
+        ...
+
+    def next_number(self) -> int: ...
+
+
 @value_object
 class Repositories:
     """Все хранилища одной транзакции."""
@@ -248,6 +280,7 @@ class Repositories:
     heartbeats: HeartbeatRepository
     monitor: MonitorRepository
     seen: SeenRepository
+    policies: PolicyRepository
 
 
 class Storage(Protocol):

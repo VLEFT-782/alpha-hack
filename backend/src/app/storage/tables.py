@@ -247,3 +247,33 @@ application_seen = Table(
     Column("status", String(32), nullable=False),
     Column("seen_at", DateTime(timezone=True), nullable=False),
 )
+
+policy_versions = Table(
+    "policy_versions",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("number", Integer, nullable=False, unique=True),
+    Column("auto_approve_from", Integer, nullable=False),
+    Column("auto_reject_below", Integer, nullable=False),
+    Column("reject_delinquencies", Integer, nullable=False),
+    Column("auto_payment_share", Numeric(5, 4), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("note", Text, nullable=False),
+    Column("created_by", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("activated_by", UUID(as_uuid=True), ForeignKey("users.id"), nullable=True),
+    Column("activated_at", DateTime(timezone=True), nullable=True),
+    # Не больше одной действующей версии и одного черновика: правило проверяет сама база.
+    Index(
+        "uq_policy_versions_active",
+        "status",
+        unique=True,
+        postgresql_where=text("status = 'active'"),
+    ),
+    Index(
+        "uq_policy_versions_draft",
+        "status",
+        unique=True,
+        postgresql_where=text("status = 'draft'"),
+    ),
+)

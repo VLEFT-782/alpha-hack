@@ -41,6 +41,47 @@
 </section>
 </div>
 
+{% if card.opinion %}{% set op = card.opinion %}{% set titles = dict(card.opinion_titles) %}
+<section class="card opinion">
+  <div class="opinion-head">
+    <span class="opinion-ico" aria-hidden="true"><svg class="icon"><use href="#i-scale"/></svg></span>
+    <div><h2>Второе мнение</h2><p class="small muted">По похожим заявкам банка и данным заявки. Совет не обязателен: решение за вами.</p></div>
+  </div>
+  <div class="opinion-advice {{ op.advice.value if op.advice else 'none' }}">
+    {% if op.advice %}
+      <strong>{{ {'approve': 'Одобрить', 'reject': 'Отказать', 'counter': 'Предложить другие условия', 'documents': 'Запросить документы'}[op.advice.value] }}</strong>
+      {% if op.confidence is not none %}<span class="opinion-confidence">уверенность {{ op.confidence }}%</span>{% endif %}
+    {% endif %}
+    <p class="small">{{ op.basis }}</p>
+  </div>
+  {% if op.contradictions or op.signals %}
+    <ul class="opinion-flags small">
+      {% for item in op.contradictions %}<li class="flag bad">{{ item }}</li>{% endfor %}
+      {% for item in op.signals %}<li class="flag warn">{{ item }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  <p class="small">Из {{ op.similar }} похожих заявок: одобрено {{ op.approved }}, отказ {{ op.rejected }}, другие условия {{ op.countered }}.</p>
+  {% if op.similar %}
+    <div class="opinion-split" aria-hidden="true">
+      <span class="ok" style="flex-grow: {{ op.approved }}"></span><span class="bad" style="flex-grow: {{ op.rejected }}"></span><span class="warn" style="flex-grow: {{ op.countered }}"></span>
+    </div>
+  {% endif %}
+  {% if op.nearest %}
+    <table class="queue small">
+      <thead><tr><th>Ближайшие</th><th>Сумма и срок</th><th>Оценка</th><th>Исход</th></tr></thead>
+      <tbody>
+      {% for n in op.nearest %}
+        <tr><td><a href="/bank/applications/{{ n.application.id }}">{{ titles.get(n.application.id, 'Заявка') }}</a></td>
+          <td>{{ n.application.amount|money }}, {{ n.application.term.value }} мес.</td>
+          <td>{{ n.application.risk_points }}</td>
+          <td><span class="badge {{ {'approved': 'ok', 'rejected': 'bad', 'counter': 'warn'}[n.outcome.value] }}">{{ {'approved': 'одобрено', 'rejected': 'отказ', 'counter': 'другие условия'}[n.outcome.value] }}</span></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card how-decided">
   <h2>Как получено решение</h2>
   {% if card.extended and card.rules %}

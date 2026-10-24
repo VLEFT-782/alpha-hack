@@ -97,9 +97,16 @@ def test_pages_swap_inside_one_container_and_files_are_downloaded_normally() -> 
     assert 'href="/attachments/{{ line.attachment.id }}" hx-boost="false"' in chat
 
 
+# Формулировки, закреплённые спецификациями «что если» и «анкета из выписки» вместе с тире.
+SPEC_DASH_PHRASES = ("Решение сразу — до", "{{ statement.excluded_amount|money }} — свои переводы")
+
+
 def test_templates_have_no_long_dashes() -> None:
     for template in TEMPLATES.glob("*.html"):
-        assert "—" not in template.read_text(), template.name
+        text = template.read_text()
+        for phrase in SPEC_DASH_PHRASES:
+            text = text.replace(phrase, "")
+        assert "—" not in text, template.name
 
 
 def verdicts() -> tuple[Suitable | Unsuitable, ...]:

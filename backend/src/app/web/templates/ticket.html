@@ -27,6 +27,17 @@
 
 {% include "_chat.html" %}
 
+{% if staff and draft %}
+<section class="card draft-card">
+  <div class="draft-head">
+    <h2>Черновик ответа</h2>
+    <a class="button secondary" data-draft-insert href="{{ base }}?text={{ draft|urlencode }}#text">Вставить в ответ</a>
+  </div>
+  <p class="small muted">Собран по шаблону из состояния заявки клиента. Клиент его не видит, пока вы не отправите.</p>
+  <div class="draft-text" id="draft-text">{{ draft }}</div>
+</section>
+{% endif %}
+
 {% if (not staff) or (t.ticket.is_open and t.ticket.assignee_id == user.id) %}
 <div id="composer-error" aria-live="polite"></div>
 <form class="composer glass" method="post" action="{{ base }}/messages" enctype="multipart/form-data" hx-post="{{ base }}/messages" hx-encoding="multipart/form-data" hx-target="#chat" hx-swap="outerHTML" hx-disabled-elt="find .composer-send">

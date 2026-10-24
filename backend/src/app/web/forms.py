@@ -8,6 +8,7 @@ from app.application.accounts import Password, RegistrationData
 from app.application.forms import RawCompanyDetails, RawFinanceForm
 from app.application.offers import NeedBounds, default_need
 from app.application.support import Upload
+from app.application.whatif import WhatIf
 from app.domain.base import InvariantError, value_object
 from app.domain.credit import NeedRequest, Product
 from app.domain.identity import (
@@ -21,6 +22,7 @@ from app.domain.identity import (
 from app.domain.money import Money, TermMonths
 from app.domain.support import MAX_ATTACHMENT_BYTES
 from app.logic.offers import OfferFilter, OfferSort
+from app.logic.statement import MAX_STATEMENT_BYTES
 
 CHECKED = "on"
 SUITABLE_ONLY = "suitable"
@@ -317,6 +319,72 @@ def parse_need_tolerant(query: NeedQuery, bounds: NeedBounds) -> NeedRequest:
 
 
 @value_object
+class WhatIfQuery:
+    need: NeedQuery
+    revenue: str
+    payments: str
+    tax_debt: str
+
+
+def what_if_query(
+    need: Annotated[NeedQuery, Depends(need_query)],
+    revenue: Annotated[str, Query()] = "",
+    payments: Annotated[str, Query()] = "",
+    tax_debt: Annotated[str, Query()] = "",
+) -> WhatIfQuery:
+    return WhatIfQuery(need=need, revenue=revenue, payments=payments, tax_debt=tax_debt)
+
+
+MAX_WHAT_IF_RUBLES = Decimal(10) ** 12
+
+
+def _rubles(raw: str, current: Money) -> Money | None:
+    """Целые рубли с пробелами; пусто — текущее значение; непонятное — None."""
+    cleaned = raw.replace(" ", "").replace("\u00a0", "").replace("\u202f", "")
+    if not cleaned:
+        return current
+    try:
+        value = Decimal(cleaned)
+    except InvalidOperation:
+        return None
+    if not value.is_finite() or value < 0 or value > MAX_WHAT_IF_RUBLES:
+        return None
+    return Money(amount=value.quantize(Decimal(1)))
+
+
+@value_object
+class ParsedWhatIf:
+    change: WhatIf
+    misread: bool
+
+
+def parse_what_if(query: WhatIfQuery, current: WhatIf) -> ParsedWhatIf:
+    """Значения «что если»: непонятное поле заменяется текущим, и клиенту об этом говорится."""
+    revenue = _rubles(query.revenue, current.revenue_12m)
+    payments = _rubles(query.payments, current.monthly_payments)
+    tax = {"yes": True, "no": False, "": current.tax_debt}.get(query.tax_debt)
+    change = WhatIf(
+        revenue_12m=revenue or current.revenue_12m,
+        monthly_payments=payments or current.monthly_payments,
+        tax_debt=current.tax_debt if tax is None else tax,
+    )
+    return ParsedWhatIf(change=change, misread=None in (revenue, payments, tax))
+
+
+@value_object
+class InstantForm:
+    csrf: str
+    request_key: str
+
+
+def instant_form(
+    csrf: Annotated[str, Form()] = "",
+    request_key: Annotated[str, Form()] = "",
+) -> InstantForm:
+    return InstantForm(csrf=csrf, request_key=request_key)
+
+
+@value_object
 class SignForm:
     csrf: str
     agree: str
@@ -421,6 +489,26 @@ def message_form(
     file: Annotated[UploadFile | None, File()] = None,
 ) -> MessageForm:
     return MessageForm(csrf=csrf, text=text, file=file)
+
+
+@value_object
+class StatementForm:
+    csrf: str
+    file: UploadFile | None
+
+
+def statement_form(
+    csrf: Annotated[str, Form()] = "",
+    file: Annotated[UploadFile | None, File()] = None,
+) -> StatementForm:
+    return StatementForm(csrf=csrf, file=file)
+
+
+def read_statement(file: UploadFile | None) -> bytes:
+    """Байты выписки; больше предела не читаются: разбор сам скажет, что файл велик."""
+    if file is None or not file.filename:
+        return b""
+    return file.file.read(MAX_STATEMENT_BYTES + 1)
 
 
 def read_upload(file: UploadFile | None) -> Upload | None:

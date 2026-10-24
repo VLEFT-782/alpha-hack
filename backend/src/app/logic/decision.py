@@ -5,6 +5,7 @@
 """
 
 import math
+from dataclasses import replace
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 
@@ -12,14 +13,16 @@ from app.domain.base import value_object
 from app.domain.credit import Application, Product, RiskScore, SnapshotEntry, Terms
 from app.domain.facts import HISTORY_PRESENT, FactCode, FactValue
 from app.domain.money import Money, TermMonths
+from app.domain.policy import BUILTIN_POLICY, PolicyParams
 from app.logic.formatting import format_money
 from app.logic.offers import MONTHS_IN_YEAR, PERCENT, annual_rate, monthly_payment
 
 RULES_VERSION = "decision-1"
-AUTO_APPROVE_FROM = 70
-AUTO_REJECT_BELOW = 35
-REJECT_DELINQUENCIES = 3
-AUTO_PAYMENT_SHARE = Decimal("0.3")
+# Встроенная политика `decision-1`; версии кредитной политики меняют эти пороги без кода.
+AUTO_APPROVE_FROM = BUILTIN_POLICY.auto_approve_from
+AUTO_REJECT_BELOW = BUILTIN_POLICY.auto_reject_below
+REJECT_DELINQUENCIES = BUILTIN_POLICY.reject_delinquencies
+AUTO_PAYMENT_SHARE = BUILTIN_POLICY.auto_payment_share
 PROBABILITY_MIDPOINT = 50
 PROBABILITY_SPREAD = 10
 MIN_PROBABILITY = 5
@@ -52,6 +55,22 @@ class DecisionInput:
     monthly_revenue: Decimal
     has_history: bool
     delinquencies: int
+    policy: PolicyParams | None = None
+
+    @property
+    def rules(self) -> PolicyParams:
+        """Действующие пороги: переданная версия политики или встроенная `decision-1`."""
+        return self.policy or builtin_policy()
+
+
+def builtin_policy() -> PolicyParams:
+    """Встроенная политика из констант модуля: читаются в момент расчёта."""
+    return PolicyParams(
+        auto_approve_from=AUTO_APPROVE_FROM,
+        auto_reject_below=AUTO_REJECT_BELOW,
+        reject_delinquencies=REJECT_DELINQUENCIES,
+        auto_payment_share=AUTO_PAYMENT_SHARE,
+    )
 
 
 @value_object
@@ -66,7 +85,9 @@ def _entry(snapshot: tuple[SnapshotEntry, ...], code: FactCode) -> FactValue | N
     return next((entry.value for entry in snapshot if entry.code is code), None)
 
 
-def decision_input(application: Application, product: Product) -> DecisionInput:
+def decision_input(
+    application: Application, product: Product, policy: PolicyParams | None = None
+) -> DecisionInput:
     """Входные данные решения берутся только из снимка заявки: решение воспроизводимо."""
     revenue = _entry(application.snapshot, FactCode.REVENUE_12M)
     delinquencies = _entry(application.snapshot, FactCode.BUREAU_DELINQUENCIES_12M)
@@ -79,6 +100,7 @@ def decision_input(application: Application, product: Product) -> DecisionInput:
         monthly_revenue=yearly / MONTHS_IN_YEAR,
         has_history=history == HISTORY_PRESENT,
         delinquencies=delinquencies if isinstance(delinquencies, int) else 0,
+        policy=policy,
     )
 
 
@@ -86,6 +108,10 @@ def approval_probability(points: int) -> int:
     """Ориентировочная вероятность одобрения по оценке риска: логистическая кривая, гипотеза."""
     raw = 100 / (1 + math.exp(-(points - PROBABILITY_MIDPOINT) / PROBABILITY_SPREAD))
     return max(MIN_PROBABILITY, min(MAX_PROBABILITY, round(raw)))
+
+
+def _whole_percent(share: Decimal) -> str:
+    return f"{(share * PERCENT).quantize(Decimal(1))}%"
 
 
 def _payment_share(data: DecisionInput) -> Decimal | None:
@@ -96,15 +122,16 @@ def _payment_share(data: DecisionInput) -> Decimal | None:
 
 def _manual_reasons(data: DecisionInput) -> tuple[str, ...]:
     share = _payment_share(data)
+    rules = data.rules
     checks = (
         (
-            data.risk_points < AUTO_APPROVE_FROM,
+            data.risk_points < rules.auto_approve_from,
             "Оценка риска ниже порога автоматического одобрения",
         ),
         (not data.has_history, "Нет кредитной истории"),
         (
-            share is None or share > AUTO_PAYMENT_SHARE,
-            "Платёж больше 30% среднемесячной выручки",
+            share is None or share > rules.auto_payment_share,
+            f"Платёж больше {_whole_percent(rules.auto_payment_share)} среднемесячной выручки",
         ),
         (
             data.terms.amount.amount > data.product.auto_approve_limit.amount,
@@ -117,7 +144,8 @@ def _manual_reasons(data: DecisionInput) -> tuple[str, ...]:
 def decide(data: DecisionInput) -> AutoDecision:
     """Автоматическое решение: ясные случаи система решает сама, спорные отдаёт специалисту."""
     probability = approval_probability(data.risk_points)
-    if data.delinquencies >= REJECT_DELINQUENCIES:
+    rules = data.rules
+    if data.delinquencies >= rules.reject_delinquencies:
         reasons = ("Три и больше просрочки за 12 месяцев",)
         return AutoDecision(
             outcome=AutoOutcome.REJECT,
@@ -125,7 +153,7 @@ def decide(data: DecisionInput) -> AutoDecision:
             client_note=DELINQUENCY_NOTE,
             bank_reasons=reasons,
         )
-    if data.risk_points < AUTO_REJECT_BELOW:
+    if data.risk_points < rules.auto_reject_below:
         reasons = ("Оценка риска ниже порога автоматического отказа",)
         return AutoDecision(
             outcome=AutoOutcome.REJECT,
@@ -176,26 +204,27 @@ def _percent(share: Decimal | None) -> str:
 def explain(data: DecisionInput) -> tuple[RuleCheck, ...]:
     """Правила автоматического решения по шагам в том порядке, в котором их применяет `decide`."""
     share = _payment_share(data)
+    rules = data.rules
     return (
         RuleCheck(
             title="Просрочки за 12 месяцев",
             value=str(data.delinquencies),
-            threshold=f"меньше {REJECT_DELINQUENCIES}",
-            passed=data.delinquencies < REJECT_DELINQUENCIES,
+            threshold=f"меньше {rules.reject_delinquencies}",
+            passed=data.delinquencies < rules.reject_delinquencies,
             fail_means=FailMeans.REJECT,
         ),
         RuleCheck(
             title="Оценка риска для автоматического отказа",
             value=str(data.risk_points),
-            threshold=f"не ниже {AUTO_REJECT_BELOW}",
-            passed=data.risk_points >= AUTO_REJECT_BELOW,
+            threshold=f"не ниже {rules.auto_reject_below}",
+            passed=data.risk_points >= rules.auto_reject_below,
             fail_means=FailMeans.REJECT,
         ),
         RuleCheck(
             title="Оценка риска для автоматического одобрения",
             value=str(data.risk_points),
-            threshold=f"не ниже {AUTO_APPROVE_FROM}",
-            passed=data.risk_points >= AUTO_APPROVE_FROM,
+            threshold=f"не ниже {rules.auto_approve_from}",
+            passed=data.risk_points >= rules.auto_approve_from,
             fail_means=FailMeans.MANUAL,
         ),
         RuleCheck(
@@ -208,8 +237,8 @@ def explain(data: DecisionInput) -> tuple[RuleCheck, ...]:
         RuleCheck(
             title="Доля платежа в среднемесячной выручке",
             value=_percent(share),
-            threshold=f"не больше {_percent(AUTO_PAYMENT_SHARE)}",
-            passed=share is not None and share <= AUTO_PAYMENT_SHARE,
+            threshold=f"не больше {_percent(rules.auto_payment_share)}",
+            passed=share is not None and share <= rules.auto_payment_share,
             fail_means=FailMeans.MANUAL,
         ),
         RuleCheck(
@@ -249,3 +278,44 @@ def suggest_amount(product: Product, terms: Terms, monthly_revenue: Decimal) -> 
     if rounded < product.min_amount.amount:
         return None
     return Money(amount=rounded)
+
+
+def _decides_approve(
+    product: Product,
+    term: TermMonths,
+    amount: Decimal,
+    data: DecisionInput,
+) -> bool:
+    terms = terms_for(product, data.risk_points, Money(amount=amount), term)
+    return decide(replace(data, terms=terms)).outcome is AutoOutcome.APPROVE
+
+
+def instant_amount(  # noqa: PLR0913 — входы решения перечислены явно, как в DecisionInput
+    product: Product,
+    term: TermMonths,
+    risk_points: int,
+    monthly_revenue: Decimal,
+    *,
+    has_history: bool,
+    delinquencies: int,
+) -> Money | None:
+    """Сумма решения сразу: наибольшая сумма с шагом 10 000 ₽ в пределах продукта, которую
+    автоматическое решение одобрит. Считает тот же `decide`, поэтому не расходится с решением."""
+    if risk_points < product.min_score or monthly_revenue <= 0:
+        return None
+    lowest = terms_for(product, risk_points, product.min_amount, term)
+    data = DecisionInput(
+        product=product,
+        terms=lowest,
+        risk_points=risk_points,
+        monthly_revenue=monthly_revenue,
+        has_history=has_history,
+        delinquencies=delinquencies,
+    )
+    ceiling = suggest_amount(product, replace(lowest, amount=product.max_amount), monthly_revenue)
+    if ceiling is None or decide(data).outcome is not AutoOutcome.APPROVE:
+        return None
+    amount = ceiling.amount
+    while amount >= product.min_amount.amount and not _decides_approve(product, term, amount, data):
+        amount -= SUGGESTION_STEP
+    return Money(amount=amount) if amount >= product.min_amount.amount else None
