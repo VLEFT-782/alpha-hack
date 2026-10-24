@@ -894,7 +894,7 @@ def test_req_fun_004_statement_block_has_chart_and_excluded_line() -> None:
     assert len(re.findall(r"\bdata-month=", response.text)) == 12
     html = plain(response.text)
     amount = format_money(rubles(3_570_000)).replace("\u00a0", " ")
-    excluded = re.search(r"Не учли как выручку: 3 операц\w* на сумму ([^—]+?) —", html)
+    excluded = re.search(r"Не учли как выручку: 3 операц\w* на сумму ([^:]+?): ", html)
     assert excluded is not None, html
     assert excluded.group(1).strip() == amount
     assert "Проверьте цифры и нажмите" in html

@@ -1,5 +1,7 @@
 from decimal import ROUND_HALF_UP, Decimal
+from enum import StrEnum
 
+from app.domain.base import value_object
 from app.domain.credit import (
     NeedRequest,
     OfferVerdict,
@@ -100,3 +102,52 @@ def evaluate_offers(
     monthly_revenue: Decimal,
 ) -> tuple[OfferVerdict, ...]:
     return tuple(evaluate_offer(product, need, score, monthly_revenue) for product in products)
+
+
+class OfferSort(StrEnum):
+    """Порядок карточек на экране подбора: как в каталоге или сначала самые выгодные."""
+
+    CATALOG = "catalog"
+    RATE = "rate"
+    PAYMENT = "payment"
+
+
+@value_object
+class OfferFilter:
+    """Что показать из уже посчитанных вердиктов. Оценку и ставки фильтр не меняет."""
+
+    suitable_only: bool = False
+    product_code: str = ""
+    max_payment: Decimal | None = None
+    sort: OfferSort = OfferSort.CATALOG
+
+    @property
+    def is_active(self) -> bool:
+        return self != OfferFilter()
+
+
+def _passes(verdict: OfferVerdict, offer_filter: OfferFilter) -> bool:
+    if offer_filter.product_code and verdict.product.code != offer_filter.product_code:
+        return False
+    if isinstance(verdict, Suitable):
+        cap = offer_filter.max_payment
+        return cap is None or verdict.monthly_payment.amount <= cap
+    # Отказ нельзя сравнить по платежу и он не «подходящий»: при таких фильтрах его не показываем.
+    return not offer_filter.suitable_only and offer_filter.max_payment is None
+
+
+def _sort_key(verdict: OfferVerdict, sort: OfferSort) -> tuple[int, Decimal]:
+    if not isinstance(verdict, Suitable):
+        return (1, Decimal(0))
+    if sort is OfferSort.RATE:
+        return (0, verdict.annual_rate)
+    return (0, verdict.monthly_payment.amount)
+
+
+def filter_verdicts(
+    verdicts: tuple[OfferVerdict, ...], offer_filter: OfferFilter
+) -> tuple[OfferVerdict, ...]:
+    kept = tuple(verdict for verdict in verdicts if _passes(verdict, offer_filter))
+    if offer_filter.sort is OfferSort.CATALOG:
+        return kept
+    return tuple(sorted(kept, key=lambda verdict: _sort_key(verdict, offer_filter.sort)))

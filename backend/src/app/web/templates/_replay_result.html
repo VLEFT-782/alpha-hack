@@ -1,7 +1,7 @@
 {% if replay.matches %}
   <div class="success" data-replay="match">Пересчёт совпал с записанным решением: «{{ bank_status_by_value[replay.recomputed_status] }}».</div>
 {% else %}
-  <div class="error" data-replay="differs">Пересчёт отличается: записано «{{ bank_status_by_value.get(replay.recorded_status, '—') }}», по правилам сейчас «{{ bank_status_by_value[replay.recomputed_status] }}».</div>
+  <div class="error" data-replay="differs">Пересчёт отличается: записано «{{ bank_status_by_value.get(replay.recorded_status, 'нет') }}», по правилам сейчас «{{ bank_status_by_value[replay.recomputed_status] }}».</div>
 {% endif %}
 {% if replay.version_changed %}
   <p class="notice small">Версия правил изменилась: решение записано по <code>{{ replay.recorded_version }}</code>, сейчас действует <code>{{ replay.current_version }}</code>.</p>

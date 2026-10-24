@@ -112,6 +112,7 @@ def test_replay_shows_a_difference_and_a_changed_rules_version(
     world = World()
     _client, application = auto_approved(world)
     officer = staff_browser(world, UserRole.CREDIT_OFFICER, OFFICER)
+    monkeypatch.setattr("app.domain.policy.MIN_SHARE", Decimal("0.001"))
     monkeypatch.setattr(decision, "AUTO_PAYMENT_SHARE", Decimal("0.01"))
     monkeypatch.setattr("app.application.review.RULES_VERSION", "decision-2")
     page = CARD.format(application)

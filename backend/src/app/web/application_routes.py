@@ -18,7 +18,12 @@ from app.application.lifecycle import (
     sign_contract,
     withdraw_application,
 )
-from app.application.progress import client_progress, count_updates, mark_seen
+from app.application.progress import (
+    client_progress,
+    count_updates,
+    mark_seen,
+    updated_applications,
+)
 from app.application.queries import ApplicationCard, get_application, list_applications
 from app.application.results import NoAccess, Refused
 from app.application.runtime import Runtime
@@ -79,7 +84,10 @@ def _page(
 def applications_page(request: Request, deps: Deps, auth: ClientAuth) -> HTMLResponse:
     titles = {product.code: product.title for product in deps.rt.products}
     context = page_context(
-        auth, applications=list_applications(deps.rt, auth.user), product_titles=titles
+        auth,
+        applications=list_applications(deps.rt, auth.user),
+        product_titles=titles,
+        updated=updated_applications(deps.rt, auth.user),
     )
     return render(deps, request, "applications.html", context)
 

@@ -12,9 +12,9 @@
   <section class="application-list" aria-label="Список заявок">
     {% for item in applications %}
       {% set a = item.application %}
-      <a class="card application-row" href="/applications/{{ a.id }}">
+      <a class="card application-row{% if a.id in updated %} is-fresh{% endif %}" href="/applications/{{ a.id }}">
         <div class="application-row-main">
-          <strong>{{ item.title }}</strong>
+          <strong>{{ item.title }}{% if a.id in updated %}<span class="fresh">Обновлено</span>{% endif %}</strong>
           <span class="muted">{{ product_titles.get(a.product_code, a.product_code) }} · {{ a.created_at|datetime_ru }}</span>
         </div>
         <div class="application-row-amount"><strong>{{ a.amount|money }}</strong><span class="muted">{{ a.term.value }} мес.</span></div>

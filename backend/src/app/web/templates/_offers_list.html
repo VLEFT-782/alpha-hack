@@ -18,6 +18,12 @@
       </div>
     {% endif %}
   </section>
+  {% if not offers.verdicts %}
+    <section class="card offers-summary" data-filtered-empty>
+      <p>По выбранным фильтрам ничего не нашлось. Из {{ offers_total }} продуктов ни один не подошёл под ограничения.</p>
+      <div class="actions"><a class="button secondary" href="/companies/{{ view.company_id }}/offers?amount={{ need.amount.amount|int }}&amp;term={{ need.term.value }}">Сбросить фильтры</a></div>
+    </section>
+  {% endif %}
   {% for verdict in offers.verdicts %}
     <section class="card offer-card">
       <h2>{{ verdict.product.title }}</h2>
@@ -38,7 +44,7 @@
           <div><strong>{{ verdict.monthly_payment|money }}</strong>в месяц</div>
         </div>
         {% if fast is not none %}
-          <p class="instant-line small">Решение сразу — до {{ fast|money }} на {{ verdict.term.value }} мес.{% if verdict.amount.amount > fast.amount %} <a href="/companies/{{ view.company_id }}/offers?amount={{ fast.amount|int }}&amp;term={{ verdict.term.value }}">Выбрать {{ fast|money }}</a>{% endif %}</p>
+          <p class="instant-line small">Решение сразу &mdash; до {{ fast|money }} на {{ verdict.term.value }} мес.{% if verdict.amount.amount > fast.amount %} <a href="/companies/{{ view.company_id }}/offers?amount={{ fast.amount|int }}&amp;term={{ verdict.term.value }}">Выбрать {{ fast|money }}</a>{% endif %}</p>
         {% endif %}
         {% if guides and verdict.product.code in guides and guides[verdict.product.code].meaning %}
           {% with m=guides[verdict.product.code].meaning %}{% include "_meaning.html" %}{% endwith %}

@@ -154,17 +154,22 @@ def mark_seen(rt: Runtime, user: User, application: Application) -> None:
         repos.seen.mark(user.id, application.id, application.status.value, rt.clock.now())
 
 
-def count_updates(rt: Runtime, user: User) -> int:
-    """Сколько заявок клиента сменили статус после того, как он открывал их в последний раз."""
+def updated_applications(rt: Runtime, user: User) -> frozenset[UUID]:
+    """Заявки клиента, сменившие статус после того, как он открывал их в последний раз."""
     summaries = list_applications(rt, user)
     with rt.storage.transaction() as repos:
         seen = dict(repos.seen.statuses_for(user.id))
-    return sum(
-        1
+    return frozenset(
+        summary.application.id
         for summary in summaries
         if summary.application.id in seen
         and seen[summary.application.id] != summary.application.status.value
     )
+
+
+def count_updates(rt: Runtime, user: User) -> int:
+    """Сколько заявок клиента обновилось с последнего открытия."""
+    return len(updated_applications(rt, user))
 
 
 def record_view(rt: Runtime, officer: User, application_id: UUID) -> None:

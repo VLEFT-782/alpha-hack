@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import Annotated
 from uuid import UUID
 
@@ -18,15 +19,19 @@ from app.application.throttle import submission_wait
 from app.application.whatif import current_what_if, instant_amounts, what_if
 from app.domain.base import value_object
 from app.domain.credit import NeedRequest
+from app.logic.offers import filter_verdicts
 from app.web.deps import ClientAuth, Deps, check_csrf, refuse_after
 from app.web.forms import (
     FieldError,
+    FilterQuery,
     NeedQuery,
+    OffersQuery,
     SubmissionForm,
     WhatIfQuery,
-    need_query,
+    offers_query,
     parse_need_strict,
     parse_need_tolerant,
+    parse_offer_filter,
     parse_what_if,
     submission_form,
     what_if_query,
@@ -47,14 +52,27 @@ def _dossier(deps: Deps, auth: ClientAuth, company_id: UUID) -> Dossier:
 
 
 def _offers_context(
-    deps: Deps, auth: ClientAuth, dossier: Dossier, need: NeedRequest
+    deps: Deps,
+    auth: ClientAuth,
+    dossier: Dossier,
+    need: NeedRequest,
+    chosen_filter: FilterQuery | None = None,
 ) -> dict[str, object]:
     result = calculate_offers(deps.rt.products, dossier, need, deps.rt.clock.now().date())
     current = current_what_if(dossier)
+    chosen = parse_offer_filter(chosen_filter or FilterQuery(), deps.rt.products)
+    shown = (
+        replace(result, verdicts=filter_verdicts(result.verdicts, chosen))
+        if isinstance(result, OffersView)
+        else None
+    )
     return page_context(
         auth,
         view=build_company_view(dossier),
-        offers=result if isinstance(result, OffersView) else None,
+        offers=shown,
+        offers_total=len(result.verdicts) if isinstance(result, OffersView) else 0,
+        offer_filter=chosen,
+        products=deps.rt.products,
         guides=plan_guides(result, dossier.company.id),
         need=need,
         bounds=deps.bounds,
@@ -74,12 +92,13 @@ def offers_page(
     deps: Deps,
     auth: ClientAuth,
     company_id: UUID,
-    query: Annotated[NeedQuery, Depends(need_query)],
+    query: Annotated[OffersQuery, Depends(offers_query)],
 ) -> HTMLResponse:
     dossier = _dossier(deps, auth, company_id)
     refresh_stale_sources(deps.rt, dossier)
-    need = parse_need_tolerant(query, deps.bounds)
-    return render(deps, request, "offers.html", _offers_context(deps, auth, dossier, need))
+    need = parse_need_tolerant(query.need, deps.bounds)
+    context = _offers_context(deps, auth, dossier, need, query.filters)
+    return render(deps, request, "offers.html", context)
 
 
 @router.get("/companies/{company_id}/offers/list", include_in_schema=False)
@@ -88,11 +107,12 @@ def offers_list(
     deps: Deps,
     auth: ClientAuth,
     company_id: UUID,
-    query: Annotated[NeedQuery, Depends(need_query)],
+    query: Annotated[OffersQuery, Depends(offers_query)],
 ) -> HTMLResponse:
     dossier = _dossier(deps, auth, company_id)
-    need = parse_need_tolerant(query, deps.bounds)
-    return render(deps, request, "_offers_list.html", _offers_context(deps, auth, dossier, need))
+    need = parse_need_tolerant(query.need, deps.bounds)
+    context = _offers_context(deps, auth, dossier, need, query.filters)
+    return render(deps, request, "_offers_list.html", context)
 
 
 @router.get("/companies/{company_id}/offers/what-if", include_in_schema=False)

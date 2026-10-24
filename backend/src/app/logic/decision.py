@@ -116,6 +116,10 @@ def _payment_share(data: DecisionInput) -> Decimal | None:
     return data.terms.monthly_payment.amount / data.monthly_revenue
 
 
+def _whole_percent(share: Decimal) -> str:
+    return f"{(share * PERCENT).quantize(Decimal(1))}%"
+
+
 def _manual_reasons(data: DecisionInput) -> tuple[str, ...]:
     share = _payment_share(data)
     rules = data.rules
@@ -200,6 +204,7 @@ def _percent(share: Decimal | None) -> str:
 def explain(data: DecisionInput) -> tuple[RuleCheck, ...]:
     """Правила автоматического решения по шагам в том порядке, в котором их применяет `decide`."""
     share = _payment_share(data)
+    rules = data.rules
     return (
         RuleCheck(
             title="Просрочки за 12 месяцев",

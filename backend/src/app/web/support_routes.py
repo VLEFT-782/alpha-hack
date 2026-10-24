@@ -27,6 +27,7 @@ from app.application.support import (
     return_ticket,
     support_draft,
     support_queue,
+    support_signal,
     take_ticket,
 )
 from app.application.throttle import Limited
@@ -54,6 +55,13 @@ router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
 NAME_SUBJECT = "Исправить ФИО"
 PREFILL_LIMIT = 400
+
+
+@router.get("/pulse", include_in_schema=False)
+def pulse(request: Request, deps: Deps, auth: Auth) -> HTMLResponse:
+    """Данные для кружка у вкладки поддержки; страница опрашивает раз в 15 секунд."""
+    context = page_context(auth, signal=support_signal(deps.rt, auth.user))
+    return render(deps, request, "_pulse.html", context)
 
 
 def _client_url(ticket_id: UUID) -> str:
@@ -173,17 +181,45 @@ def client_chat(request: Request, deps: Deps, auth: ClientAuth, ticket_id: UUID)
     return _chat(deps, request, auth, ticket_id)
 
 
+def _live(request: Request) -> bool:
+    """Запрос пришёл от htmx: страница уже открыта и ждёт только новый чат или текст ошибки."""
+    return request.headers.get("HX-Request") == "true"
+
+
+def _problem(
+    deps: Deps, request: Request, auth: AuthContext, ticket_id: UUID, message: str
+) -> HTMLResponse:
+    """Ошибка отправки. Без htmx отдаётся вся страница, с htmx только текст над полем ввода."""
+    if not _live(request):
+        return _ticket_page(deps, request, auth, ticket_id, message)
+    response = render(deps, request, "_chat_error.html", page_context(auth, error=message))
+    response.headers["HX-Retarget"] = "#composer-error"
+    response.headers["HX-Reswap"] = "innerHTML"
+    return response
+
+
+def _post(deps: Deps, auth: AuthContext, ticket_id: UUID, form: MessageForm) -> SupportResult | str:
+    """Итог отправки или текст ошибки для человека."""
+    try:
+        enforce_rate(deps.rt, auth.user, Limited.MESSAGE)
+        return post_message(deps.rt, auth.user, ticket_id, form.text, read_upload(form.file))
+    except InvariantError as error:
+        return str(error)
+    except FieldError as error:
+        return error.message
+
+
 def _send(
     deps: Deps, request: Request, auth: AuthContext, ticket_id: UUID, form: MessageForm
 ) -> Response:
     check_csrf(auth, form.csrf)
-    try:
-        enforce_rate(deps.rt, auth.user, Limited.MESSAGE)
-        result = post_message(deps.rt, auth.user, ticket_id, form.text, read_upload(form.file))
-    except InvariantError as error:
-        return _ticket_page(deps, request, auth, ticket_id, str(error))
-    except FieldError as error:
-        return _ticket_page(deps, request, auth, ticket_id, error.message)
+    result = _post(deps, auth, ticket_id, form)
+    if isinstance(result, str):
+        return _problem(deps, request, auth, ticket_id, result)
+    if isinstance(result, Refused):
+        return _problem(deps, request, auth, ticket_id, result.reason)
+    if _live(request) and isinstance(result, TicketSaved):
+        return _chat(deps, request, auth, ticket_id)
     response = _after(deps, request, auth, ticket_id, result)
     if isinstance(result, TicketSaved):
         remember_toast(response, Toast.MESSAGE_SENT)
