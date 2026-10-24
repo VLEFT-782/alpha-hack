@@ -1,3 +1,5 @@
+import math
+from datetime import timedelta
 from typing import Annotated, assert_never
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -38,8 +40,29 @@ from app.web.forms import (
 from app.web.render import page_context, render, set_form_token_cookie, set_session_cookie
 
 router = APIRouter()
+SECONDS_IN_MINUTE = 60
+
+
+def retry_seconds(wait: timedelta) -> int:
+    return max(1, math.ceil(wait.total_seconds()))
+
+
+def wait_text(wait: timedelta) -> str:
+    """«1 минуту», «5 минут»: сколько осталось до новой попытки, с округлением вверх."""
+    minutes = max(1, math.ceil(wait.total_seconds() / SECONDS_IN_MINUTE))
+    last, tens = minutes % 10, minutes % 100
+    if last == 1 and tens != 11:  # noqa: PLR2004 — правило русских числительных
+        return f"{minutes} минуту"
+    if 2 <= last <= 4 and not 12 <= tens <= 14:  # noqa: PLR2004
+        return f"{minutes} минуты"
+    return f"{minutes} минут"
+
+
 LOGIN_ERROR = "Неверный адрес или пароль"
-LOCKED_ERROR = "Слишком много неудачных попыток. Подождите 15 минут и попробуйте снова."
+LOCKED_ERROR = (
+    "Слишком много неудачных попыток входа с этого устройства. "
+    "Подождите {minutes} и попробуйте снова."
+)
 TAKEN_ERROR = "Этот адрес уже зарегистрирован. Войдите в кабинет."
 SEE_OTHER = status.HTTP_303_SEE_OTHER
 
@@ -91,14 +114,25 @@ def login_submit(
         email = parse_login_email(form)
     except FieldError:
         return _page(deps, request, "login.html", {"error": LOGIN_ERROR, "email": form.email}, 400)
-    result = login(deps.rt, email, form.password)
+    result = login(deps.rt, email, form.password, request.client.host if request.client else "")
     match result:
         case LoggedIn():
             response = RedirectResponse(home_of(result.user), status_code=SEE_OTHER)
             set_session_cookie(response, deps, result.token)
             return response
         case LoginLocked():
-            error = LOCKED_ERROR
+            locked = _page(
+                deps,
+                request,
+                "login.html",
+                {
+                    "error": LOCKED_ERROR.format(minutes=wait_text(result.retry_after)),
+                    "email": form.email,
+                },
+                status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+            locked.headers["Retry-After"] = str(retry_seconds(result.retry_after))
+            return locked
         case LoginFailed():
             error = LOGIN_ERROR
         case _:

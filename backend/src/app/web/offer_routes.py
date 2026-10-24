@@ -83,6 +83,11 @@ def _offers_context(
         view=build_company_view(dossier),
         offers=shown,
         offers_total=len(result.verdicts) if isinstance(result, OffersView) else 0,
+        suitable_total=(
+            sum(isinstance(v, Suitable) for v in result.verdicts)
+            if isinstance(result, OffersView)
+            else 0
+        ),
         offer_filter=chosen,
         products=deps.rt.products,
         guides=plan_guides(result, dossier.company.id),

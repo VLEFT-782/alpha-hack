@@ -7,6 +7,7 @@
   <section class="card offers-summary">
     <h2>Вы запрашиваете {{ need.amount|money }} на {{ need.term.value }} мес.</h2>
     <p>Оценка риска: <strong>{{ offers.score.points }} из 100</strong>, уровень {{ grades[offers.score.grade] }}.</p>
+    <p class="small muted">Чем больше баллов, тем ниже риск для банка: 0 это самый высокий риск, 100 самый низкий.</p>
     {% if offers.score.reasons %}
       <p class="small muted">Что повлияло: {{ offers.score.reasons|join('; ') }}.</p>
     {% endif %}
@@ -21,6 +22,22 @@
       </div>
     {% endif %}
   </section>
+  {% if offers_total and not suitable_total %}
+    <section class="card offers-summary" data-no-suitable>
+      <h2>Сейчас ни один продукт не подходит</h2>
+      <p>С такими данными оценка риска ниже порога каждого продукта банка. Это не окончательный отказ: подать заявку нельзя, пока оценка не вырастет.</p>
+      <p>Что можно сделать:</p>
+      <ul>
+        <li>проверить финансовую анкету: выручка, платежи по кредитам и долги влияют на оценку;</li>
+        <li>погасить просрочки и вернуться позже: оценка пересчитывается по свежим данным;</li>
+        <li>задать вопрос в поддержке, если данные в анкете или в бюро кажутся неверными.</li>
+      </ul>
+      <div class="actions">
+        <a class="button" href="/companies/{{ view.company_id }}">Перейти к анкетам</a>
+        <a class="button secondary" href="/support?topic=question&amp;company={{ view.company_id }}">Написать в поддержку</a>
+      </div>
+    </section>
+  {% endif %}
   {% if not offers.verdicts %}
     <section class="card offers-summary" data-filtered-empty>
       <p>По выбранным фильтрам ничего не нашлось. Из {{ offers_total }} продуктов ни один не подошёл под ограничения.</p>
@@ -65,6 +82,7 @@
           <input type="hidden" name="term" value="{{ verdict.term.value }}">
           <input type="hidden" name="request_key" value="{{ request_keys[verdict.product.code] }}">
           <button type="submit" {% if not view.can_submit %}disabled title="Сначала завершите шаги выше"{% endif %}>Выбрать и подать заявку</button>
+          {% if not view.can_submit %}<p class="small muted submit-hint">Кнопка станет доступна, когда будут завершены шаги из списка выше.</p>{% endif %}
         </form>
         {% endif %}
       {% endif %}

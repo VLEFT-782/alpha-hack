@@ -93,6 +93,7 @@ class CompanyView:
     notices: tuple[str, ...]
     stop: str | None
     registry_loading: bool
+    registry_retrying: bool
     bureau_loading: bool
     offers_available: bool
     can_submit: bool
@@ -195,6 +196,7 @@ def build_company_view(dossier: Dossier) -> CompanyView:
         notices=readiness.notices,
         stop=readiness.stop.message if readiness.stop else None,
         registry_loading=registry is None and dossier.registry in LOADING_STATES,
+        registry_retrying=registry is None and dossier.registry is SourceState.RETRYING,
         bureau_loading=consent_given
         and snapshot.find(FactCode.BUREAU_HISTORY) is None
         and dossier.bureau in LOADING_STATES,

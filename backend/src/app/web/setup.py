@@ -24,6 +24,7 @@ from app.web.render import STATIC_DIR, page_context, render
 
 HX_REQUEST = "HX-Request"
 API_PREFIX = "/api/"
+STATIC_PREFIX = "/static/"
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -135,6 +136,9 @@ async def _security_headers(request: Request, call_next: RequestResponseEndpoint
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
+    if not request.url.path.startswith(STATIC_PREFIX):
+        # Страницы с данными клиента не хранятся в кеше: после выхода «Назад» их не покажет.
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 

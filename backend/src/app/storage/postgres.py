@@ -182,17 +182,23 @@ class PgAttempts:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
-    def count_failures_since(self, email: Email, since: datetime) -> int:
+    def failure_times(
+        self, email: Email, since: datetime, source: str | None
+    ) -> tuple[datetime, ...]:
         statement = (
-            select(func.count())
-            .select_from(tables.login_failures)
+            select(tables.login_failures.c.at)
             .where(tables.login_failures.c.email == email.value)
             .where(tables.login_failures.c.at > since)
+            .order_by(tables.login_failures.c.at)
         )
-        return int(self._connection.execute(statement).scalar_one())
+        if source is not None:
+            statement = statement.where(tables.login_failures.c.source == source)
+        return tuple(self._connection.execute(statement).scalars())
 
-    def record_failure(self, email: Email, at: datetime) -> None:
-        self._connection.execute(insert(tables.login_failures).values(email=email.value, at=at))
+    def record_failure(self, email: Email, at: datetime, source: str) -> None:
+        self._connection.execute(
+            insert(tables.login_failures).values(email=email.value, at=at, source=source)
+        )
 
     def clear(self, email: Email) -> None:
         self._connection.execute(
