@@ -30,7 +30,7 @@ from app.logic.decision import (
     decision_input,
 )
 from app.logic.formatting import format_money, format_percent
-from app.ports.repositories import Repositories
+from app.ports.repositories import DuplicateError, Repositories
 from app.ports.services import IdSource
 
 logger = logging.getLogger(__name__)
@@ -343,7 +343,21 @@ def _early_result(
     return None
 
 
+OTHER_OPEN_APPLICATION = (
+    "По этому продукту уже есть другая заявка в работе: завершите или отзовите её"
+)
+
+
 def _client_move(rt: Runtime, user: User, application_id: UUID, move: ClientMove) -> MoveResult:
+    try:
+        return _client_move_in_transaction(rt, user, application_id, move)
+    except DuplicateError:
+        return Refused(reason=OTHER_OPEN_APPLICATION)
+
+
+def _client_move_in_transaction(
+    rt: Runtime, user: User, application_id: UUID, move: ClientMove
+) -> MoveResult:
     with rt.storage.transaction() as repos:
         application = _owned(repos, user, application_id)
         if application is None:

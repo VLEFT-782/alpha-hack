@@ -48,6 +48,7 @@ class Dossier:
     bureau: SourceState
     consent: ConsentState
     has_open_application: bool = False
+    open_product_codes: frozenset[str] = frozenset()
 
     @property
     def is_owner(self) -> bool:
@@ -94,6 +95,9 @@ def load_dossier(rt: Runtime, user: User, company_id: UUID) -> Dossier | NoAcces
         bureau=bureau,
         consent=consent,
     )
+    open_products = frozenset(
+        a.product_code for a in applications if is_open(a.status, extended=rt.extended_process)
+    )
     return Dossier(
         company=company,
         membership=membership,
@@ -102,9 +106,8 @@ def load_dossier(rt: Runtime, user: User, company_id: UUID) -> Dossier | NoAcces
         registry=registry,
         bureau=bureau,
         consent=consent,
-        has_open_application=any(
-            is_open(a.status, extended=rt.extended_process) for a in applications
-        ),
+        has_open_application=bool(open_products),
+        open_product_codes=open_products,
     )
 
 

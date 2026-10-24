@@ -27,6 +27,7 @@ from app.domain.dossier import (
 )
 from app.domain.facts import Fact, SourceKind
 from app.domain.identity import Email, Inn, PersonName
+from app.domain.lifecycle import FINAL_STATUSES
 from app.domain.policy import FIRST_NUMBER, PolicyStatus, PolicyVersion
 from app.domain.support import Attachment, AttachmentInfo, Message, Ticket, TicketStatus
 from app.domain.system import Heartbeat, QueueStat
@@ -275,6 +276,16 @@ class FakeApplications:
 
     def add(self, application: Application) -> None:
         if self.find_by_key(application.company_id, application.request_key) is not None:
+            raise DuplicateError
+        same_product_open = [
+            a
+            for a in self._tables.applications
+            if a.company_id == application.company_id
+            and a.product_code == application.product_code
+            and a.status not in FINAL_STATUSES
+            and a.status is not ApplicationStatus.APPROVED
+        ]
+        if same_product_open:
             raise DuplicateError
         self._tables.applications.append(application)
 

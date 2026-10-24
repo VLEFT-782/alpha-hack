@@ -99,6 +99,7 @@ class CompanyView:
     name_mismatch: bool
     is_owner: bool
     has_open_application: bool
+    open_product_codes: frozenset[str]
 
     @property
     def polling(self) -> bool:
@@ -204,6 +205,7 @@ def build_company_view(dossier: Dossier) -> CompanyView:
         ),
         is_owner=dossier.is_owner,
         has_open_application=dossier.has_open_application,
+        open_product_codes=dossier.open_product_codes,
     )
 
 

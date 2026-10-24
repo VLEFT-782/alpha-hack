@@ -87,25 +87,50 @@ def test_unsuitable_offer_has_no_charts() -> None:
     assert html.count("Переплата и график платежей") == suitable_cards
 
 
-def test_company_submits_several_independent_applications() -> None:
+def submit_product(
+    world: World, browser: Browser, company: UUID, product: str, term: str = "12"
+) -> int:
+    offers = f"/companies/{company}/offers"
+    response = browser.client.post(
+        f"/companies/{company}/applications",
+        data={
+            "csrf": browser.csrf(offers),
+            "product_code": product,
+            "amount": "300000",
+            "term": term,
+            "request_key": world.ids.new_token(),
+        },
+    )
+    return int(response.status_code)
+
+
+def test_company_submits_independent_applications_for_different_products() -> None:
     world = World()
     browser, company = onboarded(world)
     first = submit(world, browser, company, amount="300000")
-    second = submit(world, browser, company, amount="400000")
-    assert first != second
+    assert submit_product(world, browser, company, "overdraft") == 303
     listing = browser.client.get("/applications").text
     assert str(first) in listing
-    assert str(second) in listing
+    assert listing.count("/applications/") >= 2
 
 
-def test_offers_page_tells_that_another_application_is_already_open() -> None:
+def test_same_product_cannot_be_applied_for_twice() -> None:
     world = World()
     browser, company = onboarded(world)
-    before = browser.client.get(f"/companies/{company}/offers?amount=300000&term=24").text
-    assert "подана отдельно" not in before
     submit(world, browser, company, amount="300000")
-    after = browser.client.get(f"/companies/{company}/offers?amount=300000&term=24").text
+    assert submit_product(world, browser, company, "working-capital", "24") != 303
+
+
+def test_offers_page_marks_the_product_that_already_has_an_application() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    before = browser.client.get(f"/companies/{company}/offers?amount=300000&term=12").text
+    assert "подана отдельно" not in before
+    assert "уже есть заявка в работе" not in before
+    submit(world, browser, company, amount="300000")
+    after = browser.client.get(f"/companies/{company}/offers?amount=300000&term=12").text
     assert "подана отдельно" in after
+    assert "По этому продукту уже есть заявка в работе" in after
     assert "Выбрать и подать заявку" in after
 
 

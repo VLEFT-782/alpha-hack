@@ -14,6 +14,7 @@ from world import World, bad_bureau, llc_record, no_history
 from app.application.applications import (
     ApplicationCreated,
     ApplicationExists,
+    SubmissionRefused,
     SubmissionRequest,
     submit_application,
 )
@@ -112,19 +113,47 @@ def test_three_delinquencies_are_rejected_with_plain_reason(world: World) -> Non
     assert "просрочки" in rejected.client_note
 
 
-def test_company_can_have_several_open_applications_at_once(world: World) -> None:
+def other_product(world: World, client: User, company_id: UUID, key: str) -> object:
+    need = NeedRequest(amount=Money(amount=Decimal(300_000)), term=TermMonths(value=12))
+    request = SubmissionRequest(
+        company_id=company_id, product_code="overdraft", need=need, request_key=key
+    )
+    return submit_application(world.rt, client, request)
+
+
+def test_company_can_have_open_applications_for_different_products(world: World) -> None:
     client = world.register()
     company_id = world.onboard(client)
     first = world.submit(client, company_id)
-    need = NeedRequest(amount=Money(amount=Decimal(500_000)), term=TermMonths(value=12))
-    request = SubmissionRequest(
-        company_id=company_id, product_code="working-capital", need=need, request_key="other"
-    )
-    created = submit_application(world.rt, client, request)
+    created = other_product(world, client, company_id, "other")
     assert isinstance(created, ApplicationCreated)
     assert created.application.id != first.id
+    assert created.application.product_code != first.product_code
     assert world.application(first.id).status is ApplicationStatus.IN_PROCESSING
     assert created.application.status is ApplicationStatus.IN_PROCESSING
+
+
+def test_second_open_application_for_the_same_product_is_refused(world: World) -> None:
+    client = world.register()
+    company_id = world.onboard(client)
+    world.submit(client, company_id)
+    need = NeedRequest(amount=Money(amount=Decimal(500_000)), term=TermMonths(value=12))
+    request = SubmissionRequest(
+        company_id=company_id, product_code="working-capital", need=need, request_key="again"
+    )
+    refused = submit_application(world.rt, client, request)
+    assert isinstance(refused, SubmissionRefused)
+    assert "по этому продукту" in refused.reasons[0].lower()
+
+
+def test_same_product_can_be_applied_again_after_the_first_is_withdrawn(world: World) -> None:
+    client = world.register()
+    company_id = world.onboard(client)
+    first = world.submit(client, company_id)
+    assert isinstance(withdraw_application(world.rt, client, first.id), Moved)
+    second = world.submit(client, company_id)
+    assert second.id != first.id
+    assert second.status is ApplicationStatus.IN_PROCESSING
 
 
 def test_repeated_request_key_still_returns_the_same_application(world: World) -> None:
@@ -147,11 +176,7 @@ def test_withdrawing_one_application_leaves_the_others_untouched(world: World) -
     client = world.register()
     company_id = world.onboard(client)
     first = world.submit(client, company_id)
-    need = NeedRequest(amount=Money(amount=Decimal(500_000)), term=TermMonths(value=12))
-    request = SubmissionRequest(
-        company_id=company_id, product_code="working-capital", need=need, request_key="other"
-    )
-    second = submit_application(world.rt, client, request)
+    second = other_product(world, client, company_id, "other")
     assert isinstance(second, ApplicationCreated)
     assert isinstance(withdraw_application(world.rt, client, first.id), Moved)
     assert world.application(first.id).status is ApplicationStatus.WITHDRAWN
