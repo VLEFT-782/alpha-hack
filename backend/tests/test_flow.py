@@ -408,7 +408,7 @@ def test_unsuitable_product_is_refused_with_reasons() -> None:
     submission = SubmissionRequest(
         company_id=company_id,
         product_code="overdraft",
-        need=NEED,
+        need=NeedRequest(amount=NEED.amount, term=TermMonths(value=36)),
         request_key="key-2",
     )
     result = submit_application(world.rt, user, submission)

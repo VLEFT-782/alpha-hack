@@ -17,6 +17,7 @@ from app.domain.dossier import (
 )
 from app.domain.facts import Fact, FactCode, SourceKind
 from app.domain.lifecycle import is_open
+from app.logic.capacity import used_weight
 from app.logic.readiness import (
     ConsentState,
     DossierState,
@@ -49,6 +50,7 @@ class Dossier:
     consent: ConsentState
     has_open_application: bool = False
     open_product_codes: frozenset[str] = frozenset()
+    used_capacity: int = 0
 
     @property
     def is_owner(self) -> bool:
@@ -108,6 +110,7 @@ def load_dossier(rt: Runtime, user: User, company_id: UUID) -> Dossier | NoAcces
         consent=consent,
         has_open_application=bool(open_products),
         open_product_codes=open_products,
+        used_capacity=used_weight(((a.product_code, a.status) for a in applications), rt.products),
     )
 
 

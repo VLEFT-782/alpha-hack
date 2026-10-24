@@ -370,7 +370,7 @@ def test_instant_amounts_for_dossier_cover_products_suitable_for_the_term() -> N
     user, company = client(world)
     dossier = dossier_of(world, user, company)
     found = dict(instant_amounts(world.rt, dossier, TERM))
-    assert set(found) == {"working-capital", "investment"}
+    assert set(found) == {"working-capital", "investment", "overdraft"}
     for code, amount in found.items():
         assert amount == expected_instant(world, dossier, code, TERM)
     short = dict(instant_amounts(world.rt, dossier, TermMonths(value=12)))
@@ -430,7 +430,7 @@ def test_unchanged_values_give_identical_outlooks_and_no_factor_changes() -> Non
     assert isinstance(view, WhatIfView)
     assert view.now == view.then
     assert (view.gone, view.added) == ((), ())
-    assert view.now.suitable == 2
+    assert view.now.suitable == 3
     assert view.now.instant == money(5_000_000)
     assert view.now.probability is not None
 
@@ -693,7 +693,7 @@ def test_offers_show_instant_line_and_mark_when_amount_fits() -> None:
     text = text_of(html)
     assert f"{INSTANT_LINE} 3 000 000 ₽ на 24 мес." in text
     assert f"{INSTANT_LINE} 5 000 000 ₽ на 24 мес." in text
-    assert len(INSTANT_MARK.findall(text)) == 2
+    assert len(INSTANT_MARK.findall(text)) == 3
     assert choose_links(html, money(3_000_000), 24) == []
     assert choose_links(html, money(5_000_000), 24) == []
 

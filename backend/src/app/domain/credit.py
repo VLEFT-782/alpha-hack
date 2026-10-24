@@ -51,6 +51,7 @@ class Product:
     base_rate: Decimal
     min_score: int
     auto_approve_limit: Money
+    weight: int = 1
 
     def __post_init__(self) -> None:
         require(bool(self.code) and bool(self.title), "У продукта есть код и название")
@@ -60,6 +61,7 @@ class Product:
         require(self.min_term.value <= self.max_term.value, "Срок: минимум не больше максимума")
         require(Decimal(0) <= self.base_rate <= MAX_RATE, "Ставка от 0 до 100 процентов годовых")
         require(MIN_POINTS <= self.min_score <= MAX_POINTS, "Порог оценки от 0 до 100")
+        require(self.weight >= 1, "Вес продукта в кредитном лимите не меньше 1")
         require(
             self.auto_approve_limit.amount <= self.max_amount.amount,
             "Лимит автоматического одобрения не больше максимальной суммы",

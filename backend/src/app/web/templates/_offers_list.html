@@ -10,6 +10,9 @@
     {% if offers.score.reasons %}
       <p class="small muted">Что повлияло: {{ offers.score.reasons|join('; ') }}.</p>
     {% endif %}
+    {% if offers.capacity %}
+      <p class="small">Кредитный лимит: занято {{ offers.capacity.used }} из {{ offers.capacity.capacity }}. Чем надёжнее компания, тем он больше; каждый продукт занимает часть лимита.</p>
+    {% endif %}
     {% if view.has_open_application %}
       <p class="small muted">По этой компании уже есть заявки в работе: новая будет подана отдельно и не заменит прежние.</p>
     {% endif %}
@@ -31,6 +34,7 @@
     <section class="card offer-card">
       <h2>{{ verdict.product.title }}</h2>
       <p class="muted">{{ verdict.product.description }}</p>
+      <p class="small muted">Занимает в кредитном лимите: вес {{ verdict.product.weight }}</p>
       {% if verdict.reasons is defined %}
         <span class="badge bad">Не подходит</span>
         <ul>{% for reason in verdict.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>

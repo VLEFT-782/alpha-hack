@@ -12,6 +12,7 @@ from app.domain.credit import (
     Unsuitable,
 )
 from app.domain.money import KOPECK, Money, TermMonths
+from app.logic.capacity import CapacityUse, capacity_reason
 from app.logic.formatting import format_money
 
 MONTHS_IN_YEAR = Decimal(12)
@@ -73,6 +74,7 @@ def evaluate_offer(
     need: NeedRequest,
     score: RiskScore,
     monthly_revenue: Decimal,
+    capacity: CapacityUse | None = None,
 ) -> OfferVerdict:
     """Подходит ли продукт под запрос: исход «подходит» или «не подходит» с причинами."""
     rate = annual_rate(product, score)
@@ -82,6 +84,7 @@ def evaluate_offer(
         _term_reason(product, need.term),
         _score_reason(product, score),
         _payment_reason(payment, monthly_revenue),
+        capacity_reason(product, capacity) if capacity is not None else None,
     )
     reasons = tuple(reason for reason in checks if reason is not None)
     if reasons:
@@ -100,8 +103,11 @@ def evaluate_offers(
     need: NeedRequest,
     score: RiskScore,
     monthly_revenue: Decimal,
+    capacity: CapacityUse | None = None,
 ) -> tuple[OfferVerdict, ...]:
-    return tuple(evaluate_offer(product, need, score, monthly_revenue) for product in products)
+    return tuple(
+        evaluate_offer(product, need, score, monthly_revenue, capacity) for product in products
+    )
 
 
 class OfferSort(StrEnum):

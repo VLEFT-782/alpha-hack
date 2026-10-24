@@ -43,6 +43,7 @@ def parse_product(raw: Mapping[str, object]) -> Product:
         base_rate=_decimal(raw, "base_rate"),
         min_score=_number(raw, "min_score"),
         auto_approve_limit=Money(amount=_decimal(raw, "auto_approve_limit")),
+        weight=_number(raw, "weight"),
     )
 
 
