@@ -228,7 +228,7 @@ def test_staff_queue_counts_are_pills_not_text_in_brackets() -> None:
 
 
 def test_queues_that_poll_a_whole_page_are_allowed_by_the_page_in_block_guard() -> None:
-    # Очереди банка берут блок из целой страницы (hx-select): защита «страница в блоке» их не глушит.
+    # Очереди банка берут блок из целой страницы (hx-select): защита «страница в блоке» не мешает.
     polled = [t.name for t in TEMPLATES.glob("*.html") if "hx-select=" in t.read_text()]
     script = (TEMPLATES.parent / "static/app.js").read_text()
     assert polled
