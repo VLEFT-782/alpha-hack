@@ -58,6 +58,7 @@ DEFAULT_AI_MODEL = "local-model"
 class AppSettings:
     database: DatabaseSettings
     registry_url: str
+    registry_source: str
     bureau_url: str
     cookie_secure: bool
     worker_enabled: bool
@@ -106,10 +107,22 @@ def load_ai_settings() -> AiSettings:
     )
 
 
+REGISTRY_SOURCES = ("mock", "fns")
+
+
+def parse_registry_source(raw: str | None) -> str:
+    """Откуда брать сведения о компании: мок (по умолчанию) или публичный поиск ФНС."""
+    value = (raw or "").strip().lower() or REGISTRY_SOURCES[0]
+    if value not in REGISTRY_SOURCES:
+        raise InvariantError("REGISTRY_SOURCE: допустимы mock и fns")
+    return value
+
+
 def load_app_settings() -> AppSettings:
     return AppSettings(
         database=load_database_settings(),
         registry_url=os.environ.get("REGISTRY_URL", DEFAULT_REGISTRY_URL),
+        registry_source=parse_registry_source(os.environ.get("REGISTRY_SOURCE")),
         bureau_url=os.environ.get("BUREAU_URL", DEFAULT_BUREAU_URL),
         cookie_secure=_flag("COOKIE_SECURE", default=False),
         worker_enabled=_flag("WORKER_ENABLED", default=True),

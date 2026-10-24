@@ -1,6 +1,8 @@
+import httpx
 from sqlalchemy import create_engine
 
 from app.adapters.ai import DisabledAiModel, OpenAiCompatibleModel, new_ai_client
+from app.adapters.fns import FnsRegistrySource
 from app.adapters.sources import (
     HttpBureauSource,
     HttpFaultControl,
@@ -19,7 +21,7 @@ from app.observability.metrics import Metrics
 from app.observability.monitor import InMemorySourceMonitor
 from app.observability.presence import PresenceBoard
 from app.observability.ratelimit import SlidingWindowLimiter
-from app.ports.services import AiModel
+from app.ports.services import AiModel, RegistrySource
 from app.settings import AiSettings, load_app_settings
 from app.storage.postgres import PostgresStorage
 from app.web.deps import WebDeps
@@ -66,7 +68,7 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
     )
     worker_runtime = WorkerRuntime(
         storage=storage,
-        registry=HttpRegistrySource(settings.registry_url, client),
+        registry=_registry_source(settings.registry_source, settings.registry_url, client),
         bureau=HttpBureauSource(settings.bureau_url, client),
         clock=clock,
         ids=ids,
@@ -90,6 +92,13 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
     )
     seed = (lambda: _seed(runtime)) if settings.seed_demo else None
     return WebModule(deps=deps, worker=worker, seed=seed)
+
+
+def _registry_source(kind: str, mock_url: str, client: httpx.Client) -> RegistrySource:
+    """Мок по умолчанию; публичный поиск ФНС только по явной настройке (ADR-0027)."""
+    if kind == "fns":
+        return FnsRegistrySource(client)
+    return HttpRegistrySource(mock_url, client)
 
 
 def _ai_model(settings: AiSettings) -> AiModel:
