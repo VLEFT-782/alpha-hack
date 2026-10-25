@@ -77,6 +77,12 @@ def legal_page(request: Request, deps: Deps) -> HTMLResponse:
     return render(deps, request, "legal.html", page_context(auth))
 
 
+@router.get("/docs", include_in_schema=False)
+def api_docs_page(request: Request, deps: Deps) -> HTMLResponse:
+    """Интерактивная документация API (Swagger UI): открыта без входа, как и /openapi.json."""
+    return render(deps, request, "docs.html", page_context(None))
+
+
 @router.get("/login", include_in_schema=False)
 def login_page(request: Request, deps: Deps) -> HTMLResponse:
     return _page(deps, request, "login.html", {"error": None, "email": ""})

@@ -24,6 +24,10 @@
 
 `GET /status`: JSON `{"status": "ok" | "degraded" | "down", "components": [{"name", "status", "detail", "last_ok_at"}]}` по базе, фоновой работе, реестру, БКИ, очереди источников и сторожу. Всегда HTTP 200: это сводка для людей и мониторинга, а не проверка готовности (для неё `/ready`). Правила статусов: [наблюдаемость](observability.md#состояние-компонентов-get-status).
 
+### api:GET-docs
+
+`GET /docs`: интерактивная документация (Swagger UI) без входа. Читает контракт `GET /openapi.json`; кнопка «Authorize» принимает токен из `POST /api/v1/auth/login`. Библиотека лежит в репозитории, внешних адресов нет, политика CSP не ослаблена ([ADR-0030](../decisions/0030-swagger-ui-vendored.md)). `/redoc` отключён.
+
 ### api:POST-demo-faults
 
 `POST /bank/system/faults` (форма страницы системы): только режим показа (`DEMO_TOOLS=1`, иначе 404) и только кредитный специалист (поддержке 403). Тело: источник `registry`, `bureau` или `worker`, режим `ok`, `down`, `slow` (для `worker` `ok` или пауза). Меняет сбой смоделированных источников (через служебный адрес моков) или паузу фоновой работы; действие записывается в аудит.
@@ -106,4 +110,4 @@ curl -s $BASE/api/v1/companies -H "Authorization: Bearer $TOKEN" \
 
 ## OpenAPI
 
-`GET /openapi.json` возвращает схему. Снимок: [openapi.json](openapi.json). Контрактный тест сравнивает снимок с приложением (REQ-QLT-008). После изменения API снимок обновляют из `backend/` командой `PYTHONPATH=src uv run python -m app.api.export_openapi ../docs/architecture/openapi.json` и проверяют разницу в PR. Swagger UI пока отключён: его стандартная страница требует загрузки ресурсов с CDN и не обеспечивает автономность.
+`GET /openapi.json` возвращает схему. Снимок: [openapi.json](openapi.json). Контрактный тест сравнивает снимок с приложением (REQ-QLT-008). После изменения API снимок обновляют из `backend/` командой `PYTHONPATH=src uv run python -m app.api.export_openapi ../docs/architecture/openapi.json` и проверяют разницу в PR. Интерактивная документация (Swagger UI) открыта на `GET /docs` без входа ([api:GET-docs](../features/api-docs/spec.md), [ADR-0030](../decisions/0030-swagger-ui-vendored.md)): библиотека лежит в репозитории, внешних адресов нет, политика CSP не ослаблена. Кнопка Authorize принимает токен из `POST /api/v1/auth/login`. `/redoc` остаётся выключенным.
