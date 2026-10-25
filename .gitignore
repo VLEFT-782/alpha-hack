@@ -6,6 +6,11 @@
 *.key
 # Сертификаты nginx (deploy.sh, start.sh --edge)
 deploy/certs/
+# Копии базы (backup, restore): содержат данные пользователей
+deploy/backups/
+.coverage
+.coverage.*
+coverage.xml
 
 # OS / editors
 .DS_Store
