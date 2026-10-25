@@ -26,6 +26,7 @@ FNS_URL: Final = "https://egrul.nalog.ru"
 RESULT_ATTEMPTS: Final = 3
 PAUSE_SECONDS: Final = 0.7
 SERVER_ERROR_FROM: Final = 500
+MAX_BODY_BYTES: Final = 1024 * 1024
 DATE_FORMAT: Final = "%d.%m.%Y"
 ENTREPRENEUR_PREFIX: Final = "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ "
 CITY_PREFIXES: Final = ("Г.", "г.")
@@ -40,6 +41,8 @@ def _unavailable(message: str) -> SourceUnavailableError:
 def _json(response: httpx.Response) -> Mapping[str, object]:
     if response.status_code >= SERVER_ERROR_FROM or not response.is_success:
         raise _unavailable(f"код ответа {response.status_code}")
+    if len(response.content) > MAX_BODY_BYTES:
+        raise _unavailable("слишком большой ответ")
     try:
         data = response.json()
     except ValueError as error:
