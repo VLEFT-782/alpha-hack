@@ -4,6 +4,7 @@
 <section class="card auth-card">
   <h1>Регистрация</h1>
   <p class="muted">Шаг 1 из 5: расскажите о себе. Дальше компания, согласие на кредитную историю, финансы и подбор. Данные о компании подтянутся из реестра сами.</p>
+  <p class="notice notice-data" role="note"><strong>Данные синтетические.</strong> Настоящие ФИО, телефон и ИНН не вводите: придумайте любые.</p>
   {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/register">
     <input type="hidden" name="form_token" value="{{ form_token }}">

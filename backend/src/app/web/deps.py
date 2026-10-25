@@ -11,6 +11,7 @@ from app.application.runtime import Runtime
 from app.application.throttle import Limited, seconds_to_wait
 from app.domain.base import value_object
 from app.domain.dossier import User, UserRole
+from app.settings import TrustedProxies
 
 COOKIE_NAME = "session"
 FORM_TOKEN_COOKIE = "form_token"  # noqa: S105 — имя cookie, не секрет
@@ -24,6 +25,8 @@ class WebDeps:
     templates: Jinja2Templates
     bounds: NeedBounds
     cookie_secure: bool = False
+    trusted_proxies: TrustedProxies = TrustedProxies()
+    registration_open: bool = True
 
 
 class LoginRequired(Exception):  # noqa: N818 — не ошибка, а сигнал перехода на страницу входа

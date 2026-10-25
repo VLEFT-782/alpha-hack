@@ -4,6 +4,8 @@
 !.env.example
 *.pem
 *.key
+# Сертификаты nginx (deploy.sh, start.sh --edge)
+deploy/certs/
 
 # OS / editors
 .DS_Store

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Регистрация закрыта · Гамма кредитование{% endblock %}
+{% block content %}
+<section class="card error-card" data-screen="registration-closed">
+  <h1>Регистрация закрыта</h1>
+  <p>Новые аккаунты на этом сервере не создаются. Войдите демо-записью с экрана входа.</p>
+  <div class="actions">
+    <a class="button" href="/login">Перейти ко входу</a>
+  </div>
+</section>
+{% endblock %}

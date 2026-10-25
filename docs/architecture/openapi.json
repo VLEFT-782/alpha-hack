@@ -112,6 +112,16 @@
               }
             }
           },
+          "403": {
+            "description": "Регистрация закрыта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Сейчас это действие недоступно",
             "content": {

@@ -54,6 +54,8 @@ def _page(
     token = deps.rt.ids.new_token()
     if template == "login.html" and deps.rt.ops.demo_tools:
         values = {**values, "demo_logins": DEMO_LOGINS}
+    if template == "login.html":
+        values = {**values, "registration_open": deps.registration_open}
     response = render(
         deps, request, template, page_context(None, form_token=token, **values), status_code
     )

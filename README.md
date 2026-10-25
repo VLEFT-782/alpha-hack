@@ -263,7 +263,7 @@ python3 ../tools/check full         # проверки репозитория (�
 | `DATABASE_URL` | задаёт Compose | `postgresql+psycopg://user:password@host:5432/db` для запуска без Compose |
 | `REGISTRY_URL`, `BUREAU_URL` | http://mocks:8001 | Адреса моков реестра и БКИ |
 | `RATE_REQUESTS_PER_MINUTE`, `RATE_LOGIN_PER_MINUTE`, `RATE_REGISTER_PER_MINUTE`, `RATE_LOOKUP_PER_MINUTE` | 1200, 20, 5, 15 | Пределы запросов в минуту с одного адреса: общий потолок, вход, регистрация, запрос по ИНН и выписка ([спецификация](docs/features/rate-limits/spec.md)) |
-| `MARKET_SOURCE`, `MARKET_REFRESH_MINUTES` | snapshot, 360 | Программы Альфа-Банка: `snapshot` берёт снимок из репозитория (по умолчанию, без интернета), `live` собирает их в фоне с myfin.by (нужен интернет, без него остаётся снимок); период обновления в минутах, [ADR-0029](docs/decisions/0029-edge-proxy-and-public-mode.md) ([спецификация](docs/features/offer-card/spec.md)) |
+| `MARKET_SOURCE`, `MARKET_REFRESH_MINUTES` | snapshot, 360 | Программы Альфа-Банка: `snapshot` берёт снимок из репозитория (по умолчанию, без интернета, [ADR-0029](docs/decisions/0029-edge-proxy-and-public-mode.md)), `live` собирает их в фоне с myfin.by (нужен интернет, без него остаётся снимок); период обновления в минутах ([спецификация](docs/features/offer-card/spec.md)) |
 | `REGISTRY_SOURCE` | mock | Откуда сведения о компании: `mock` (моки, автономно) или `fns` (публичный поиск ФНС `egrul.nalog.ru`, нужен интернет; БКИ остаётся моком, [ADR-0027](docs/decisions/0027-fns-registry-source.md)) |
 | `SEED_DEMO` | 1 в Compose | Создать демо-клиента и сотрудников при старте (`--no-demo` в `start.sh` выключает) |
 | `APP_BIND` | 127.0.0.1 | Адрес, на котором слушает сайт; `0.0.0.0` (`--lan`) открывает его для всей сети |

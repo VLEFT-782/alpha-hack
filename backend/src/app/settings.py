@@ -1,3 +1,4 @@
+import ipaddress
 import os
 from datetime import timedelta
 
@@ -39,6 +40,10 @@ DEFAULT_REGISTRY_URL = "http://mocks:8001"
 DEFAULT_BUREAU_URL = "http://mocks:8001"
 DEFAULT_MOCKS_URL = "http://mocks:8001"
 TRUE_VALUES = frozenset({"1", "true", "yes"})
+SWITCH_ON = frozenset({"1", "true", "yes", "on"})
+SWITCH_OFF = frozenset({"0", "false", "no", "off"})
+ANY_PROXY = "*"
+type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
 @value_object
@@ -52,6 +57,52 @@ class AiSettings:
 
 
 DEFAULT_AI_MODEL = "local-model"
+
+
+@value_object
+class TrustedProxies:
+    """Кому из соединений верен заголовок `X-Forwarded-For`: любому (`*`) или сетям из списка."""
+
+    anyone: bool = False
+    networks: tuple[Network, ...] = ()
+
+    def is_trusted(self, address: str) -> bool:
+        if self.anyone:
+            return True
+        try:
+            parsed = ipaddress.ip_address(address)
+        except ValueError:
+            return False
+        return any(parsed in network for network in self.networks)
+
+
+def parse_trusted_proxies(raw: str | None) -> TrustedProxies:
+    """`TRUSTED_PROXIES`: пусто, `*` или список адресов и сетей через запятую."""
+    text = (raw or "").strip()
+    if not text:
+        return TrustedProxies()
+    items = [item.strip() for item in text.split(",")]
+    if ANY_PROXY in items:
+        if len(items) > 1:
+            raise InvariantError("TRUSTED_PROXIES: «*» нельзя сочетать с другими значениями")
+        return TrustedProxies(anyone=True)
+    try:
+        networks = tuple(ipaddress.ip_network(item, strict=False) for item in items)
+    except ValueError:
+        raise InvariantError(
+            "TRUSTED_PROXIES: допустимы «*» или список адресов и сетей через запятую"
+        ) from None
+    return TrustedProxies(networks=networks)
+
+
+def parse_registration_open(raw: str | None) -> bool:
+    """`REGISTRATION_OPEN`: открыта ли регистрация (по умолчанию да)."""
+    value = (raw or "").strip().lower()
+    if raw is None or not value:
+        return True
+    if value not in SWITCH_ON | SWITCH_OFF:
+        raise InvariantError("REGISTRATION_OPEN: допустимы 1, true, yes, on и 0, false, no, off")
+    return value in SWITCH_ON
 
 
 @value_object
@@ -69,6 +120,8 @@ class AppSettings:
     ops: OpsConfig
     mocks_url: str
     ai: AiSettings
+    trusted_proxies: TrustedProxies
+    registration_open: bool
 
 
 def _flag(name: str, *, default: bool) -> bool:
@@ -124,11 +177,11 @@ def parse_registry_source(raw: str | None) -> str:
     return value
 
 
-MARKET_SOURCES = ("live", "snapshot")
+MARKET_SOURCES = ("snapshot", "live")
 
 
 def parse_market_source(raw: str | None) -> str:
-    """Программы других банков: собирать вживую (по умолчанию) или брать только снимок."""
+    """Программы других банков: брать только снимок (по умолчанию) или собирать вживую."""
     value = (raw or "").strip().lower() or MARKET_SOURCES[0]
     if value not in MARKET_SOURCES:
         raise InvariantError("MARKET_SOURCE: допустимы live и snapshot")
@@ -150,4 +203,6 @@ def load_app_settings() -> AppSettings:
         ops=load_ops_config(),
         mocks_url=os.environ.get("MOCKS_URL", DEFAULT_MOCKS_URL),
         ai=load_ai_settings(),
+        trusted_proxies=parse_trusted_proxies(os.environ.get("TRUSTED_PROXIES")),
+        registration_open=parse_registration_open(os.environ.get("REGISTRATION_OPEN")),
     )

@@ -498,6 +498,7 @@ form.withdraw { margin-top: 12px; }
 .error, .notice, .success { margin-bottom: 14px; padding: 12px 16px; border: 1px solid transparent; border-radius: 12px; }
 .error { border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad); }
 .notice { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); }
+.notice-data { font-size: 16px; }
 .success { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok); }
 
 ul.clean { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }

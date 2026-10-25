@@ -95,6 +95,7 @@ UNAUTHORIZED = {"model": ErrorOut, "description": "Нет токена или о
 NOT_FOUND_RESPONSE = {"model": ErrorOut, "description": "Объекта нет или нет доступа"}
 CONFLICT = {"model": ErrorOut, "description": "Сейчас это действие недоступно"}
 INVALID = {"model": ErrorOut, "description": "Данные не прошли проверку"}
+CLOSED = {"model": ErrorOut, "description": "Регистрация закрыта"}
 
 
 def api_auth(
@@ -140,7 +141,7 @@ def invalid(error: InvariantError) -> HTTPException:
     operation_id="register",
     summary="Регистрация клиента",
     tags=["Вход"],
-    responses={409: CONFLICT, 422: INVALID},
+    responses={403: CLOSED, 409: CONFLICT, 422: INVALID},
 )
 def register(deps: Deps, body: RegisterIn) -> TokenOut:
     if not body.personal_data_consent:

@@ -55,10 +55,12 @@ services:
       DATABASE_URL: postgresql+psycopg://alpha:${POSTGRES_PASSWORD:-example-local-password}@db:5432/alpha
       REGISTRY_URL: http://mocks:8001
       REGISTRY_SOURCE: ${REGISTRY_SOURCE:-mock}
-      MARKET_SOURCE: ${MARKET_SOURCE:-live}
+      MARKET_SOURCE: ${MARKET_SOURCE:-snapshot}
       BUREAU_URL: http://mocks:8001
       SEED_DEMO: ${SEED_DEMO:-1}
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      REGISTRATION_OPEN: ${REGISTRATION_OPEN:-1}
       PROCESS_EXTENDED: ${PROCESS_EXTENDED:-1}
       DEMO_TOOLS: ${DEMO_TOOLS:-1}
       MOCKS_URL: http://mocks:8001
@@ -82,5 +84,72 @@ services:
       timeout: 12s
       retries: 3
       start_period: 10s
+  edge-certs:
+    # Разовый контейнер: самоподписанный сертификат для профиля edge, если файлов ещё нет.
+    # Образ postgres уже есть в проекте и содержит openssl: нового образа не нужно.
+    image: postgres:17.11
+    profiles: ["edge"]
+    restart: "no"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        dir="/certs/$${EDGE_SERVER_NAME}"
+        if [ -e "$$dir/fullchain.pem" ] && [ -e "$$dir/privkey.pem" ]; then
+          echo "Сертификат для $${EDGE_SERVER_NAME} уже есть, оставляю."
+          exit 0
+        fi
+        if [ -e "$$dir/fullchain.pem" ] || [ -e "$$dir/privkey.pem" ]; then
+          echo "В $$dir лежит только один из файлов сертификата: ничего не трогаю. Удалите каталог (sudo rm -r deploy/certs/$${EDGE_SERVER_NAME}) и повторите." >&2
+          exit 1
+        fi
+        mkdir -p "$$dir"
+        openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+          -subj "/CN=$${EDGE_SERVER_NAME}" -addext "subjectAltName=DNS:$${EDGE_SERVER_NAME}" \
+          -keyout "$$dir/privkey.pem" -out "$$dir/fullchain.pem"
+        # Читает пользователь nginx (uid 101) в контейнере edge.
+        chown -R 101:101 "$$dir"
+        chmod 755 "$$dir"
+        chmod 600 "$$dir/privkey.pem"
+        chmod 644 "$$dir/fullchain.pem"
+    environment:
+      EDGE_SERVER_NAME: ${EDGE_SERVER_NAME:-localhost}
+    volumes:
+      - ./deploy/certs:/certs
+  edge:
+    image: nginxinc/nginx-unprivileged:1.28-alpine
+    profiles: ["edge"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=755
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      EDGE_SERVER_NAME: ${EDGE_SERVER_NAME:-localhost}
+      # Порт в адресе перенаправления: ":8443" по умолчанию; deploy.sh задаёт пустое значение (порт 443).
+      EDGE_URL_PORT: ${EDGE_URL_PORT-:${EDGE_HTTPS_PORT:-8443}}
+    volumes:
+      - ./deploy/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./deploy/certs/${EDGE_SERVER_NAME:-localhost}:/etc/nginx/certs:ro
+    depends_on:
+      server:
+        condition: service_healthy
+      edge-certs:
+        condition: service_completed_successfully
+    ports:
+      - "${EDGE_HTTP_PORT:-8080}:8080"
+      - "${EDGE_HTTPS_PORT:-8443}:8443"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "http://127.0.0.1:8080/ready"]
+      interval: 10s
+      timeout: 6s
+      retries: 3
+      start_period: 5s
 volumes:
   postgres_data:

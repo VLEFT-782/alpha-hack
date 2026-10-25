@@ -433,6 +433,32 @@ def test_closed_registration_api_answers_403_without_any_body() -> None:
     assert response.json() == {"detail": CLOSED_TEXT}
 
 
+@pytest.mark.parametrize(
+    "content", [b"not json", b"\xff\xfe", b'{"email": '], ids=["text", "bytes", "cut"]
+)
+def test_closed_registration_api_answers_403_to_a_broken_json_body(content: bytes) -> None:
+    # REQ-CON-002: закрыто раньше разбора тела, не 422
+    world = World()
+    response = closed_browser(world).client.post(
+        REGISTER_API, content=content, headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 403
+    assert response.json() == {"detail": CLOSED_TEXT}
+    assert world.tables.users == []
+
+
+def test_closed_registration_page_answers_403_to_a_broken_multipart_body() -> None:
+    # REQ-CON-002: закрыто раньше разбора формы, не 400
+    world = World()
+    response = closed_browser(world).client.post(
+        "/register",
+        content=b"garbage",
+        headers={"Content-Type": "multipart/form-data; boundary=xyz"},
+    )
+    assert response.status_code == 403
+    assert world.tables.users == []
+
+
 def test_open_registration_api_creates_a_user_and_checks_the_body() -> None:
     # REQ-CON-002: умолчание не меняется
     web = Browser(World())
@@ -648,7 +674,23 @@ def test_nginx_proxies_to_the_application_container() -> None:
         if item.startswith("proxy_pass")
     ]
     assert passes
-    assert set(passes) == {"proxy_pass http://server:8000"}
+    assert set(passes) == {"proxy_pass $upstream"}
+    assert "proxy_pass http://server" not in nginx_text()
+
+
+def upstream_is_set(location: Block, server: Block) -> bool:
+    wanted = "set $upstream http://server:8000"
+    return wanted in directives(location.body) or wanted in directives(server.body)
+
+
+def test_nginx_resolves_the_application_name_at_request_time() -> None:
+    # REQ-DEL-004: nginx не падает при старте, пока контейнер приложения ещё не виден
+    resolver = "resolver 127.0.0.11 valid=10s"
+    top = directives(nginx_text())
+    for server in servers():
+        assert resolver in (*top, *directives(server.body))
+        for head, location in proxying(server):
+            assert upstream_is_set(location, server), head
 
 
 @pytest.mark.parametrize("path", ["/metrics", "/status"])
@@ -700,9 +742,8 @@ def redirect_target(server: Block) -> str:
 def test_nginx_redirects_http_to_https_with_the_https_port() -> None:
     # REQ-QLT-021: Location с портом HTTPS и исходным адресом
     target = redirect_target(http_server())
-    assert target.startswith("https://")
-    assert "$request_uri" in target
-    assert re.search(r"\$EDGE_HTTPS\w*", target), "порт HTTPS должен идти из EDGE_HTTPS_*"
+    assert "$host" not in target
+    assert target == "https://$EDGE_SERVER_NAME$EDGE_URL_PORT$request_uri"
 
 
 def test_nginx_redirect_is_not_applied_before_the_location_choice() -> None:
@@ -717,7 +758,8 @@ def test_nginx_http_serves_probes_without_redirect(path: str) -> None:
     found = locations(server).get(f"location = {path}")
     assert found is not None, f"в HTTP-сервере нет точного location = {path}"
     items = directives(found.body)
-    assert "proxy_pass http://server:8000" in items
+    assert "proxy_pass $upstream" in items
+    assert upstream_is_set(found, server)
     assert not [item for item in items if item.startswith("return")]
 
 
@@ -843,7 +885,9 @@ def test_nginx_service_receives_server_name_and_ports() -> None:
     # REQ-DEL-004
     names = environment_names(service("edge"))
     assert "EDGE_SERVER_NAME" in names
-    assert "EDGE_HTTPS_PORT" in names
+    assert "EDGE_URL_PORT" in names
+    url_port = "EDGE_URL_PORT: ${EDGE_URL_PORT-:${EDGE_HTTPS_PORT:-8443}}"
+    assert url_port in section(service("edge"), "environment")
 
 
 def test_certificate_service_runs_once_on_the_postgres_image() -> None:
@@ -854,6 +898,14 @@ def test_certificate_service_runs_once_on_the_postgres_image() -> None:
     assert "restart: unless-stopped" not in certs
     assert "restart: always" not in certs
     assert any("deploy/certs" in item for item in section(certs, "volumes"))
+
+
+def test_certificate_service_never_overwrites_existing_files() -> None:
+    # REQ-QLT-013: существующий privkey.pem не затирается, при любом из двух файлов выпуска нет
+    script = service("edge-certs")
+    assert "openssl" in script
+    assert re.search(r"-[es]\s+\S*fullchain\.pem", script)
+    assert re.search(r"-[es]\s+\S*privkey\.pem", script)
 
 
 def test_application_port_stays_on_localhost_by_default() -> None:
@@ -1050,16 +1102,20 @@ FAKE_DOCKER = """#!/usr/bin/env bash
   for argument in "$@"; do printf ' %s' "$argument"; done
   printf '\\n'
   for name in COOKIE_SECURE REGISTRATION_OPEN TRUSTED_PROXIES MARKET_SOURCE APP_BIND APP_PORT \\
-      EDGE_HTTP_PORT EDGE_HTTPS_PORT EDGE_SERVER_NAME SEED_DEMO DEMO_TOOLS COMPOSE_PROFILES; do
+      EDGE_HTTP_PORT EDGE_HTTPS_PORT EDGE_URL_PORT EDGE_SERVER_NAME SEED_DEMO DEMO_TOOLS \\
+      COMPOSE_PROFILES; do
     if [ -n "${!name+x}" ]; then printf 'ENV %s=%s\\n' "$name" "${!name}"; fi
   done
 } >> "$FAKE_DOCKER_LOG"
+if [ -n "${FAKE_EDGE_RUNNING:-}" ]; then
+  case " $* " in *" ps "*--services*) printf 'edge\\n' ;; esac
+fi
 for argument in "$@"; do
   if [ "$argument" = "edge-certs" ]; then
     directory="deploy/certs/${EDGE_SERVER_NAME:-localhost}"
     mkdir -p "$directory"
-    : > "$directory/fullchain.pem"
-    : > "$directory/privkey.pem"
+    printf synthetic > "$directory/fullchain.pem"
+    printf synthetic > "$directory/privkey.pem"
   fi
 done
 exit 0
@@ -1075,6 +1131,7 @@ CLEARED = frozenset(
         "APP_PORT",
         "EDGE_HTTP_PORT",
         "EDGE_HTTPS_PORT",
+        "EDGE_URL_PORT",
         "EDGE_SERVER_NAME",
         "SEED_DEMO",
         "DEMO_TOOLS",
@@ -1096,6 +1153,7 @@ SERVER_VALUES = {
     "APP_BIND": "127.0.0.1",
     "EDGE_HTTP_PORT": "80",
     "EDGE_HTTPS_PORT": "443",
+    "EDGE_URL_PORT": "",
     "EDGE_SERVER_NAME": DOMAIN,
 }
 USAGE_ERROR = 2
@@ -1171,13 +1229,19 @@ class Sandbox:
         env.update(extra)
         return env
 
-    def run(self, script: str, *args: str, extra: Mapping[str, str] | None = None) -> Run:
+    def run(
+        self,
+        script: str,
+        *args: str,
+        extra: Mapping[str, str] | None = None,
+        unset: Sequence[str] = (),
+    ) -> Run:
         bash = shutil.which("bash")
         assert bash is not None
         done = subprocess.run(  # noqa: S603 — скрипты из репозитория, заглушка docker в PATH
             [bash, f"./{script}", *args],
             cwd=self.root,
-            env=self.environment(extra or {}),
+            env={k: v for k, v in self.environment(extra or {}).items() if k not in unset},
             capture_output=True,
             text=True,
             check=False,
@@ -1189,12 +1253,16 @@ class Sandbox:
             calls=read_calls(self.log),
         )
 
-    def put_certificates(self, domain: str = DOMAIN, *, only: str | None = None) -> None:
+    def put_certificates(
+        self, domain: str = DOMAIN, *, only: str | None = None, empty: str | None = None
+    ) -> None:
         directory = self.root / "deploy" / "certs" / domain
         directory.mkdir(parents=True)
         for name in ("fullchain.pem", "privkey.pem"):
             if only is None or only == name:
-                (directory / name).write_text("synthetic", encoding="utf-8")
+                (directory / name).write_text(
+                    "" if empty == name else "synthetic", encoding="utf-8"
+                )
 
     @property
     def env_file(self) -> str:
@@ -1445,3 +1513,143 @@ def test_start_edge_names_the_variable_of_a_busy_port(
     assert result.code != 0
     assert name in result.output
     assert result.starting_calls() == ()
+
+
+# ---------------------------------------------------------------------------
+# Второй круг: решения ревью
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bind", ["0.0.0.0", "192.168.1.5"])  # noqa: S104 — значение для проверки
+def test_start_edge_refuses_a_public_app_bind_from_environment(sandbox: Sandbox, bind: str) -> None:
+    # REQ-QLT-020: прокси доверен, пока порт приложения виден только этому компьютеру
+    result = sandbox.run("start.sh", "--edge", extra={"APP_BIND": bind})
+    assert result.code == USAGE_ERROR, result.output
+    assert result.calls == ()
+    assert "APP_BIND" in result.output
+
+
+def test_start_edge_refuses_a_public_app_bind_from_env_file(sandbox: Sandbox) -> None:
+    # REQ-QLT-020: то же значение из .env
+    (sandbox.root / ".env").write_text("APP_BIND=0.0.0.0\nAPP_PORT=18000\n", encoding="utf-8")
+    result = sandbox.run("start.sh", "--edge")
+    assert result.code == USAGE_ERROR, result.output
+    assert result.calls == ()
+    assert "APP_BIND" in result.output
+
+
+@pytest.mark.parametrize("bind", ["127.0.0.1", "localhost"])
+def test_start_edge_accepts_a_local_app_bind(sandbox: Sandbox, bind: str) -> None:
+    # REQ-QLT-020
+    result = sandbox.run("start.sh", "--edge", extra={"APP_BIND": bind})
+    assert result.code == 0, result.output
+
+
+def test_start_edge_reads_https_port_from_env_file(sandbox: Sandbox) -> None:
+    # REQ-DEL-004: EDGE_HTTPS_PORT из .env, как APP_PORT
+    port = sandbox.ports[2]
+    (sandbox.root / ".env").write_text(f"EDGE_HTTPS_PORT={port}\n", encoding="utf-8")
+    result = sandbox.run("start.sh", "--edge", unset=("EDGE_HTTPS_PORT",))
+    assert result.code == 0, result.output
+    assert f"https://localhost:{port}" in result.output
+    assert result.starting().value("EDGE_URL_PORT") != ""
+
+
+def test_start_edge_checks_busy_ports_taken_from_env_file(sandbox: Sandbox) -> None:
+    # REQ-DEL-004: занятость проверяется именно у портов из .env
+    port = sandbox.ports[2]
+    (sandbox.root / ".env").write_text(f"EDGE_HTTPS_PORT={port}\n", encoding="utf-8")
+    with closing(socket.socket()) as busy:
+        busy.bind(("127.0.0.1", port))
+        busy.listen()
+        result = sandbox.run("start.sh", "--edge", unset=("EDGE_HTTPS_PORT",))
+    assert result.code != 0
+    assert "EDGE_HTTPS_PORT" in result.output
+    assert result.starting_calls() == ()
+
+
+def test_start_edge_leaves_the_url_port_to_compose_default(sandbox: Sandbox) -> None:
+    # REQ-DEL-004: EDGE_URL_PORT пустым задаёт только deploy.sh
+    result = sandbox.run("start.sh", "--edge")
+    assert result.starting().value("EDGE_URL_PORT") != ""
+
+
+@pytest.mark.parametrize(
+    "command", [(), ("restart",), ("rebuild",)], ids=["start", "restart", "rebuild"]
+)
+def test_ordinary_start_refuses_while_nginx_is_running(
+    sandbox: Sandbox, command: tuple[str, ...]
+) -> None:
+    # REQ-DEL-004: обычный запуск при работающем edge не создаёт второго приложения на тех же данных
+    result = sandbox.run("start.sh", *command, extra={"FAKE_EDGE_RUNNING": "1"})
+    assert result.code == FAILURE, result.output
+    assert "остановите" in result.output.lower()
+    assert "./start.sh stop" in result.output
+    assert result.starting_calls() == ()
+
+
+def test_ordinary_start_works_as_before_without_running_nginx(sandbox: Sandbox) -> None:
+    # REQ-DEL-004
+    result = sandbox.run("start.sh")
+    assert result.code == 0, result.output
+    assert result.starting_calls()
+
+
+def test_edge_start_is_allowed_while_nginx_is_running(sandbox: Sandbox) -> None:
+    # REQ-DEL-004: повторный --edge это обычный перезапуск того же режима
+    result = sandbox.run("start.sh", "--edge", extra={"FAKE_EDGE_RUNNING": "1"})
+    assert result.code == 0, result.output
+
+
+@pytest.mark.parametrize("empty", ["fullchain.pem", "privkey.pem"])
+def test_deploy_treats_an_empty_certificate_file_as_missing(sandbox: Sandbox, empty: str) -> None:
+    # REQ-DEL-004: сертификатом считаются два непустых файла
+    sandbox.put_certificates(empty=empty)
+    result = sandbox.run("deploy.sh", DOMAIN)
+    assert result.code == FAILURE, result.output
+    assert "certbot" in result.output
+    assert result.starting_calls() == ()
+    assert not [call for call in result.calls if "edge-certs" in call.args]
+
+
+def test_deploy_lowercases_the_domain(sandbox: Sandbox) -> None:
+    # REQ-DEL-004: каталог и EDGE_SERVER_NAME строчные
+    sandbox.put_certificates(DOMAIN)
+    result = sandbox.run("deploy.sh", "Example.RU")
+    assert result.code == 0, result.output
+    assert result.starting().value("EDGE_SERVER_NAME") == DOMAIN
+    assert f"https://{DOMAIN}" in result.output
+
+
+@pytest.mark.parametrize("address", ["203.0.113.5", "127.0.0.1"])
+def test_deploy_rejects_an_ip_address_instead_of_a_domain(sandbox: Sandbox, address: str) -> None:
+    # REQ-DEL-004: сертификат Let's Encrypt выдаётся на имя
+    result = sandbox.run("deploy.sh", address)
+    assert result.code == USAGE_ERROR, result.output
+    assert result.calls == ()
+    assert "доменное имя" in result.output.lower()
+
+
+def test_deploy_banner_does_not_claim_self_signed_for_existing_certificates(
+    sandbox: Sandbox,
+) -> None:
+    # REQ-DEL-004: сертификат уже лежал, значит самоподписанным он не назван
+    sandbox.put_certificates()
+    result = sandbox.run("deploy.sh", DOMAIN, "--self-signed")
+    assert result.code == 0, result.output
+    assert "самоподписанный" not in result.output.lower()
+    assert f"deploy/certs/{DOMAIN}" in result.output
+
+
+def test_deploy_banner_names_a_freshly_created_self_signed_certificate(sandbox: Sandbox) -> None:
+    # REQ-DEL-004
+    result = sandbox.run("deploy.sh", DOMAIN, "--self-signed")
+    assert result.code == 0, result.output
+    assert "сертификат: самоподписанный" in result.output.lower()
+
+
+def test_deploy_banner_names_the_certificate_directory(sandbox: Sandbox) -> None:
+    # REQ-DEL-004
+    sandbox.put_certificates()
+    result = sandbox.run("deploy.sh", DOMAIN)
+    assert f"сертификат из deploy/certs/{DOMAIN}" in result.output.lower()

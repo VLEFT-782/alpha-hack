@@ -102,7 +102,9 @@ def create_app(
     )
 
     if web is not None and web.deps.rt.limiter is not None:
-        app.add_middleware(BaseHTTPMiddleware, dispatch=request_limiter(web.deps.rt))
+        app.add_middleware(
+            BaseHTTPMiddleware, dispatch=request_limiter(web.deps.rt, web.deps.trusted_proxies)
+        )
     observer = Observer(metrics=metrics, logs=BUFFER)
     app.state.observer = observer
     app.add_middleware(BaseHTTPMiddleware, dispatch=request_observer(observer))

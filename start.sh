@@ -16,10 +16,13 @@
 #   --spec-mode   режим из спецификации банка: все заявки решает специалист
 #   --no-demo     без демо-учётных записей и демо-инструментов (для общей сети)
 #   --lan         открыть сайт для других компьютеров сети (по умолчанию только этот компьютер)
+#   --edge        как на сервере: nginx с HTTPS на этом компьютере, самоподписанный сертификат
+#                 (https://localhost:8443; порты EDGE_HTTP_PORT и EDGE_HTTPS_PORT). С --lan не сочетается
 #   --fast        4 рабочих процесса вместо одного: втрое больше запросов в секунду (для большой
 #                 нагрузки; страница «Система» и счётчики лимитов тогда считаются по каждому процессу)
 #
 # Сайт открывается в браузере сам; отключить: NO_OPEN=1 ./start.sh
+# Настоящий сервер с доменом: ./deploy.sh <домен> (см. docs/architecture/deployment.md)
 
 if [ -z "${BASH_VERSION:-}" ]; then
   exec bash "$0" "$@"
@@ -35,6 +38,8 @@ case "${1:-}" in
     ;;
 esac
 
+edge_mode=0
+lan_mode=0
 for flag in "$@"; do
   case "$flag" in
     --offline)
@@ -48,6 +53,10 @@ for flag in "$@"; do
       ;;
     --lan)
       export APP_BIND=0.0.0.0
+      lan_mode=1
+      ;;
+    --edge)
+      edge_mode=1
       ;;
     --fast)
       export WEB_CONCURRENCY=4
@@ -58,6 +67,34 @@ for flag in "$@"; do
       ;;
   esac
 done
+
+if [ "$edge_mode" = "1" ] && [ "$lan_mode" = "1" ]; then
+  # Приложение доверяет заголовку от nginx (TRUSTED_PROXIES=*), пока его порт виден только этому компьютеру.
+  echo "Ошибка: --edge нельзя сочетать с --lan: при открытом порте приложения заголовок X-Forwarded-For можно подделать и обойти лимиты запросов." >&2
+  exit 2
+fi
+# Значение настройки: окружение, затем .env, затем умолчание (так же читает его Compose).
+setting() {
+  local value="${!1:-}"
+  if [ -z "$value" ] && [ -f .env ]; then
+    value="$(grep -E "^$1=" .env | tail -1 | cut -d= -f2 || true)"
+  fi
+  printf '%s' "${value:-$2}"
+}
+
+if [ "$edge_mode" = "1" ]; then
+  case "$(setting APP_BIND 127.0.0.1)" in
+    127.0.0.1 | localhost) ;;
+    *)
+      echo "Ошибка: --edge требует, чтобы порт приложения слушал только этот компьютер, а APP_BIND=$(setting APP_BIND 127.0.0.1) открывает его для сети: заголовок X-Forwarded-For можно подделать и обойти лимиты запросов. Уберите APP_BIND из окружения и файла .env (или задайте 127.0.0.1)." >&2
+      exit 2
+      ;;
+  esac
+fi
+if [ "$edge_mode" = "1" ]; then
+  export TRUSTED_PROXIES='*'
+  export COMPOSE_PROFILES=edge
+fi
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
@@ -138,11 +175,47 @@ wait_ready() {
   printf ' готово\n'
 }
 
+edge_http_port() { setting EDGE_HTTP_PORT 8080; }
+edge_https_port() { setting EDGE_HTTPS_PORT 8443; }
+
+# Обычный запуск при работающем nginx создал бы второе приложение на тех же данных и портах.
+refuse_if_edge_running() {
+  if [ "$edge_mode" = "0" ] \
+    && docker compose --profile edge ps --status running --services 2>/dev/null | grep -qx edge; then
+    fail "сейчас работает nginx (режим --edge или ./deploy.sh). Остановите его: ./start.sh stop, затем повторите запуск. Если нужен режим с HTTPS: ./start.sh --edge"
+  fi
+}
+
+site_url() {
+  if [ "$edge_mode" = "1" ]; then
+    printf 'https://localhost:%s' "$(edge_https_port)"
+  else
+    printf 'http://localhost:%s' "$(app_port)"
+  fi
+}
+
+wait_edge() {
+  local waited=0
+  printf 'Жду nginx'
+  until curl --silent --fail --insecure --max-time 3 "https://127.0.0.1:$(edge_https_port)/ready" >/dev/null 2>&1; do
+    waited=$((waited + 3))
+    if [ "$waited" -ge 90 ]; then
+      printf '\n'
+      docker compose --profile edge logs --tail 40 edge edge-certs >&2 || true
+      fail "nginx не стал готов за 90 секунд. Журнал выше; полный: docker compose --profile edge logs edge"
+    fi
+    printf '.'
+    sleep 3
+  done
+  printf ' готово\n'
+}
+
 banner() {
-  local port="$1"
+  local port="$1" url
+  url="$(site_url)"
   cat <<TEXT
 
-  Сайт:     http://localhost:${port}
+  Сайт:     ${url}
 
   Войти можно демо-учётными записями (пароль у всех: example-demo-password):
     клиент (предприниматель)  anna@example.ru
@@ -155,6 +228,10 @@ TEXT
   if [ "${SEED_DEMO:-1}" = "0" ]; then
     say "  Демо-записи отключены (--no-demo): войти можно только зарегистрировавшись как клиент."
   fi
+  if [ "$edge_mode" = "1" ]; then
+    say "  Через nginx (--edge): браузер предупредит о самоподписанном сертификате, продолжите вручную."
+    say "  Напрямую, без HTTPS: http://localhost:${port}"
+  fi
   if [ "${APP_BIND:-127.0.0.1}" != "127.0.0.1" ]; then
     say "  Внимание: сайт открыт для всей сети (--lan). Демо-пароли публичные: не делайте так в чужой сети."
   fi
@@ -164,11 +241,22 @@ do_start() {
   # Параметр "built": образы только что собраны, второй раз их собирать не нужно.
   local built="${1:-}"
   check_docker
+  refuse_if_edge_running
   prepare_env
   local port
   port="$(app_port)"
   if port_is_busy "$port" && ! docker compose ps --status running --services 2>/dev/null | grep -qx server; then
     fail "порт ${port} уже занят другой программой. Освободите его или задайте другой: APP_PORT=18080 ./start.sh"
+  fi
+  if [ "$edge_mode" = "1" ]; then
+    local edge_name edge_port
+    for edge_name in EDGE_HTTP_PORT EDGE_HTTPS_PORT; do
+      if [ "$edge_name" = "EDGE_HTTP_PORT" ]; then edge_port="$(edge_http_port)"; else edge_port="$(edge_https_port)"; fi
+      if port_is_busy "$edge_port" && ! docker compose --profile edge ps --status running --services 2>/dev/null | grep -qx edge; then
+        fail "порт ${edge_port} уже занят другой программой. Освободите его или задайте другой: ${edge_name}=$((edge_port + 1)) ./start.sh --edge"
+      fi
+    done
+    mkdir -p deploy/certs
   fi
   say "Запускаю проект (первый раз соберёт образы, это займёт несколько минут)..."
   if [ "$built" = "built" ]; then
@@ -178,6 +266,7 @@ do_start() {
     docker compose up -d || fail "не удалось запустить. Проверьте интернет и Docker, затем повторите ./start.sh"
   fi
   wait_ready "$port"
+  if [ "$edge_mode" = "1" ]; then wait_edge; fi
   banner "$port"
   if [ -t 1 ] && [ -z "${NO_OPEN:-}" ]; then
     do_open
@@ -185,7 +274,8 @@ do_start() {
 }
 
 do_open() {
-  local url="http://localhost:$(app_port)"
+  local url
+  url="$(site_url)"
   if command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1 &
   elif command -v open >/dev/null 2>&1; then open "$url"
   else say "Откройте в браузере: $url"; fi
@@ -210,16 +300,18 @@ case "$command_name" in
     ;;
   stop)
     check_docker
-    docker compose down
+    docker compose --profile edge down
     say "Остановлено. Данные сохранены; запустить снова: ./start.sh"
     ;;
   restart)
     check_docker
-    docker compose down
+    refuse_if_edge_running
+    docker compose --profile edge down
     do_start
     ;;
   rebuild)
     check_docker
+    refuse_if_edge_running
     prepare_env
     docker compose build --no-cache
     do_start built
@@ -229,16 +321,16 @@ case "$command_name" in
     say "Будут стёрты все данные базы (пользователи, компании, заявки). Демо-записи создадутся заново."
     read -r -p "Продолжить? Введите «да»: " answer
     [ "$answer" = "да" ] || { say "Отменено."; exit 0; }
-    docker compose down -v
+    docker compose --profile edge down -v
     do_start
     ;;
   logs)
     check_docker
-    docker compose logs -f --tail 100 server
+    docker compose --profile edge logs -f --tail 100 server
     ;;
   status)
     check_docker
-    docker compose ps
+    docker compose --profile edge ps
     if curl --silent --fail --max-time 3 "http://127.0.0.1:$(app_port)/ready" >/dev/null 2>&1; then
       say "Сервер готов: http://localhost:$(app_port)"
     else
@@ -252,6 +344,6 @@ case "$command_name" in
     do_open
     ;;
   help | -h | --help)
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
     ;;
 esac
