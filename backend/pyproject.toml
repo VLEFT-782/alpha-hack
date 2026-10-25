@@ -55,6 +55,9 @@ max-returns = 4
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "ANN", "ARG", "INP001"]
+# Скрипты командной строки: печать, случайные числа для нагрузки и запуск вне пакета.
+"scripts/**" = ["T201", "S101", "S311", "PLR2004", "INP001", "DTZ011"]
+"ml/**" = ["T201", "INP001", "DTZ011", "ANN"]
 "src/app/domain/base.py" = ["TID251"]
 
 [tool.mypy]

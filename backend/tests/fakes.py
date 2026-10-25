@@ -277,14 +277,15 @@ class FakeApplications:
     def add(self, application: Application) -> None:
         if self.find_by_key(application.company_id, application.request_key) is not None:
             raise DuplicateError
-        open_ones = [
+        same_product_open = [
             a
             for a in self._tables.applications
             if a.company_id == application.company_id
+            and a.product_code == application.product_code
             and a.status not in FINAL_STATUSES
             and a.status is not ApplicationStatus.APPROVED
         ]
-        if open_ones:
+        if same_product_open:
             raise DuplicateError
         self._tables.applications.append(application)
 

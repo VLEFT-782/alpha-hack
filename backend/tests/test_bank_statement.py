@@ -752,15 +752,13 @@ def test_req_fun_004_months_without_revenue_show_zero() -> None:
 SAMPLE_DAY = date(2026, 10, 21)
 
 
-def test_req_con_002_sample_is_a_1c_file_in_windows_1251_with_the_company_inn() -> None:
+def test_req_con_002_sample_is_a_1c_file_in_utf_8_with_the_company_inn() -> None:
     raw = sample_statement(COMPANY_INN, SAMPLE_DAY)
 
     assert raw.startswith(b"1CClientBankExchange")
-    text = raw.decode("cp1251")
-    assert "Кодировка=Windows" in text
+    text = raw.decode("utf-8")
+    assert "Кодировка=UTF-8" in text
     assert COMPANY_INN in text
-    with pytest.raises(UnicodeDecodeError):
-        raw.decode("utf-8")
 
 
 def test_req_con_002_sample_parses_into_revenue_and_loans() -> None:
@@ -790,7 +788,7 @@ def test_req_con_002_sample_belongs_to_the_requested_company() -> None:
 
     assert summary.revenue_12m is not None
     assert summary.revenue_12m.amount > 0
-    assert COMPANY_INN not in other.decode("cp1251")
+    assert COMPANY_INN not in other.decode("utf-8")
 
 
 # --- веб: загрузка и подстановка в форму (REQ-FUN-010, REQ-FUN-007) ---------
@@ -1010,14 +1008,14 @@ def download(browser: Browser, company: UUID) -> Response:
     return response
 
 
-def test_req_con_002_sample_download_is_a_windows_1251_attachment() -> None:
+def test_req_con_002_sample_download_is_a_utf_8_attachment() -> None:
     world = World()
     browser, company = finished_path(world)
 
     response = download(browser, company)
 
     assert response.status_code == 200
-    assert "windows-1251" in response.headers["content-type"].lower()
+    assert "utf-8" in response.headers["content-type"].lower()
     assert "attachment" in response.headers["content-disposition"]
     assert response.content.startswith(b"1CClientBankExchange")
     assert COMPANY_INN.encode() in response.content

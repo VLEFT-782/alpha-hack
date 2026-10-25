@@ -74,6 +74,12 @@ class FinanceValues:
     has_loans: str
     payments: str
     balance: str
+    expenses: str = ""
+    active_loans: str = ""
+    reserve: str = ""
+    customer_share: str = ""
+    supplier_share: str = ""
+    import_share: str = ""
 
 
 @value_object
@@ -99,6 +105,7 @@ class CompanyView:
     name_mismatch: bool
     is_owner: bool
     has_open_application: bool
+    open_product_codes: frozenset[str]
 
     @property
     def polling(self) -> bool:
@@ -158,6 +165,10 @@ def _details_values(snapshot: Snapshot, registry: RegistryCard | None) -> Detail
     )
 
 
+def _plain_int(value: int | None) -> str:
+    return "" if value is None else str(value)
+
+
 def _finance_values(snapshot: Snapshot) -> FinanceValues:
     tax_debt = snapshot.find_bool(FactCode.HAS_TAX_DEBT)
     declared = snapshot.find_text(FactCode.DECLARED_MONTHLY_PAYMENTS)
@@ -170,6 +181,12 @@ def _finance_values(snapshot: Snapshot) -> FinanceValues:
         has_loans="" if declared is None else has_loans,
         payments=payments,
         balance=_plain(snapshot.find_text(FactCode.DECLARED_DEBT_BALANCE)),
+        expenses=_plain(snapshot.find_text(FactCode.MONTHLY_EXPENSES)),
+        active_loans=_plain_int(snapshot.find_int(FactCode.ACTIVE_LOANS_COUNT)),
+        reserve=_plain(snapshot.find_text(FactCode.CASH_RESERVE)),
+        customer_share=_plain_int(snapshot.find_int(FactCode.LARGEST_CUSTOMER_SHARE)),
+        supplier_share=_plain_int(snapshot.find_int(FactCode.LARGEST_SUPPLIER_SHARE)),
+        import_share=_plain_int(snapshot.find_int(FactCode.IMPORT_COST_SHARE)),
     )
 
 
@@ -204,6 +221,7 @@ def build_company_view(dossier: Dossier) -> CompanyView:
         ),
         is_owner=dossier.is_owner,
         has_open_application=dossier.has_open_application,
+        open_product_codes=dossier.open_product_codes,
     )
 
 
@@ -254,6 +272,70 @@ def plan_guides(
             for code, guide in offers_guides(result).items()
         }
     )
+
+
+MAX_SHARED_STEPS = 4
+MAX_NAMED_PRODUCTS = 2
+GUIDE_PREFIX = "В границах продукта: "
+GUIDE_HINT = " Ориентир: "
+MAX_HEADLINE = 60
+
+
+def split_step(text: str) -> tuple[str, str]:
+    """Заголовок и пояснение шага: «Снизьте сумму до X: платёж войдёт в 40%» → две части."""
+    if text.startswith(GUIDE_PREFIX) and GUIDE_HINT in text:
+        bounds, _, target = text.partition(GUIDE_HINT)
+        return f"Попробуйте {target.rstrip('.')}", "У продукта " + bounds.removeprefix(GUIDE_PREFIX)
+    head, separator, tail = text.partition(": ")
+    if separator and len(head) <= MAX_HEADLINE:
+        return head, tail.rstrip(".")
+    return text, ""
+
+
+@value_object
+class SharedStep:
+    """Шаг плана для общего блока: одинаковые шаги разных продуктов склеены."""
+
+    text: str
+    href: str | None
+    products: tuple[str, ...]
+    for_all: bool
+
+    @property
+    def headline(self) -> str:
+        return split_step(self.text)[0]
+
+    @property
+    def detail(self) -> str:
+        return split_step(self.text)[1]
+
+    @property
+    def scope(self) -> str:
+        """Для каких кредитов шаг: названия, если их мало, иначе число."""
+        if len(self.products) <= MAX_NAMED_PRODUCTS:
+            return ", ".join(self.products)
+        return f"{len(self.products)} кредитов"
+
+
+def shared_plan(
+    guides: Mapping[str, OfferGuideView],
+    titles: Mapping[str, str],
+    shown: tuple[str, ...],
+) -> tuple[SharedStep, ...]:
+    """Самые полезные шаги по неподходящим кредитам на экране, без повторов: не больше четырёх."""
+    merged: dict[tuple[str, str | None], list[str]] = {}
+    with_steps = [code for code in shown if code in guides and guides[code].steps]
+    for code in with_steps:
+        for item in guides[code].steps:
+            merged.setdefault((item.text, item.href), []).append(titles.get(code, code))
+    steps = [
+        SharedStep(
+            text=text, href=href, products=tuple(names), for_all=len(names) == len(with_steps)
+        )
+        for (text, href), names in merged.items()
+    ]
+    steps.sort(key=lambda step: -len(step.products))
+    return tuple(steps[:MAX_SHARED_STEPS])
 
 
 @value_object
@@ -350,7 +432,7 @@ def _steps(status: ApplicationStatus, *, extended: bool) -> tuple[Step, ...]:
 
 
 def product_title(products: tuple[Product, ...], code: str) -> str:
-    return next((p.title for p in products if p.code == code), code)
+    return next((p.display_title for p in products if p.code == code), code)
 
 
 def build_application_view(

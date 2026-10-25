@@ -54,6 +54,12 @@ class FactCode(StrEnum):
     HAS_TAX_DEBT = "has_tax_debt"
     DECLARED_MONTHLY_PAYMENTS = "declared_monthly_payments"
     DECLARED_DEBT_BALANCE = "declared_debt_balance"
+    MONTHLY_EXPENSES = "monthly_expenses"
+    ACTIVE_LOANS_COUNT = "active_loans_count"
+    CASH_RESERVE = "cash_reserve"
+    LARGEST_CUSTOMER_SHARE = "largest_customer_share"
+    LARGEST_SUPPLIER_SHARE = "largest_supplier_share"
+    IMPORT_COST_SHARE = "import_cost_share"
     BUREAU_HISTORY = "bureau_history"
     BUREAU_SCORE = "bureau_score"
     BUREAU_DELINQUENCIES_12M = "bureau_delinquencies_12m"
@@ -139,6 +145,34 @@ _DEFINITIONS = (
         code=FactCode.DECLARED_DEBT_BALANCE,
         title="Остаток долга по кредитам (со слов клиента)",
         kind=FactKind.MONEY,
+    ),
+    FactDefinition(
+        code=FactCode.MONTHLY_EXPENSES,
+        title="Расходы в месяц (со слов клиента)",
+        kind=FactKind.MONEY,
+    ),
+    FactDefinition(
+        code=FactCode.ACTIVE_LOANS_COUNT,
+        title="Число действующих кредитов (со слов клиента)",
+        kind=FactKind.INTEGER,
+    ),
+    FactDefinition(
+        code=FactCode.CASH_RESERVE, title="Денежный резерв (со слов клиента)", kind=FactKind.MONEY
+    ),
+    FactDefinition(
+        code=FactCode.LARGEST_CUSTOMER_SHARE,
+        title="Доля крупнейшего клиента в выручке, % (со слов клиента)",
+        kind=FactKind.INTEGER,
+    ),
+    FactDefinition(
+        code=FactCode.LARGEST_SUPPLIER_SHARE,
+        title="Доля крупнейшего поставщика в закупках, % (со слов клиента)",
+        kind=FactKind.INTEGER,
+    ),
+    FactDefinition(
+        code=FactCode.IMPORT_COST_SHARE,
+        title="Доля импортных затрат, % (со слов клиента)",
+        kind=FactKind.INTEGER,
     ),
     FactDefinition(
         code=FactCode.BUREAU_HISTORY,

@@ -5,7 +5,7 @@
 {% set f = finance_override if finance_override is defined else view.finance %}
 <section class="page-heading company-heading">
   <div>
-    <p class="small"><a href="/cabinet">← Мои компании</a></p>
+    <p class="small crumbs"><a href="/cabinet">← Мои компании</a></p>
     <h1>{{ view.title }}</h1>
     <p class="muted">ИНН {{ view.inn }}</p>
     {% if error and error_field != 'statement' %}<div class="error" role="alert">{{ error }}</div>{% endif %}
@@ -13,9 +13,6 @@
     {% if view.name_mismatch %}
       <div class="notice">ФИО в учётной записи не совпадает с реестром. Если вы меняли фамилию, напишите в поддержку и приложите документ.
         <div class="actions"><a class="button" href="/support?topic=name_correction">Написать в поддержку</a></div></div>
-    {% endif %}
-    {% if applications %}
-      <p class="small">Заявки по компании: {% for item in applications %}<a href="/applications/{{ item.application.id }}">{{ item.application.amount|money }} — {{ client_status[item.application.status].title }}</a>{% if not loop.last %}; {% endif %}{% endfor %}</p>
     {% endif %}
   </div>
 </section>
@@ -104,12 +101,12 @@
 
 <section id="step-finance" class="card step-card {% if view.finance_filled %}done{% endif %}">
   <h2>4. Финансы</h2>
-  <div class="statement" data-hint="statement" data-hint-text="Анкета из выписки: цифры считаются из файла клиент-банка">
+  <div class="statement">
     <div class="statement-head">
       <span class="statement-ico" aria-hidden="true"><svg class="icon"><use href="#i-doc"/></svg></span>
       <div>
         <h3>Заполнить из выписки</h3>
-        <p class="small muted">Выгрузите выписку из клиент-банка в формате «1С: Предприятие» — посчитаем выручку и платежи по кредитам сами. Файл не сохраняется.</p>
+        <p class="small muted">Нужен текстовый файл «Экспорт в 1С» из вашего клиент-банка: раздел «Выписки», выписка по расчётному счёту за 12–24 месяца, формат «1С» (первая строка файла 1CClientBankExchange). По ней мы сами посчитаем выручку и платежи по кредитам. Файл не сохраняется. Нет под рукой файла? Скачайте пример ниже.</p>
       </div>
     </div>
     {% if error and error_field == 'statement' %}<div class="error small" role="alert">{{ error }}</div>{% endif %}
@@ -121,7 +118,7 @@
     </form>
     {% if statement %}
       <div class="statement-result">
-        <p class="statement-title"><strong>По выписке</strong> <span class="muted small">{{ statement.period_start.strftime('%d.%m.%Y') }} — {{ statement.period_end.strftime('%d.%m.%Y') }}, {{ statement.months }} мес.</span></p>
+        <p class="statement-title"><strong>По выписке</strong> <span class="muted small">с {{ statement.period_start.strftime('%d.%m.%Y') }} по {{ statement.period_end.strftime('%d.%m.%Y') }}, {{ statement.months }} мес.</span></p>
         {% if statement.revenue_12m is none %}<div class="notice small">Выписка за {{ statement.months }} мес.: для выручки за год нужна выписка хотя бы за 12 месяцев.</div>{% endif %}
         <figure class="revenue-chart">
           <figcaption class="small muted">Выручка по месяцам, ₽</figcaption>
@@ -143,10 +140,10 @@
           {% if statement.revenue_12m is not none %}<dt>Выручка за 12 месяцев</dt><dd>{{ statement.revenue_12m|money }}</dd>{% endif %}
           {% if statement.revenue_previous_12m is not none %}<dt>За предыдущие 12 месяцев</dt><dd>{{ statement.revenue_previous_12m|money }}</dd>{% endif %}
           <dt>Платежи по кредитам</dt><dd>{% if statement.has_loans %}{{ statement.monthly_loan_payments|money }} в месяц (среднее за 3 месяца){% else %}не найдены{% endif %}</dd>
-          <dt>Налоги и взносы</dt><dd>{{ statement.taxes|money }} за период — для сведения</dd>
+          <dt>Налоги и взносы</dt><dd>{{ statement.taxes|money }} за период, для сведения</dd>
         </dl>
         <p class="small muted">Не учли как выручку: {{ statement.excluded_count }} операций на сумму {{ statement.excluded_amount|money }} — свои переводы, кредиты, возвраты.</p>
-        <p class="success small">Поля ниже заполнены по выписке. Проверьте цифры и нажмите «Сохранить». Выписка не показывает налоговую задолженность{% if statement.has_loans %} и остаток долга по кредитам{% endif %} — укажите {% if statement.has_loans %}их{% else %}её{% endif %} сами.</p>
+        <p class="success small">Поля ниже заполнены по выписке. Проверьте цифры и нажмите «Сохранить». Выписка не показывает налоговую задолженность{% if statement.has_loans %} и остаток долга по кредитам{% endif %}, поэтому укажите {% if statement.has_loans %}их{% else %}её{% endif %} сами.</p>
       </div>
     {% endif %}
   </div>
@@ -194,6 +191,36 @@
         <p class="why" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Общий долг показывает нагрузку на бизнес. Данные бюро могут прийти сами.</span></p>
       </div>
     </div>
+    <details class="extra-finance"{% if f.expenses or f.active_loans or f.reserve or f.customer_share or f.supplier_share or f.import_share %} open{% endif %}>
+      <summary>Дополнительно (необязательно)</summary>
+      <p class="hint">Чем больше вы расскажете, тем точнее специалист оценит заявку. Доли клиента и поставщика считайте от выручки и закупок за год. Не знаете значение, оставьте поле пустым: ноль мы не подставим.</p>
+      <div class="grid-2">
+        <div class="field">
+          <label for="monthly_expenses">Расходы в месяц, ₽</label>
+          <input id="monthly_expenses" name="monthly_expenses" type="text" inputmode="numeric" value="{{ f.expenses }}">
+        </div>
+        <div class="field">
+          <label for="active_loans">Действующих кредитов, шт.</label>
+          <input id="active_loans" name="active_loans" type="text" inputmode="numeric" value="{{ f.active_loans }}">
+        </div>
+        <div class="field">
+          <label for="cash_reserve">Денежный резерв, ₽</label>
+          <input id="cash_reserve" name="cash_reserve" type="text" inputmode="numeric" value="{{ f.reserve }}">
+        </div>
+        <div class="field">
+          <label for="customer_share">Доля крупнейшего клиента, %</label>
+          <input id="customer_share" name="customer_share" type="text" inputmode="numeric" value="{{ f.customer_share }}">
+        </div>
+        <div class="field">
+          <label for="supplier_share">Доля крупнейшего поставщика, %</label>
+          <input id="supplier_share" name="supplier_share" type="text" inputmode="numeric" value="{{ f.supplier_share }}">
+        </div>
+        <div class="field">
+          <label for="import_share">Доля импорта в затратах, %</label>
+          <input id="import_share" name="import_share" type="text" inputmode="numeric" value="{{ f.import_share }}">
+        </div>
+      </div>
+    </details>
     {% if view.bureau and view.bureau.payments %}
       <p class="hint">По данным бюро кредитных историй: платежи {{ view.bureau.payments }} в месяц, остаток долга {{ view.bureau.balance }}. В расчёте используются они.</p>
     {% endif %}

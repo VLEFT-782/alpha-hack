@@ -154,10 +154,11 @@ applications = Table(
     Column("offer_payment", Numeric(18, 2), nullable=True),
     UniqueConstraint("company_id", "request_key", name="uq_applications_company_key"),
     Index("ix_applications_status_updated", "status", "updated_at"),
-    # У компании не больше одной незавершённой заявки (ADR-0017, решение 8).
+    # Одна незавершённая заявка компании на один продукт (ADR-0023); на разные продукты независимы.
     Index(
-        "uq_applications_one_open",
+        "uq_applications_one_open_product",
         "company_id",
+        "product_code",
         unique=True,
         postgresql_where=text("status NOT IN ('approved', 'rejected', 'withdrawn', 'disbursed')"),
     ),

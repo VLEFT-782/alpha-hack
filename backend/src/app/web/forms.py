@@ -10,7 +10,7 @@ from app.application.offers import NeedBounds, default_need
 from app.application.support import Upload
 from app.application.whatif import WhatIf
 from app.domain.base import InvariantError, value_object
-from app.domain.credit import NeedRequest
+from app.domain.credit import NeedRequest, Product
 from app.domain.identity import (
     Email,
     Inn,
@@ -21,9 +21,11 @@ from app.domain.identity import (
 )
 from app.domain.money import Money, TermMonths
 from app.domain.support import MAX_ATTACHMENT_BYTES
+from app.logic.offers import OfferFilter, OfferSort
 from app.logic.statement import MAX_STATEMENT_BYTES
 
 CHECKED = "on"
+SUITABLE_ONLY = "suitable"
 
 
 class FieldError(Exception):
@@ -168,6 +170,12 @@ def finance_form(  # noqa: PLR0913 — поля формы перечисляю�
     has_loans: Annotated[str, Form()] = "",
     monthly_payments: Annotated[str, Form()] = "",
     debt_balance: Annotated[str, Form()] = "",
+    monthly_expenses: Annotated[str, Form()] = "",
+    active_loans: Annotated[str, Form()] = "",
+    cash_reserve: Annotated[str, Form()] = "",
+    customer_share: Annotated[str, Form()] = "",
+    supplier_share: Annotated[str, Form()] = "",
+    import_share: Annotated[str, Form()] = "",
 ) -> FinanceForm:
     raw = RawFinanceForm(
         revenue_12m=revenue_12m,
@@ -176,6 +184,12 @@ def finance_form(  # noqa: PLR0913 — поля формы перечисляю�
         has_loans=has_loans,
         monthly_payments=monthly_payments,
         debt_balance=debt_balance,
+        monthly_expenses=monthly_expenses,
+        active_loans=active_loans,
+        cash_reserve=cash_reserve,
+        customer_share=customer_share,
+        supplier_share=supplier_share,
+        import_share=import_share,
     )
     return FinanceForm(csrf=csrf, raw=raw)
 
@@ -239,13 +253,114 @@ def parse_need_strict(amount: str, term: str) -> NeedRequest:
 class NeedQuery:
     amount: str
     term: str
+    amount_from: str = ""
+    term_from: str = ""
 
 
 def need_query(
     amount: Annotated[str, Query()] = "",
     term: Annotated[str, Query()] = "",
+    amount_from: Annotated[str, Query()] = "",
+    term_from: Annotated[str, Query()] = "",
 ) -> NeedQuery:
-    return NeedQuery(amount=amount, term=term)
+    return NeedQuery(amount=amount, term=term, amount_from=amount_from, term_from=term_from)
+
+
+@value_object
+class FilterQuery:
+    """Фильтры экрана подбора как пришли из адреса; разбирает `parse_offer_filter`."""
+
+    fit: str = ""
+    product: str = ""
+    max_payment: str = ""
+    sort: str = ""
+    bank: str = ""
+    max_rate: str = ""
+    instant: str = ""
+
+
+def filter_query(  # noqa: PLR0913 — поля фильтров перечисляются в сигнатуре зависимости
+    *,
+    fit: Annotated[str, Query()] = "",
+    product: Annotated[str, Query()] = "",
+    max_payment: Annotated[str, Query()] = "",
+    sort: Annotated[str, Query()] = "",
+    bank: Annotated[str, Query()] = "",
+    max_rate: Annotated[str, Query()] = "",
+    instant: Annotated[str, Query()] = "",
+) -> FilterQuery:
+    return FilterQuery(
+        fit=fit,
+        product=product,
+        max_payment=max_payment,
+        sort=sort,
+        bank=bank,
+        max_rate=max_rate,
+        instant=instant,
+    )
+
+
+@value_object
+class OffersQuery:
+    need: NeedQuery
+    filters: FilterQuery
+
+
+def offers_query(
+    need: Annotated[NeedQuery, Depends(need_query)],
+    filters: Annotated[FilterQuery, Depends(filter_query)],
+) -> OffersQuery:
+    return OffersQuery(need=need, filters=filters)
+
+
+INSTANT_ONLY = "1"
+
+
+def _positive(raw: str) -> Decimal | None:
+    try:
+        value = Decimal(raw) if raw else None
+    except InvalidOperation:
+        return None
+    return value if value is not None and value.is_finite() and value > 0 else None
+
+
+def parse_offer_filter(query: FilterQuery, products: tuple[Product, ...]) -> OfferFilter:
+    """Непонятное значение фильтра заменяется на «без фильтра», ошибку клиенту не показываем."""
+    known = {product.code for product in products}
+    try:
+        cap = Decimal(query.max_payment) if query.max_payment else None
+    except InvalidOperation:
+        cap = None
+    if cap is not None and (not cap.is_finite() or cap <= 0):
+        cap = None
+    try:
+        sort = OfferSort(query.sort) if query.sort else OfferSort.CATALOG
+    except ValueError:
+        sort = OfferSort.CATALOG
+    banks = {product.bank for product in products}
+    return OfferFilter(
+        suitable_only=query.fit == SUITABLE_ONLY,
+        product_code=query.product if query.product in known else "",
+        max_payment=cap,
+        sort=sort,
+        bank=query.bank if query.bank in banks else "",
+        max_rate=_positive(query.max_rate),
+        instant_only=query.instant == INSTANT_ONLY,
+    )
+
+
+def _lower(raw: str, upper: Decimal, floor: Decimal) -> Decimal | None:
+    """Нижняя граница диапазона: пустая, неверная или равная верхней значит «точное значение»."""
+    if not raw:
+        return None
+    try:
+        value = Decimal(raw)
+    except InvalidOperation:
+        return None
+    if not value.is_finite():
+        return None
+    value = min(max(value, floor), upper)
+    return None if value == upper else value
 
 
 def parse_need_tolerant(query: NeedQuery, bounds: NeedBounds) -> NeedRequest:
@@ -260,7 +375,14 @@ def parse_need_tolerant(query: NeedQuery, bounds: NeedBounds) -> NeedRequest:
         return default
     amount = min(max(amount, bounds.min_amount.amount), bounds.max_amount.amount)
     term = min(max(term, bounds.min_term.value), bounds.max_term.value)
-    return NeedRequest(amount=Money(amount=amount), term=TermMonths(value=term))
+    amount_low = _lower(query.amount_from, amount, bounds.min_amount.amount)
+    term_low = _lower(query.term_from, Decimal(term), Decimal(bounds.min_term.value))
+    return NeedRequest(
+        amount=Money(amount=amount),
+        term=TermMonths(value=term),
+        amount_min=None if amount_low is None else Money(amount=amount_low),
+        term_min=None if term_low is None else TermMonths(value=int(term_low)),
+    )
 
 
 @value_object

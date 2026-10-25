@@ -346,6 +346,12 @@ def finance(deps: Deps, auth: ClientApi, company_id: UUID, body: FinanceIn) -> D
         has_loans="yes" if body.has_loans else "no",
         monthly_payments=body.monthly_payments,
         debt_balance=body.debt_balance,
+        monthly_expenses=body.monthly_expenses,
+        active_loans=body.active_loans,
+        cash_reserve=body.cash_reserve,
+        customer_share=body.customer_share,
+        supplier_share=body.supplier_share,
+        import_share=body.import_share,
     )
     try:
         parsed = parse_finance(raw)

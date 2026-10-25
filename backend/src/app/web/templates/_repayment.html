@@ -1,0 +1,55 @@
+<details class="repayment" data-key="{{ verdict.product.code }}">
+  <summary>
+    <span class="repayment-title">Переплата и график платежей</span>
+    <span class="repayment-hint">переплата {{ chart.plan.overpayment|money }}</span>
+  </summary>
+  <div class="repayment-body">
+    <div class="repayment-totals">
+      <div><strong>{{ verdict.amount|money }}</strong>вы получаете</div>
+      <div><strong>{{ chart.plan.total|money }}</strong>выплатите всего</div>
+      <div><strong>{{ chart.plan.overpayment|money }}</strong>переплата, {{ chart.overpayment_share|percent }} от суммы</div>
+    </div>
+
+    <figure class="repayment-chart">
+      <figcaption>Из чего складывается выплата</figcaption>
+      <div class="repayment-split" role="img" aria-label="Основной долг {{ chart.principal_share }}%, проценты {{ chart.interest_share }}%">
+        <span class="principal" style="width: {{ chart.principal_share }}%"></span><span class="interest" style="width: {{ chart.interest_share }}%"></span>
+      </div>
+      <p class="repayment-legend small">
+        <span><i class="dot principal"></i>Основной долг: {{ verdict.amount|money }} ({{ chart.principal_share }}%)</span>
+        <span><i class="dot interest"></i>Проценты: {{ chart.plan.overpayment|money }} ({{ chart.interest_share }}%)</span>
+      </p>
+    </figure>
+
+    <figure class="repayment-chart">
+      <figcaption>Платёж по месяцам</figcaption>
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="img" aria-label="Платёж по месяцам: основной долг и проценты">
+        <line class="grid" x1="0" x2="{{ chart.width }}" y1="0" y2="0"/>
+        <line class="grid" x1="0" x2="{{ chart.width }}" y1="{{ chart.height / 2 }}" y2="{{ chart.height / 2 }}"/>
+        {% for column in chart.columns %}
+        <g>
+          <title>Месяц {{ column.month.number }}: платёж {{ column.month.payment|money }}, проценты {{ column.month.interest|money }}, основной долг {{ column.month.principal|money }}</title>
+          <rect class="principal" x="{{ '%.1f'|format(column.x) }}" y="{{ '%.1f'|format(column.principal_y) }}" width="{{ '%.1f'|format(column.width) }}" height="{{ '%.1f'|format(column.principal_height) }}"/>
+          <rect class="interest" x="{{ '%.1f'|format(column.x) }}" y="{{ '%.1f'|format(column.interest_y) }}" width="{{ '%.1f'|format(column.width) }}" height="{{ '%.1f'|format(column.interest_height) }}"/>
+        </g>
+        {% endfor %}
+      </svg>
+      <p class="repayment-axis small muted"><span>1-й месяц</span><span>до {{ chart.peak|money }}</span><span>{{ chart.plan.months|length }}-й месяц</span></p>
+      <p class="repayment-legend small">
+        <span><i class="dot principal"></i>Основной долг</span>
+        <span><i class="dot interest"></i>Проценты: в начале их больше, к концу меньше</span>
+      </p>
+    </figure>
+
+    <figure class="repayment-chart">
+      <figcaption>Остаток долга</figcaption>
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="img" aria-label="Остаток долга по месяцам: от суммы кредита до нуля">
+        <line class="grid" x1="0" x2="{{ chart.width }}" y1="{{ chart.height / 2 }}" y2="{{ chart.height / 2 }}"/>
+        <polygon class="balance-area" points="{{ chart.balance_area }}"/>
+        <polyline class="balance-line" points="{{ chart.balance_line }}"/>
+      </svg>
+      <p class="repayment-axis small muted"><span>{{ verdict.amount|money }}</span><span>{{ chart.plan.months|length }} мес.</span><span>0 ₽</span></p>
+    </figure>
+    <p class="small muted">Ориентир при равных ежемесячных платежах; итоговый график банк укажет в договоре.</p>
+  </div>
+</details>

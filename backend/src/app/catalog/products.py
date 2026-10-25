@@ -17,6 +17,16 @@ def _text(raw: Mapping[str, object], key: str) -> str:
     raise InvariantError(f"Продукт: поле {key} должно быть строкой")
 
 
+DEFAULT_BANK = "Гамма Банк"
+
+
+def _optional_text(raw: Mapping[str, object], key: str, default: str) -> str:
+    value = raw.get(key, default)
+    if isinstance(value, str):
+        return value or default
+    raise InvariantError(f"Продукт: поле {key} должно быть строкой")
+
+
 def _number(raw: Mapping[str, object], key: str) -> int:
     value = raw.get(key)
     if isinstance(value, int) and not isinstance(value, bool):
@@ -43,6 +53,9 @@ def parse_product(raw: Mapping[str, object]) -> Product:
         base_rate=_decimal(raw, "base_rate"),
         min_score=_number(raw, "min_score"),
         auto_approve_limit=Money(amount=_decimal(raw, "auto_approve_limit")),
+        weight=_number(raw, "weight"),
+        bank=_optional_text(raw, "bank", DEFAULT_BANK),
+        reference=_optional_text(raw, "reference", ""),
     )
 
 

@@ -110,6 +110,10 @@ def approval_probability(points: int) -> int:
     return max(MIN_PROBABILITY, min(MAX_PROBABILITY, round(raw)))
 
 
+def _whole_percent(share: Decimal) -> str:
+    return f"{(share * PERCENT).quantize(Decimal(1))}%"
+
+
 def _payment_share(data: DecisionInput) -> Decimal | None:
     if data.monthly_revenue <= 0:
         return None
@@ -200,6 +204,7 @@ def _percent(share: Decimal | None) -> str:
 def explain(data: DecisionInput) -> tuple[RuleCheck, ...]:
     """Правила автоматического решения по шагам в том порядке, в котором их применяет `decide`."""
     share = _payment_share(data)
+    rules = data.rules
     return (
         RuleCheck(
             title="Просрочки за 12 месяцев",

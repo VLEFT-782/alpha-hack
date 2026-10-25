@@ -29,7 +29,7 @@
       <textarea id="text" name="text" rows="4" maxlength="4000" required>{% if topic == 'name_correction' %}ФИО в кабинете не совпадает с реестром. Прикладываю подтверждающий документ.{% else %}{{ prefill or '' }}{% endif %}</textarea>
     </div>
     <div class="field">
-      <label for="file">Файл <span class="hint">(PDF, PNG или JPEG до 10 МиБ; для исправления ФИО — паспорт или свидетельство)</span></label>
+      <label for="file">Файл <span class="hint">(PDF, PNG или JPEG до 10 МиБ; для исправления ФИО: паспорт или свидетельство)</span></label>
       <input id="file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
     </div>
     <p class="hint">Данные в демонстрации синтетические: прикладывайте только тестовые файлы.</p>

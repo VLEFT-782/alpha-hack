@@ -30,6 +30,7 @@ from app.domain.credit import (
 from app.domain.dossier import User
 from app.domain.facts import HISTORY_PRESENT, Fact, FactCode, SourceKind, Trust
 from app.domain.money import Money, TermMonths
+from app.logic.capacity import CapacityUse, credit_capacity
 from app.logic.decision import approval_probability, instant_amount, terms_for
 from app.logic.formatting import format_money
 from app.logic.guidance import largest_fitting_amount
@@ -140,14 +141,15 @@ def _largest(amounts: list[Money | None]) -> Money | None:
 
 
 def _outlook(
-    rt: Runtime, snapshot: Snapshot, need: NeedRequest, today: date
+    rt: Runtime, snapshot: Snapshot, need: NeedRequest, today: date, used: int
 ) -> tuple[Outlook, RiskScore] | None:
     score = find_risk(snapshot, today)
     monthly = find_monthly_revenue(snapshot)
     if score is None or monthly is None:
         return None
     products = tuple(p for p in rt.products if _fits_term(p, need.term, score))
-    verdicts = evaluate_offers(rt.products, need, score, monthly)
+    capacity = CapacityUse(capacity=credit_capacity(score.points), used=used)
+    verdicts = evaluate_offers(rt.products, need, score, monthly, capacity)
     fitting = [
         largest_fitting_amount(p, _rate(p, score, need), need.term, monthly) for p in products
     ]
@@ -168,8 +170,9 @@ def what_if(rt: Runtime, dossier: Dossier, need: NeedRequest, change: WhatIf) ->
     if not dossier.readiness.offers_available:
         return None
     today = rt.clock.now().date()
-    now = _outlook(rt, dossier.snapshot, need, today)
-    then = _outlook(rt, hypothetical(dossier.snapshot, change), need, today)
+    used = dossier.used_capacity
+    now = _outlook(rt, dossier.snapshot, need, today, used)
+    then = _outlook(rt, hypothetical(dossier.snapshot, change), need, today, used)
     if now is None or then is None:
         return None
     before, after = set(now[1].reasons), set(then[1].reasons)

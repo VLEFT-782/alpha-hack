@@ -1,6 +1,9 @@
 services:
   db:
     image: postgres:17.11
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: alpha
       POSTGRES_USER: alpha
@@ -14,6 +17,14 @@ services:
       retries: 10
   mocks:
     build: ./backend
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       DEMO_TOOLS: ${DEMO_TOOLS:-1}
     command:
@@ -32,22 +43,39 @@ services:
       start_period: 5s
   server:
     build: ./backend
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       DATABASE_URL: postgresql+psycopg://alpha:${POSTGRES_PASSWORD:-example-local-password}@db:5432/alpha
       REGISTRY_URL: http://mocks:8001
+      REGISTRY_SOURCE: ${REGISTRY_SOURCE:-mock}
+      MARKET_SOURCE: ${MARKET_SOURCE:-live}
       BUREAU_URL: http://mocks:8001
-      SEED_DEMO: "1"
+      SEED_DEMO: ${SEED_DEMO:-1}
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
       PROCESS_EXTENDED: ${PROCESS_EXTENDED:-1}
       DEMO_TOOLS: ${DEMO_TOOLS:-1}
       MOCKS_URL: http://mocks:8001
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      RATE_REQUESTS_PER_MINUTE: ${RATE_REQUESTS_PER_MINUTE:-1200}
+      RATE_LOGIN_PER_MINUTE: ${RATE_LOGIN_PER_MINUTE:-20}
+      RATE_REGISTER_PER_MINUTE: ${RATE_REGISTER_PER_MINUTE:-5}
+      RATE_LOOKUP_PER_MINUTE: ${RATE_LOOKUP_PER_MINUTE:-15}
+      RATE_SUBMISSIONS_PER_MINUTE: ${RATE_SUBMISSIONS_PER_MINUTE:-10}
+      RATE_MESSAGES_PER_MINUTE: ${RATE_MESSAGES_PER_MINUTE:-30}
     depends_on:
       db:
         condition: service_healthy
       mocks:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${APP_PORT:-18000}:8000"
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-18000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=10)"]
       interval: 10s

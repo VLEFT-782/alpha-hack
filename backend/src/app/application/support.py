@@ -6,6 +6,7 @@
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime
 from uuid import UUID
 
 from app.application.audit import AuditDraft, actor_of, write_audit
@@ -95,6 +96,17 @@ class SupportQueue:
     waiting: tuple[SupportQueueItem, ...]
     mine: tuple[SupportQueueItem, ...]
     others: tuple[SupportQueueItem, ...]
+
+
+@value_object
+class SupportSignal:
+    """Для отметки у вкладки: клиенту — когда поддержка писала в последний раз, сотруднику — сколько
+    открытых обращений ждут его ответа и когда клиент писал в последний раз. «Прочитано» помнит
+    браузер, на сервере его нет."""
+
+    last_reply_at: datetime | None
+    waiting: int
+    last_client_at: datetime | None = None
 
 
 @value_object
@@ -307,6 +319,38 @@ def post_message(
             _add_message(rt, repos, user, Post(ticket=current, text=text, upload=upload))
             return TicketSaved(ticket=current)
     return problem or Refused(reason=CHANGED_ELSEWHERE)
+
+
+def _client_spoke_last(repos: Repositories, ticket: Ticket) -> datetime | None:
+    """Когда клиент написал последним, если поддержка ему ещё не ответила."""
+    messages = repos.messages.list_for_ticket(ticket.id)
+    if messages and messages[-1].author_kind is AuthorKind.CLIENT:
+        return messages[-1].created_at
+    return None
+
+
+def support_signal(rt: Runtime, user: User) -> SupportSignal:
+    """Данные для кружка у вкладки поддержки; кредитному специалисту отметка не нужна."""
+    with rt.storage.transaction() as repos:
+        if _is_support(user):
+            spoke = [
+                at
+                for ticket in repos.tickets.list_open()
+                if ticket.assignee_id in {None, user.id}
+                and (at := _client_spoke_last(repos, ticket)) is not None
+            ]
+            return SupportSignal(
+                last_reply_at=None, waiting=len(spoke), last_client_at=max(spoke, default=None)
+            )
+        if user.is_staff:
+            return SupportSignal(last_reply_at=None, waiting=0)
+        replies = [
+            message.created_at
+            for ticket in repos.tickets.list_for_user(user.id)
+            for message in repos.messages.list_for_ticket(ticket.id)
+            if message.author_kind is AuthorKind.SUPPORT
+        ]
+        return SupportSignal(last_reply_at=max(replies, default=None), waiting=0)
 
 
 def support_queue(rt: Runtime, staff: User) -> SupportQueue | Forbidden:

@@ -1,6 +1,7 @@
 from app.domain.base import value_object
 from app.domain.credit import Product
 from app.domain.system import OpsConfig
+from app.logic.risk_model import RiskModel
 from app.ports.repositories import Storage
 from app.ports.services import (
     AiModel,
@@ -8,6 +9,7 @@ from app.ports.services import (
     Clock,
     FaultControl,
     IdSource,
+    MarketCatalog,
     PasswordHasher,
     PresenceTracker,
     RateLimiter,
@@ -16,6 +18,10 @@ from app.ports.services import (
 )
 
 WORKER_NAME = "source-worker"
+
+
+def all_products(own: tuple[Product, ...], market: MarketCatalog | None) -> tuple[Product, ...]:
+    return (*own, *(market.products() if market is not None else ()))
 
 
 @value_object
@@ -32,7 +38,7 @@ class Runtime:
     hasher: PasswordHasher
     clock: Clock
     ids: IdSource
-    products: tuple[Product, ...]
+    own_products: tuple[Product, ...]
     extended_process: bool = False
     ops: OpsConfig = OpsConfig()
     monitor: SourceMonitor | None = None
@@ -40,6 +46,13 @@ class Runtime:
     limiter: RateLimiter | None = None
     presence: PresenceTracker | None = None
     ai: AiModel | None = None
+    risk_model: RiskModel | None = None
+    market: MarketCatalog | None = None
+
+    @property
+    def products(self) -> tuple[Product, ...]:
+        """Свои продукты и программы других банков; последние обновляются в реальном времени."""
+        return all_products(self.own_products, self.market)
 
 
 @value_object
@@ -51,7 +64,12 @@ class WorkerRuntime:
     bureau: BureauSource
     clock: Clock
     ids: IdSource
-    products: tuple[Product, ...] = ()
+    own_products: tuple[Product, ...] = ()
+    market: MarketCatalog | None = None
     extended_process: bool = False
     ops: OpsConfig = OpsConfig()
     monitor: SourceMonitor | None = None
+
+    @property
+    def products(self) -> tuple[Product, ...]:
+        return all_products(self.own_products, self.market)

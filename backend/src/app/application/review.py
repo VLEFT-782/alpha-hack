@@ -46,6 +46,7 @@ from app.logic.decision import (
     terms_for,
 )
 from app.logic.opinion import DECIDED_STATUSES, Advice, Opinion, second_opinion
+from app.logic.risk_model import Assessment, assess
 from app.ports.repositories import Repositories
 
 QUEUE_LIMIT = 200
@@ -122,6 +123,7 @@ class BankCard:
     rules_version: str | None = None
     opinion: Opinion | None = None
     opinion_titles: tuple[tuple[UUID, str], ...] = ()
+    assessment: Assessment | None = None
 
     @property
     def decided_label(self) -> str | None:
@@ -227,6 +229,18 @@ def _history(repos: Repositories, events: tuple[AuditEvent, ...]) -> tuple[Histo
     )
 
 
+def _assessment(rt: Runtime, application: Application) -> Assessment | None:
+    """Справка модели по снимку заявки; сбой модели не мешает открыть карточку."""
+    if rt.risk_model is None:
+        return None
+    facts = {entry.code: entry.value for entry in application.snapshot}
+    amount = application.amount.amount
+    try:
+        return assess(rt.risk_model, facts, amount, application.created_at.date())
+    except (ArithmeticError, IndexError, KeyError, TypeError, ValueError):
+        return None
+
+
 def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCard | NoAccess:
     company = repos.companies.find_by_id(application.company_id)
     if company is None:
@@ -259,6 +273,7 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
         rules_version=RULES_VERSION if rt.extended_process else None,
         opinion=opinion,
         opinion_titles=_titles(repos, opinion),
+        assessment=_assessment(rt, application),
     )
 
 

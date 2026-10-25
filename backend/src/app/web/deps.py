@@ -99,16 +99,21 @@ OfficerAuth = Annotated[AuthContext, Depends(require_officer)]
 SupportAuth = Annotated[AuthContext, Depends(require_support)]
 
 
+def _same(known: str, given: str) -> bool:
+    """Сравнение токенов за постоянное время; не-ASCII в присланном значении не роняет сервер."""
+    return hmac.compare_digest(known.encode(), given.encode())
+
+
 def check_csrf(auth: AuthContext, token: str) -> None:
     """Форма должна нести токен текущей сессии: иначе запрос подделан или устарел."""
-    if not hmac.compare_digest(auth.session.csrf_token, token):
+    if not _same(auth.session.csrf_token, token):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Страница устарела, обновите её")
 
 
 def check_form_token(request: Request, token: str) -> None:
     """Защита форм входа и регистрации: токен из формы совпадает с токеном в cookie."""
     cookie = request.cookies.get(FORM_TOKEN_COOKIE, "")
-    if not cookie or not hmac.compare_digest(cookie, token):
+    if not cookie or not _same(cookie, token):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Страница устарела, обновите её")
 
 

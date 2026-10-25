@@ -69,12 +69,12 @@
 | 35 | Живой статус | Две заявки у специалиста; специалист берёт первую | «Перед вашей заявкой в очереди: 1», затем «Заявку рассматривает специалист банка»; время изменения и сверки | `test_guided_web.py::test_waiting_client_sees_how_many_are_ahead_and_when_taken_the_specialist` |
 | 36 | Кто решил | Автоматическое одобрение; решение специалиста | «Решено системой» у клиента и специалиста; «Решено специалистом банка» у клиента и «Решено: ФИО» у специалиста | `test_guided_web.py::test_decision_label_tells_who_decided`, `test_specialist_guidance.py::test_officer_decision_shows_the_officer_name_on_the_card` |
 | 37 | Как получено решение и воспроизведение | Специалист открывает карточку с автоматическим решением, «Воспроизвести решение» | Версия правил и шесть правил со значением, порогом и итогом; «Пересчёт совпал»; при смене правил «отличается» и «Версия правил изменилась» | `test_specialist_guidance.py::test_card_explains_the_automatic_decision_rule_by_rule`, `test_specialist_guidance.py::test_replay_shows_a_difference_and_a_changed_rules_version` |
-| 38 | Есть обновления | Открыть заявку, дождаться решения, не открывая её | В шапке «Есть обновления: 1», число во вкладке; после открытия заявки отметки нет; взятие в работу отметку не даёт | `test_guided_web.py::test_updates_mark_counts_changed_applications_and_clears_on_open`, `test_guided_web.py::test_taking_into_work_does_not_raise_the_updates_mark` |
+| 38 | Есть обновления | Открыть заявку, дождаться решения, не открывая её | Колокольчик в шапке есть всегда; после решения на нём отметка «1», число во вкладке; после открытия заявки отметки нет; взятие в работу отметку не даёт | `test_guided_web.py::test_updates_mark_counts_changed_applications_and_clears_on_open`, `test_guided_web.py::test_updated_application_is_marked_in_the_list_until_opened`, `test_guided_web.py::test_taking_into_work_does_not_raise_the_updates_mark` |
 | 39 | История для клиента | Специалист открывает карточку дважды за 5 минут и снова через 20 | Одна запись «Сотрудник банка открыл заявку», потом вторая; без имени, без «взял в работу» и внутренних причин | `test_guided_web.py::test_officer_opening_the_card_is_in_client_history_once_per_fifteen_minutes`, `test_guided_web.py::test_client_history_shows_only_the_closed_list_of_actions` |
 | 40 | Подтверждение и уведомление | Подать заявку; отозвать; подписать договор | После подачи уведомление «Заявка подана» один раз; отзыв, отказ от условий и подписание спрашивают в диалоге, что произойдёт | `test_guided_web.py::test_toast_after_an_action_is_shown_once_from_the_closed_list`, `test_guided_web.py::test_irreversible_actions_are_marked_for_a_confirmation_dialog` |
 | 41 | Ни одного тупика | Каждое состояние заявки в обоих режимах; страницы ошибок | «Что дальше» и хотя бы одна кнопка или ссылка; у ошибки путь на главную | `test_no_dead_ends.py` |
 | 42 | Очередь и норма | Две заявки ждут дольше 30 минут | Выделены, счётчик «Дольше нормы рассмотрения: 2» | `test_specialist_guidance.py::test_queue_shows_waiting_time_and_counts_applications_over_the_norm` |
-| 43 | Подсказки для показа | `DEMO_TOOLS=1`, переключатель в шапке | Пометки у плана, смысла условий, истории, правил решения, пути заявки; выбор помнит браузер; без режима показа переключателя нет | `test_guided_web.py::test_hints_switch_exists_only_in_demo_mode` |
+| 43 | Без пометок для жюри | `DEMO_TOOLS=1`, страницы плана, смысла условий, истории, правил решения, пути заявки | Оранжевых рамок и ярлычков нет ни в режиме показа, ни без него | `test_guided_web.py::test_demo_mode_draws_no_hint_frames`, `test_guided_web.py::test_no_page_carries_hint_marks` |
 
 ## Система насквозь
 
@@ -88,3 +88,21 @@
 | 47 | Целостность журнала | «Проверить журнал»; изменить запись в базе | «Цепочка цела»; после правки названа первая испорченная запись | `test_system_web.py::test_chain_check_names_the_first_broken_record`, `test_postgres.py::test_audit_chain_is_intact_on_postgres_and_detects_tampering` |
 | 48 | Путь заявки и поиск | Специалист открывает «Путь заявки»; поддержка ищет номер запроса | Переходы, обращения к источникам и номера запросов; поиск находит события запроса | `test_system_web.py::test_officer_sees_the_application_trace_with_transitions_and_sources`, `test_system_web.py::test_lookup_page_is_for_support_and_validates_the_number` |
 | 49 | Ограничение частоты | Больше 10 подач за минуту | 429 с `Retry-After`, понятное сообщение | `test_system_web.py::test_submissions_are_limited_with_retry_after` |
+
+## Подбор кредитов, банки и безопасность
+
+Фичи: [карточка кредита](../features/offer-card/spec.md), [кредитный лимит](../features/credit-limits/spec.md), [ограничение запросов](../features/rate-limits/spec.md).
+
+| № | Сценарий | Шаги | Ожидаемый результат | Автотест |
+|---|---|---|---|---|
+| 50 | Кредиты всех банков в одной ленте | Открыть подбор | Подходящие карточки своих и других банков идут одной лентой, дешёвые платежи первыми, неподходящие ниже с причинами; ленту подгружает прокрутка | `test_market_offers.py::test_all_banks_are_in_one_basket_without_a_separate_section`, `test_offer_filters.py::test_feed_comes_in_portions_and_continues_on_scroll` |
+| 51 | Диапазон суммы и срока | Задать сумму «от — до» | У каждого кредита отдельные карточки на разные суммы, у каждой свой платёж и кнопка заявки | `test_range_offers.py::test_range_gives_several_separate_offers_for_one_product`, `test_range_offers.py::test_range_page_has_separate_cards_for_different_amounts_of_one_loan` |
+| 52 | Фильтры и порядок | «Решение сразу», банк, ставка не выше, порядок по сумме | Лента сужается и упорядочивается | `test_offer_filters.py` |
+| 53 | Заявка в другой банк | Выбрать кредит другого банка и подать заявку | Проходит тот же смоделированный путь (решение, договор, подписание), в списках название «Банк: программа» | `test_market_offers.py::test_application_to_another_bank_goes_through_the_same_simulated_pipeline` |
+| 54 | Кредитный лимит | Подать заявки на тяжёлые продукты | Продукт, не помещающийся в свободный лимит, не подходит с причиной | `test_credit_limits.py::test_submission_is_refused_when_the_limit_is_used_up` |
+| 55 | Вероятности и красные флаги | Специалист открывает карточку заявки | Две вероятности модели и красные флаги с цифрами и порогами; решение не меняется | `test_risk_model.py` |
+| 56 | Живой сбор банков и сбой | Источник недоступен или шлёт редирект | Остаётся снимок, редиректы не выполняются | `test_market_live.py` |
+| 57 | Доступ и чужие данные | Войти другим клиентом, без входа, клиентом в раздел сотрудников | 403 или 404, данные не видны | `test_security.py` |
+| 58 | Мусорные данные | Случайные значения во всех параметрах и формах | Ни одной ошибки 500 | `test_fuzz.py` |
+| 59 | Нагрузка | 60 и 400 одновременных пользователей | Ошибок сервера нет, после перегрузки сервер отвечает сразу | `backend/scripts/load_test.py`, README раздел «Нагрузка» |
+

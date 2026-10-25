@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page-heading">
   <div>
-    <p class="small"><a href="/companies/{{ view.company_id }}">← {{ view.title }}</a></p>
+    <p class="small crumbs"><a href="/companies/{{ view.company_id }}">← {{ view.title }}</a></p>
     <h1>Подбор продукта</h1>
     {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
   </div>
@@ -15,19 +15,96 @@
     <h2>Параметры кредита</h2>
     <p class="muted small">Укажите сумму и срок, чтобы сравнить предложения.</p>
     <form id="need" hx-get="/companies/{{ view.company_id }}/offers/list" hx-trigger="input changed delay:200ms, change" hx-target="#offers-list" hx-swap="innerHTML">
+      <div class="field range-field">
+        <span class="field-label">Сумма, ₽</span>
+        <div class="range-pair">
+          <div>
+            <label for="amount_from">от</label>
+            <input id="amount_from" name="amount_from" type="number" inputmode="numeric" class="number-entry" data-pair-high="amount" min="{{ bounds.min_amount.amount|int }}" max="{{ bounds.max_amount.amount|int }}" step="1" value="{{ (need.amount_min or need.amount).amount|int }}">
+            <input id="amount_from-range" type="range" data-number="amount_from" aria-label="Сумма от, ползунок" min="{{ bounds.min_amount.amount|int }}" max="{{ bounds.max_amount.amount|int }}" step="{{ bounds.amount_step.amount|int }}" value="{{ (need.amount_min or need.amount).amount|int }}">
+          </div>
+          <div>
+            <label for="amount">до</label>
+            <input id="amount" name="amount" type="number" inputmode="numeric" class="number-entry" data-pair-low="amount_from" min="{{ bounds.min_amount.amount|int }}" max="{{ bounds.max_amount.amount|int }}" step="1" value="{{ need.amount.amount|int }}">
+            <input id="amount-range" type="range" data-number="amount" aria-label="Сумма до, ползунок" min="{{ bounds.min_amount.amount|int }}" max="{{ bounds.max_amount.amount|int }}" step="{{ bounds.amount_step.amount|int }}" value="{{ need.amount.amount|int }}">
+          </div>
+        </div>
+        <p class="range-caption muted">Можно выбрать от {{ bounds.min_amount|money }} до {{ bounds.max_amount|money }}. Покажем кредиты, в которые попадает хотя бы часть диапазона.</p>
+      </div>
+      <div class="field range-field">
+        <span class="field-label">Срок, мес.</span>
+        <div class="range-pair">
+          <div>
+            <label for="term_from">от</label>
+            <input id="term_from" name="term_from" type="number" inputmode="numeric" class="number-entry" data-pair-high="term" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ (need.term_min or need.term).value }}">
+            <input id="term_from-range" type="range" data-number="term_from" aria-label="Срок от, ползунок" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ (need.term_min or need.term).value }}">
+          </div>
+          <div>
+            <label for="term">до</label>
+            <input id="term" name="term" type="number" inputmode="numeric" class="number-entry" data-pair-low="term_from" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ need.term.value }}">
+            <input id="term-range" type="range" data-number="term" aria-label="Срок до, ползунок" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ need.term.value }}">
+          </div>
+        </div>
+        <p class="range-caption muted">Можно выбрать от {{ bounds.min_term.value }} до {{ bounds.max_term.value }} месяцев.</p>
+      </div>
+      <h3 class="filters-title">Фильтры</h3>
       <div class="field">
-        <label for="amount">Сумма: <output id="amount-value" for="amount">{{ need.amount|money }}</output></label>
-        <input id="amount" name="amount" type="range" oninput="document.getElementById('amount-value').value = Number(this.value).toLocaleString('ru-RU') + ' ₽'" min="{{ bounds.min_amount.amount|int }}" max="{{ bounds.max_amount.amount|int }}" step="{{ bounds.amount_step.amount|int }}" value="{{ need.amount.amount|int }}">
-        <p class="range-caption muted">От {{ bounds.min_amount|money }} до {{ bounds.max_amount|money }}</p>
+        <span class="field-label">Показывать</span>
+        <div class="radio-row">
+          <label><input type="radio" name="fit" value="" {% if not offer_filter.suitable_only %}checked{% endif %}> Все продукты</label>
+          <label><input type="radio" name="fit" value="suitable" {% if offer_filter.suitable_only %}checked{% endif %}> Только подходящие</label>
+        </div>
       </div>
       <div class="field">
-        <label for="term">Срок: <output id="term-value" for="term">{{ need.term.value }}</output> мес.</label>
-        <input id="term" name="term" type="range" oninput="document.getElementById('term-value').value = this.value" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ need.term.value }}">
-        <p class="range-caption muted">От {{ bounds.min_term.value }} до {{ bounds.max_term.value }} месяцев</p>
+        <span class="field-label">Продукт</span>
+        <div class="radio-row">
+          <label><input type="radio" name="product" value="" {% if not offer_filter.product_code %}checked{% endif %}> Любой</label>
+          {% for product in products %}
+          <label><input type="radio" name="product" value="{{ product.code }}" {% if offer_filter.product_code == product.code %}checked{% endif %}> {{ product.title }}</label>
+          {% endfor %}
+        </div>
       </div>
+      {% if instant_filter %}
+      <div class="field">
+        <span class="field-label">Скорость</span>
+        <div class="check-list">
+          <label><input type="checkbox" name="instant" value="1" {% if offer_filter.instant_only %}checked{% endif %}> Решение сразу</label>
+        </div>
+      </div>
+      {% endif %}
+      <div class="grid-2">
+        <div class="field">
+          <label for="bank">Банк</label>
+          <select id="bank" name="bank">
+            <option value="">Любой</option>
+            {% for bank in banks %}<option value="{{ bank }}" {% if offer_filter.bank == bank %}selected{% endif %}>{{ bank }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="max_rate">Ставка не выше, %</label>
+          <input id="max_rate" name="max_rate" type="number" inputmode="decimal" min="1" step="0.5" placeholder="Без ограничения" value="{{ offer_filter.max_rate|float if offer_filter.max_rate else '' }}">
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="max_payment">Платёж в месяц не больше, ₽</label>
+          <input id="max_payment" name="max_payment" type="number" inputmode="numeric" min="1000" step="1000" placeholder="Без ограничения" value="{{ offer_filter.max_payment|int if offer_filter.max_payment else '' }}">
+        </div>
+        <div class="field">
+          <label for="sort">Порядок</label>
+          <select id="sort" name="sort">
+            <option value="catalog" {% if offer_filter.sort.value == 'catalog' %}selected{% endif %}>Лучшие условия (меньший платёж)</option>
+            <option value="rate" {% if offer_filter.sort.value == 'rate' %}selected{% endif %}>Сначала с меньшей ставкой</option>
+            <option value="payment" {% if offer_filter.sort.value == 'payment' %}selected{% endif %}>Сначала с меньшим платежом</option>
+            <option value="amount_desc" {% if offer_filter.sort.value == 'amount_desc' %}selected{% endif %}>Сначала с большей суммой</option>
+            <option value="amount_asc" {% if offer_filter.sort.value == 'amount_asc' %}selected{% endif %}>Сначала с меньшей суммой</option>
+          </select>
+        </div>
+      </div>
+      <p class="muted small">Условие по платежу и «только подходящие» скрывают продукты, которые вам не подходят.</p>
     </form>
   </section>
-  <section class="card what-if" data-hint="what-if" data-hint-text="Что если: как изменятся условия, если поменять данные">
+  <section class="card what-if">
     <h2>Что если</h2>
     <p class="muted small">Прикиньте, что изменится, если вырастет выручка, закроется кредит или будет погашен налоговый долг.</p>
     <form id="what-if-form" hx-get="/companies/{{ view.company_id }}/offers/what-if" hx-include="#need" hx-trigger="input changed delay:300ms, change, input from:#need delay:300ms" hx-target="#what-if-result" hx-swap="innerHTML">
@@ -49,6 +126,7 @@
     </form>
     <div id="what-if-result" aria-live="polite">{% include "_what_if.html" %}</div>
   </section>
+  <button type="button" class="to-top" data-to-top aria-label="Наверх" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>Наверх</button>
   </div>
   <div id="offers-list" class="offers-results">
     {% include "_offers_list.html" %}

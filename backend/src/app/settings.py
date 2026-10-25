@@ -58,6 +58,9 @@ DEFAULT_AI_MODEL = "local-model"
 class AppSettings:
     database: DatabaseSettings
     registry_url: str
+    registry_source: str
+    market_source: str
+    market_refresh_minutes: int
     bureau_url: str
     cookie_secure: bool
     worker_enabled: bool
@@ -92,6 +95,10 @@ def load_ops_config() -> OpsConfig:
         review_sla=timedelta(minutes=_number("REVIEW_SLA_MINUTES", 30)),
         submissions_per_minute=_number("RATE_SUBMISSIONS_PER_MINUTE", 10),
         messages_per_minute=_number("RATE_MESSAGES_PER_MINUTE", 30),
+        requests_per_minute=_number("RATE_REQUESTS_PER_MINUTE", 1200),
+        login_per_minute=_number("RATE_LOGIN_PER_MINUTE", 20),
+        register_per_minute=_number("RATE_REGISTER_PER_MINUTE", 5),
+        lookup_per_minute=_number("RATE_LOOKUP_PER_MINUTE", 15),
         support_presence=timedelta(seconds=_number("SUPPORT_PRESENCE_SECONDS", 120)),
         demo_tools=_flag("DEMO_TOOLS", default=False),
     )
@@ -106,10 +113,35 @@ def load_ai_settings() -> AiSettings:
     )
 
 
+REGISTRY_SOURCES = ("mock", "fns")
+
+
+def parse_registry_source(raw: str | None) -> str:
+    """Откуда брать сведения о компании: мок (по умолчанию) или публичный поиск ФНС."""
+    value = (raw or "").strip().lower() or REGISTRY_SOURCES[0]
+    if value not in REGISTRY_SOURCES:
+        raise InvariantError("REGISTRY_SOURCE: допустимы mock и fns")
+    return value
+
+
+MARKET_SOURCES = ("live", "snapshot")
+
+
+def parse_market_source(raw: str | None) -> str:
+    """Программы других банков: собирать вживую (по умолчанию) или брать только снимок."""
+    value = (raw or "").strip().lower() or MARKET_SOURCES[0]
+    if value not in MARKET_SOURCES:
+        raise InvariantError("MARKET_SOURCE: допустимы live и snapshot")
+    return value
+
+
 def load_app_settings() -> AppSettings:
     return AppSettings(
         database=load_database_settings(),
         registry_url=os.environ.get("REGISTRY_URL", DEFAULT_REGISTRY_URL),
+        registry_source=parse_registry_source(os.environ.get("REGISTRY_SOURCE")),
+        market_source=parse_market_source(os.environ.get("MARKET_SOURCE")),
+        market_refresh_minutes=_number("MARKET_REFRESH_MINUTES", 360),
         bureau_url=os.environ.get("BUREAU_URL", DEFAULT_BUREAU_URL),
         cookie_secure=_flag("COOKIE_SECURE", default=False),
         worker_enabled=_flag("WORKER_ENABLED", default=True),

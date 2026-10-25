@@ -30,6 +30,7 @@ from app.application.company_steps import (
 )
 from app.application.dossier import Dossier, load_dossier, refresh_stale_sources
 from app.application.forms import parse_company_details, parse_finance
+from app.application.progress import updated_applications
 from app.application.queries import list_applications, list_companies
 from app.application.results import NoAccess, NotReady, Refused, Saved
 from app.application.runtime import Runtime
@@ -143,6 +144,7 @@ def _cabinet_context(deps: Deps, auth: ClientAuth, notice: str | None = None) ->
         auth,
         companies=list_companies(deps.rt, auth.user),
         applications=list_applications(deps.rt, auth.user),
+        updated=updated_applications(deps.rt, auth.user),
         invitations=list_invitations(deps.rt, auth.user),
         pending=list_pending_requests(deps.rt, auth.user),
         notice=notice,
@@ -258,6 +260,12 @@ def _finance_values(form: FinanceForm) -> FinanceValues:
         has_loans=raw.has_loans,
         payments=raw.monthly_payments,
         balance=raw.debt_balance,
+        expenses=raw.monthly_expenses,
+        active_loans=raw.active_loans,
+        reserve=raw.cash_reserve,
+        customer_share=raw.customer_share,
+        supplier_share=raw.supplier_share,
+        import_share=raw.import_share,
     )
 
 
@@ -323,7 +331,7 @@ def statement_sample(deps: Deps, auth: ClientAuth, company_id: UUID) -> Response
     disposition = f'attachment; filename="vypiska-{inn}.txt"'
     return Response(
         content=content,
-        media_type="text/plain; charset=windows-1251",
+        media_type="text/plain; charset=utf-8",
         headers={"Content-Disposition": disposition},
     )
 

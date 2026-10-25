@@ -68,6 +68,72 @@ def test_offers_show_what_conditions_mean_for_the_business() -> None:
     assert "Ориентир по вашим данным, не обещание" in html
 
 
+def test_suitable_offer_opens_overpayment_and_charts() -> None:
+    browser, company = onboarded(World())
+    html = browser.client.get(f"/companies/{company}/offers?amount=1000000&term=24").text
+    assert "Переплата и график платежей" in html
+    assert "Переплата" in html
+    assert html.count('class="repayment-chart"') >= 3
+    assert "Из чего складывается выплата" in html
+    assert "Платёж по месяцам" in html
+    assert "Остаток долга" in html
+
+
+def test_unsuitable_offer_has_no_charts() -> None:
+    browser, company = onboarded(World(), revenue="6 000 000")
+    html = browser.client.get(f"/companies/{company}/offers?amount=5000000&term=24").text
+    assert "Не подходит" in html
+    suitable_cards = html.count("Подходит")
+    assert html.count("Переплата и график платежей") == suitable_cards
+
+
+def submit_product(
+    world: World, browser: Browser, company: UUID, product: str, term: str = "12"
+) -> int:
+    offers = f"/companies/{company}/offers"
+    response = browser.client.post(
+        f"/companies/{company}/applications",
+        data={
+            "csrf": browser.csrf(offers),
+            "product_code": product,
+            "amount": "300000",
+            "term": term,
+            "request_key": world.ids.new_token(),
+        },
+    )
+    return int(response.status_code)
+
+
+def test_company_submits_independent_applications_for_different_products() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    first = submit(world, browser, company, amount="300000")
+    assert submit_product(world, browser, company, "overdraft") == 303
+    listing = browser.client.get("/applications").text
+    assert str(first) in listing
+    assert listing.count("/applications/") >= 2
+
+
+def test_same_product_cannot_be_applied_for_twice() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    submit(world, browser, company, amount="300000")
+    assert submit_product(world, browser, company, "working-capital", "24") != 303
+
+
+def test_offers_page_marks_the_product_that_already_has_an_application() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    before = browser.client.get(f"/companies/{company}/offers?amount=300000&term=12").text
+    assert "подана отдельно" not in before
+    assert "уже есть заявка в работе" not in before
+    submit(world, browser, company, amount="300000")
+    after = browser.client.get(f"/companies/{company}/offers?amount=300000&term=12").text
+    assert "подана отдельно" in after
+    assert "По этому продукту уже есть заявка в работе" in after
+    assert "Выбрать и подать заявку" in after
+
+
 def test_no_revenue_means_no_meaning_block() -> None:
     world = World()
     browser = signed_in(world)
@@ -257,13 +323,32 @@ def test_updates_mark_counts_changed_applications_and_clears_on_open() -> None:
     browser, company = onboarded(world)
     application = submit(world, browser, company)
     assert browser.client.get(f"/applications/{application}").status_code == 200
-    assert 'data-count="0"' in browser.client.get("/updates").text
+    quiet = browser.client.get("/updates").text
+    assert 'data-count="0"' in quiet
+    assert 'class="bell"' in quiet
+    assert "bell-badge" not in quiet
     world.decide_in_background()
     changed = browser.client.get("/updates").text
     assert 'data-count="1"' in changed
-    assert "Есть обновления: 1" in changed
+    assert "bell-badge" in changed
+    assert "Есть обновления по заявкам: 1" in changed
     browser.client.get(f"/applications/{application}")
     assert 'data-count="0"' in browser.client.get("/updates").text
+
+
+def test_updated_application_is_marked_in_the_list_until_opened() -> None:
+    world = World()
+    browser, company = onboarded(world)
+    application = submit(world, browser, company)
+    assert browser.client.get(f"/applications/{application}").status_code == 200
+    assert "is-fresh" not in browser.client.get("/applications").text
+    world.decide_in_background()
+    for path in ("/applications", "/cabinet"):
+        page = browser.client.get(path).text
+        assert "is-fresh" in page
+        assert "Обновлено" in page
+    browser.client.get(f"/applications/{application}")
+    assert "is-fresh" not in browser.client.get("/applications").text
 
 
 def test_taking_into_work_does_not_raise_the_updates_mark() -> None:
@@ -381,11 +466,12 @@ def test_loading_registry_shows_placeholder_of_the_same_shape() -> None:
     assert 'aria-busy="true"' in page
 
 
-def test_hints_switch_exists_only_in_demo_mode() -> None:
-    shown = World(ops=OpsConfig(demo_tools=True))
-    hidden = World(ops=OpsConfig(demo_tools=False))
-    assert "data-hints-toggle" in signed_in(shown).client.get("/cabinet").text
-    assert "data-hints-toggle" not in signed_in(hidden).client.get("/cabinet").text
+def test_demo_mode_draws_no_hint_frames() -> None:
+    shown = signed_in(World(ops=OpsConfig(demo_tools=True))).client.get("/cabinet").text
+    assert "show-hints" not in shown
+    css = (Path(__file__).parents[1] / "src/app/web/static/app.css").read_text()
+    assert "show-hints" not in css
+    assert "dashed var(--amber)" not in css
 
 
 def test_styles_respect_reduced_motion() -> None:
@@ -393,23 +479,19 @@ def test_styles_respect_reduced_motion() -> None:
     assert "prefers-reduced-motion: reduce" in css
 
 
-def test_hint_marks_are_on_every_place_from_the_list() -> None:
+def test_no_page_carries_hint_marks() -> None:
     world = World()
     applicant, company = onboarded(world)
     first, _second = two_waiting(world)
     officer = staff_browser(world, UserRole.CREDIT_OFFICER, "hints@example.ru")
-    card = officer.client.get(f"/bank/applications/{first}").text
-    system = officer.client.get("/bank/system").text
-    assert 'data-hint="decision"' in card
-    assert 'data-hint="trace"' in card
-    assert 'data-hint="system"' in system
-    client = client_page(world, first, "client0@example.ru")
-    assert 'data-hint="history"' in client
-    offers = f"/companies/{company}/offers"
-    unsuitable = applicant.client.get(f"{offers}?amount=5000000&term=6").text
-    assert 'data-hint="plan"' in unsuitable
-    suitable = applicant.client.get(f"{offers}?amount=1000000&term=24").text
-    assert 'data-hint="meaning"' in suitable
+    pages = [
+        officer.client.get(f"/bank/applications/{first}").text,
+        officer.client.get("/bank/system").text,
+        client_page(world, first, "client0@example.ru"),
+        applicant.client.get(f"/companies/{company}/offers?amount=5000000&term=6").text,
+        applicant.client.get(f"/companies/{company}/offers?amount=1000000&term=24").text,
+    ]
+    assert all("data-hint" not in page for page in pages)
 
 
 def test_application_page_shows_what_the_terms_mean_for_the_business() -> None:
@@ -597,7 +679,7 @@ def test_brand_is_gamma_bank_on_every_kind_of_page() -> None:
     for path in ("/login", "/cabinet", "/legal", "/support"):
         page = browser.client.get(path).text
         assert "Гамма Банк" in page
-        assert 'brand-mark" aria-hidden="true">γ' in page
+        assert 'class="brand-mark"' in page
         header = page.split("</header>", 1)[0]
         assert "Альфа Шанс" not in header
 

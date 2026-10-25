@@ -3,7 +3,7 @@
 {% block content %}
 {% set a = card.application %}
 <section>
-  <p class="small"><a href="/bank/applications">← Очередь заявок</a> · <a href="/bank/applications/{{ a.id }}/trace" data-hint="trace" data-hint-text="Путь заявки: переходы, запросы к источникам, номера запросов">Путь заявки</a></p>
+  <p class="small crumbs"><a href="/bank/applications">← Очередь заявок</a> · <a href="/bank/applications/{{ a.id }}/trace">Путь заявки</a></p>
   <h1>{{ card.title }}</h1>
   <p class="muted small">ИНН {{ card.company.inn.value }} · подана {{ a.created_at|datetime_ru }}{% if card.client %} · заявитель {{ card.client.name.full }}, {{ card.client.email.value }}{% endif %}</p>
   {% if card.decided_label %}<p><span class="badge muted">{{ card.decided_label }}</span></p>{% endif %}
@@ -37,12 +37,26 @@
   {% else %}
     <p class="small muted">Автоматических решений нет: каждую заявку рассматривает специалист. Оценка риска помогает, но не решает за вас.</p>
   {% endif %}
-  <p class="small">Среднемесячная выручка: {{ card.monthly_revenue|money }}{% if card.payment_share is not none %}; платёж — {{ card.payment_share|percent }} выручки{% endif %}.</p>
+  <p class="small">Среднемесячная выручка: {{ card.monthly_revenue|money }}{% if card.payment_share is not none %}; платёж {{ card.payment_share|percent }} выручки{% endif %}.</p>
 </section>
 </div>
 
+{% if card.assessment %}{% set m = card.assessment %}
+<section class="card model-assessment">
+  <h2>Оценка модели (прототип)</h2>
+  <p class="small muted">Модель {{ m.model_version }}, обучена на синтетических данных. Это справка: решение, статус заявки и вероятность, которую видит клиент, она не меняет.</p>
+  <p>Вероятность одобрения <strong>{{ m.approval }}%</strong>{% if m.rule_blocks_auto %}, с учётом правила третьего кредита <strong>{{ m.approval_with_rule }}%</strong>{% endif %}. Вероятность возврата <strong>{{ m.repayment }}%</strong>.</p>
+  {% if m.flags %}
+    <p class="small"><strong>Красные флаги:</strong></p>
+    <ul class="small">{% for flag in m.flags %}<li>{{ flag.message }}: {{ flag.observed }} (порог: {{ flag.threshold }})</li>{% endfor %}</ul>
+  {% else %}
+    <p class="small muted">Красных флагов нет.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if card.opinion %}{% set op = card.opinion %}{% set titles = dict(card.opinion_titles) %}
-<section class="card opinion" data-hint="opinion" data-hint-text="Второе мнение: похожие заявки, противоречия и совет">
+<section class="card opinion">
   <div class="opinion-head">
     <span class="opinion-ico" aria-hidden="true"><svg class="icon"><use href="#i-scale"/></svg></span>
     <div><h2>Второе мнение</h2><p class="small muted">По похожим заявкам банка и данным заявки. Совет не обязателен: решение за вами.</p></div>
@@ -82,10 +96,10 @@
 </section>
 {% endif %}
 
-<section class="card how-decided" data-hint="decision" data-hint-text="Как получено решение: правила по шагам и воспроизведение">
+<section class="card how-decided">
   <h2>Как получено решение</h2>
   {% if card.extended and card.rules %}
-    <p class="small muted">Версия правил: <code>{{ card.rules_version }}</code>{% if card.auto_event and card.auto_event.rules_version and card.auto_event.rules_version != card.rules_version %} · решение записано по версии <code>{{ card.auto_event.rules_version }}</code>{% endif %}. Входные данные — из снимка заявки ниже.</p>
+    <p class="small muted">Версия правил: <code>{{ card.rules_version }}</code>{% if card.auto_event and card.auto_event.rules_version and card.auto_event.rules_version != card.rules_version %} · решение записано по версии <code>{{ card.auto_event.rules_version }}</code>{% endif %}. Входные данные взяты из снимка заявки ниже.</p>
     <div class="table-scroll">
       <table class="rules">
         <thead><tr><th>Правило</th><th>Значение</th><th>Порог</th><th>Итог</th></tr></thead>
@@ -107,7 +121,7 @@
       <div id="replay-result" aria-live="polite"></div>
     {% endif %}
   {% else %}
-    <p class="small">Оценка риска {{ a.risk_points }} из 100 — справка для специалиста. Автоматических решений в этом режиме нет: решение принимает специалист.</p>
+    <p class="small">Оценка риска {{ a.risk_points }} из 100, справка для специалиста. Автоматических решений в этом режиме нет: решение принимает специалист.</p>
   {% endif %}
 </section>
 

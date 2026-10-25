@@ -1,0 +1,6 @@
+# Скрипты запуска должны иметь правильные переводы строк на любой системе:
+# bash не запускает файлы с CRLF, а Windows не любит LF в .bat.
+*.sh text eol=lf
+*.command text eol=lf
+Makefile text eol=lf
+*.bat text eol=crlf

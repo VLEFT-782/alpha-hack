@@ -62,7 +62,7 @@
 | api:POST-companies-id-confirm | `POST /api/v1/companies/{id}/confirm` | клиент | | досье | 409 реестр ещё не ответил |
 | api:PUT-companies-id-details | `PUT /api/v1/companies/{id}/details` | клиент | роль, город, сотрудники, налоговая система | досье | 422 |
 | api:POST-companies-id-bureau-consent | `POST /api/v1/companies/{id}/bureau-consent` | клиент, владелец | `decision`: `give`, `decline`, `revoke` | досье | 409 компания не подтверждена или не владелец |
-| api:PUT-companies-id-finance | `PUT /api/v1/companies/{id}/finance` | клиент | выручка, налоговый долг, кредиты, платежи, остаток | досье | 422 |
+| api:PUT-companies-id-finance | `PUT /api/v1/companies/{id}/finance` | клиент | выручка, налоговый долг, кредиты, платежи, остаток; необязательно: расходы, число кредитов, резерв, доли клиента, поставщика и импорта ([модель оценки](../features/neural-scoring/spec.md)) | досье | 422 |
 | api:GET-companies-id-offers | `GET /api/v1/companies/{id}/offers?amount=&term_months=` | клиент | сумма и срок (по умолчанию 1 млн ₽ на 24 мес.) | оценка риска с причинами, продукты с вердиктом, ставкой, платежом, `provisional` | 409 нет финансов или компания закрыта |
 | api:POST-companies-id-applications | `POST /api/v1/companies/{id}/applications` | клиент, владелец | продукт, сумма, срок; заголовок `Idempotency-Key` | 201 заявка, 200 при повторе | 409 с `reasons` |
 | api:GET-applications | `GET /api/v1/applications` | клиент | | заявки по всем компаниям | |

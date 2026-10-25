@@ -1,0 +1,6 @@
+{% if more_url %}
+  <div class="feed-more" hx-get="{{ more_url }}" hx-trigger="revealed" hx-swap="outerHTML" aria-live="polite">
+    <span class="muted small">Загружаю ещё кредиты…</span>
+    <noscript><a class="button secondary" href="{{ more_url }}">Показать ещё</a></noscript>
+  </div>
+{% endif %}

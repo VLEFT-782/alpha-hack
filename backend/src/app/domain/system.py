@@ -97,9 +97,17 @@ class OpsConfig:
     queue_stuck: timedelta = timedelta(minutes=5)
     submissions_per_minute: int = 10
     messages_per_minute: int = 30
+    requests_per_minute: int = 1200
+    login_per_minute: int = 20
+    register_per_minute: int = 5
+    lookup_per_minute: int = 15
     support_presence: timedelta = timedelta(minutes=2)
     demo_tools: bool = False
 
     def __post_init__(self) -> None:
         require(self.submissions_per_minute > 0, "Лимит подач положителен")
         require(self.messages_per_minute > 0, "Лимит сообщений положителен")
+        require(self.requests_per_minute > 0, "Общий лимит запросов положителен")
+        require(self.login_per_minute > 0, "Лимит входов положителен")
+        require(self.register_per_minute > 0, "Лимит регистраций положителен")
+        require(self.lookup_per_minute > 0, "Лимит запросов по ИНН и выписке положителен")

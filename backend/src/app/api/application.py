@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.adapters.market_live import LiveMarket
 from app.api import bank_api, client_api
 from app.application.system import system_state
 from app.application.worker import BackgroundWorker
@@ -24,6 +25,7 @@ from app.observability.metrics import Metrics
 from app.settings import load_database_settings
 from app.storage.readiness import PostgresReadinessProbe, ReadinessProbe
 from app.web.deps import WebDeps
+from app.web.limits import request_limiter
 from app.web.setup import mount_web
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,7 @@ class WebModule:
     deps: WebDeps
     worker: BackgroundWorker | None = None
     seed: Callable[[], None] | None = None
+    market: LiveMarket | None = None
 
 
 def _start(web: WebModule) -> None:
@@ -67,6 +70,8 @@ def _start(web: WebModule) -> None:
             logger.warning("Начальные данные не созданы: база пока недоступна")
     if web.worker is not None:
         web.worker.start()
+    if web.market is not None:
+        web.market.start()
 
 
 def create_app(
@@ -83,6 +88,8 @@ def create_app(
         finally:
             if web is not None and web.worker is not None:
                 web.worker.stop()
+            if web is not None and web.market is not None:
+                web.market.stop()
             probe.close()
 
     app = FastAPI(
@@ -94,6 +101,8 @@ def create_app(
         redoc_url=None,
     )
 
+    if web is not None and web.deps.rt.limiter is not None:
+        app.add_middleware(BaseHTTPMiddleware, dispatch=request_limiter(web.deps.rt))
     observer = Observer(metrics=metrics, logs=BUFFER)
     app.state.observer = observer
     app.add_middleware(BaseHTTPMiddleware, dispatch=request_observer(observer))

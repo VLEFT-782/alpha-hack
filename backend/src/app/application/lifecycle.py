@@ -286,10 +286,18 @@ def watchdog(rt: WorkerRuntime) -> int:
     return handed
 
 
+def _drain(step: Callable[[WorkerRuntime], bool], rt: WorkerRuntime) -> int:
+    """Выполняет шаг, пока есть работа, но не больше `BATCH_SIZE` раз за такт: пустой опрос один."""
+    done = 0
+    while done < BATCH_SIZE and step(rt):
+        done += 1
+    return done
+
+
 def process_applications(rt: WorkerRuntime) -> int:
     """Фоновый шаг: решение по новым заявкам и выдача по подписанным. Возвращает число переходов."""
-    decided = sum(1 for _ in range(BATCH_SIZE) if _decide_next(rt))
-    paid = sum(1 for _ in range(BATCH_SIZE) if _disburse_next(rt))
+    decided = _drain(_decide_next, rt)
+    paid = _drain(_disburse_next, rt)
     return decided + paid + watchdog(rt)
 
 
@@ -329,14 +337,6 @@ def _client_after(application: Application, move: ClientMove, now: datetime) -> 
 
 
 OFFER_CLOSED = "Предложение банка уже закрыто: условия приняты, отклонены или не предлагались"
-OTHER_OPEN_APPLICATION = "По компании уже есть другая заявка в работе: завершите или отзовите её"
-
-
-def _client_move(rt: Runtime, user: User, application_id: UUID, move: ClientMove) -> MoveResult:
-    try:
-        return _client_move_in_transaction(rt, user, application_id, move)
-    except DuplicateError:
-        return Refused(reason=OTHER_OPEN_APPLICATION)
 
 
 def _early_result(
@@ -349,6 +349,18 @@ def _early_result(
     if not allowed or not is_open(application.status, extended=rt.extended_process):
         return Refused(reason="Сейчас это действие недоступно")
     return None
+
+
+OTHER_OPEN_APPLICATION = (
+    "По этому продукту уже есть другая заявка в работе: завершите или отзовите её"
+)
+
+
+def _client_move(rt: Runtime, user: User, application_id: UUID, move: ClientMove) -> MoveResult:
+    try:
+        return _client_move_in_transaction(rt, user, application_id, move)
+    except DuplicateError:
+        return Refused(reason=OTHER_OPEN_APPLICATION)
 
 
 def _client_move_in_transaction(

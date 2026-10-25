@@ -42,14 +42,16 @@ def _verified(code: FactCode, value: str | int, source: SourceKind) -> FactDraft
 
 def registry_drafts(record: RegistryRecord) -> tuple[FactDraft, ...]:
     source = SourceKind.REGISTRY
-    return (
-        _verified(FactCode.LEGAL_NAME, record.legal_name, source),
-        _verified(FactCode.REGISTRY_STATUS, record.status, source),
-        _verified(FactCode.REGISTRATION_DATE, record.registration_date.isoformat(), source),
-        _verified(FactCode.MAIN_OKVED, record.main_okved, source),
-        _verified(FactCode.LEGAL_ADDRESS_CITY, record.city, source),
-        _verified(FactCode.REGISTRY_HEAD_NAME, record.head_name, source),
+    values = (
+        (FactCode.LEGAL_NAME, record.legal_name),
+        (FactCode.REGISTRY_STATUS, record.status),
+        (FactCode.REGISTRATION_DATE, record.registration_date.isoformat()),
+        (FactCode.MAIN_OKVED, record.main_okved),
+        (FactCode.LEGAL_ADDRESS_CITY, record.city),
+        (FactCode.REGISTRY_HEAD_NAME, record.head_name),
     )
+    # Публичный поиск ФНС не отдаёт ОКВЭД: пустое значение факта не создаёт.
+    return tuple(_verified(code, value, source) for code, value in values if value)
 
 
 def bureau_drafts(record: BureauRecord) -> tuple[FactDraft, ...]:

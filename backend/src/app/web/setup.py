@@ -5,6 +5,7 @@ from fastapi.exceptions import HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.types import Scope
 
 from app.application.accounts import AuthContext, find_auth
 from app.domain.base import InvariantError
@@ -23,12 +24,32 @@ from app.web.render import STATIC_DIR, page_context, render
 
 HX_REQUEST = "HX-Request"
 API_PREFIX = "/api/"
+CSP = "; ".join(
+    (
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self'",
+        "connect-src 'self' blob:",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+    )
+)
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "same-origin",
-    "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    "Content-Security-Policy": CSP,
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
 }
+HSTS = "max-age=31536000; includeSubDomains"
+NO_STORE = "no-store"
+STATIC_PREFIX = "/static/"
 ERROR_TITLES = MappingProxyType(
     {
         status.HTTP_403_FORBIDDEN: "Действие недоступно",
@@ -38,6 +59,8 @@ ERROR_TITLES = MappingProxyType(
     }
 )
 MAX_BODY_BYTES = 11 * 1024 * 1024
+STATIC_CACHE = "public, max-age=86400"
+STATIC_CACHE_VERSIONED = "public, max-age=31536000, immutable"
 
 
 def _login_required(request: Request, _error: Exception) -> Response:
@@ -132,14 +155,32 @@ async def _security_headers(request: Request, call_next: RequestResponseEndpoint
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
+    # Страницы и ответы API с личными данными не кешируются; у статики свой заголовок.
+    if not request.url.path.startswith(STATIC_PREFIX):
+        response.headers.setdefault("Cache-Control", NO_STORE)
+    if request.app.state.web.cookie_secure:
+        response.headers.setdefault("Strict-Transport-Security", HSTS)
     return response
+
+
+class CachedStatic(StaticFiles):
+    """Статика с кеш-заголовками: файл с меткой версии (?v=) не меняется, остальное живёт сутки."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code == status.HTTP_200_OK:
+            versioned = b"v=" in scope.get("query_string", b"")
+            response.headers["Cache-Control"] = (
+                STATIC_CACHE_VERSIONED if versioned else STATIC_CACHE
+            )
+        return response
 
 
 def mount_web(app: FastAPI, deps: WebDeps) -> None:
     """Подключает страницы кабинета к приложению."""
     app.state.web = deps
     app.add_middleware(BaseHTTPMiddleware, dispatch=_security_headers)
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", CachedStatic(directory=STATIC_DIR), name="static")
     app.include_router(auth_routes.router)
     app.include_router(company_routes.router)
     app.include_router(offer_routes.router)

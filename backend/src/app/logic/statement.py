@@ -383,7 +383,7 @@ def sample_statement(inn: str, today: date) -> bytes:
     header = [
         HEADER,
         "ВерсияФормата=1.02",
-        "Кодировка=Windows",
+        "Кодировка=UTF-8",
         "Отправитель=Гамма Банк · Бизнес (пример)",
         f"ДатаСоздания={stamp_end}",
         f"ДатаНачала={stamp_start}",
@@ -398,4 +398,4 @@ def sample_statement(inn: str, today: date) -> bytes:
     body = [
         text for number, line in enumerate(operations, 1) for text in _sample_document(number, line)
     ]
-    return "\r\n".join([*header, *body, "КонецФайла", ""]).encode("cp1251")
+    return "\r\n".join([*header, *body, "КонецФайла", ""]).encode("utf-8")

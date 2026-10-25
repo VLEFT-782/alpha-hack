@@ -21,7 +21,7 @@ from app.logic.formatting import format_money
 from app.ports.repositories import DuplicateError
 
 NOT_ALLOWED_NOW = "Подать заявку сейчас нельзя"
-OPEN_APPLICATION = "По компании уже есть заявка в работе: дождитесь решения или отзовите её"
+OPEN_PRODUCT = "По этому продукту уже есть заявка в работе: дождитесь решения или отзовите её"
 
 
 @value_object
@@ -60,9 +60,9 @@ class Approved:
 type SubmissionResult = ApplicationCreated | ApplicationExists | SubmissionRefused | NoAccess
 
 
-def _eligibility(dossier: Dossier) -> SubmissionRefused | None:
-    if dossier.has_open_application:
-        return SubmissionRefused(reasons=(OPEN_APPLICATION,))
+def _eligibility(dossier: Dossier, product_code: str) -> SubmissionRefused | None:
+    if product_code in dossier.open_product_codes:
+        return SubmissionRefused(reasons=(OPEN_PRODUCT,))
     if dossier.membership.role is not MembershipRole.OWNER:
         return SubmissionRefused(reasons=("Подать заявку может владелец компании",))
     if not dossier.readiness.can_submit:
@@ -74,7 +74,7 @@ def _eligibility(dossier: Dossier) -> SubmissionRefused | None:
 def _check(
     rt: Runtime, dossier: Dossier, submission: SubmissionRequest
 ) -> Approved | SubmissionRefused:
-    refusal = _eligibility(dossier)
+    refusal = _eligibility(dossier, submission.product_code)
     if refusal is not None:
         return refusal
     view = calculate_offers(rt.products, dossier, submission.need, rt.clock.now().date())
@@ -166,7 +166,7 @@ def _create(
         with rt.storage.transaction() as repos:
             existing = repos.applications.find_by_key(submission.company_id, submission.request_key)
         if existing is None:
-            return SubmissionRefused(reasons=(OPEN_APPLICATION,))
+            return SubmissionRefused(reasons=(OPEN_PRODUCT,))
         return ApplicationExists(application=existing)
     return ApplicationCreated(application=application)
 

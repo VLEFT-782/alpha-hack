@@ -67,7 +67,7 @@ def test_largest_amount_fits_the_payment_limit_and_one_step_more_does_not() -> N
 def test_no_fitting_amount_when_even_the_minimum_does_not_fit() -> None:
     inv = product("investment")
     assert (
-        largest_fitting_amount(inv, annual_rate(inv, GOOD), TermMonths(value=12), Decimal(100_000))
+        largest_fitting_amount(inv, annual_rate(inv, GOOD), TermMonths(value=12), Decimal(30_000))
         is None
     )
 
@@ -94,7 +94,7 @@ def test_payment_too_large_gives_amount_step_with_link_target() -> None:
 
 
 def test_only_longer_term_fits_gives_term_step() -> None:
-    low_revenue = Decimal(100_000)
+    low_revenue = Decimal(30_000)
     wanted = need(500_000, 12)
     verdict, verdicts = unsuitable_for("investment", wanted, low_revenue)
     steps = offers_plan(verdict, verdicts, wanted, GOOD, low_revenue)

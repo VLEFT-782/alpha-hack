@@ -30,7 +30,9 @@ from app.application.forms import (
 from app.application.lifecycle import process_applications
 from app.application.runtime import Runtime, WorkerRuntime
 from app.application.sources import process_due_requests
+from app.catalog.market import StaticMarket, load_market, market_products
 from app.catalog.products import load_products
+from app.catalog.risk_model import load_risk_model
 from app.domain.credit import Application, NeedRequest
 from app.domain.dossier import User, UserRole
 from app.domain.identity import (
@@ -125,6 +127,7 @@ class World:
         extended_process: bool = True,
         ops: OpsConfig | None = None,
         ai: AiModel | None = None,
+        with_market: bool = False,
     ) -> None:
         if storage is None:
             self._fake: FakeStorage | None = FakeStorage()
@@ -144,7 +147,8 @@ class World:
             hasher=FakeHasher(),
             clock=self.clock,
             ids=self.ids,
-            products=load_products(),
+            own_products=load_products(),
+            market=StaticMarket(market_products(load_market())) if with_market else None,
             extended_process=extended_process,
             ops=settings,
             monitor=self.monitor,
@@ -152,6 +156,7 @@ class World:
             limiter=SlidingWindowLimiter(),
             presence=PresenceBoard(),
             ai=ai,
+            risk_model=load_risk_model(),
         )
         self.worker = WorkerRuntime(
             storage=self.storage,
@@ -159,7 +164,8 @@ class World:
             bureau=self.bureau,
             clock=self.clock,
             ids=self.ids,
-            products=self.rt.products,
+            own_products=self.rt.own_products,
+            market=self.rt.market,
             extended_process=extended_process,
             ops=settings,
             monitor=self.monitor,
