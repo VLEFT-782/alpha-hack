@@ -678,7 +678,7 @@ def test_brand_is_gamma_bank_on_every_kind_of_page() -> None:
     browser, _company = onboarded(world)
     for path in ("/login", "/cabinet", "/legal", "/support"):
         page = browser.client.get(path).text
-        assert "Гамма Банк" in page
+        assert "Гамма кредитование" in page
         assert 'class="brand-mark"' in page
         header = page.split("</header>", 1)[0]
         assert "Альфа Шанс" not in header

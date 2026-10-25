@@ -89,6 +89,11 @@
     window.addEventListener("scroll", update, { passive: true });
     update();
   }
+  // Фильтры и «Что если» на телефоне свёрнуты, чтобы кредиты были видны сразу; на широком экране раскрыты.
+  function setupFolds() {
+    if (!window.matchMedia || !window.matchMedia("(max-width: 720px)").matches) { return; }
+    document.querySelectorAll("details[data-fold]").forEach(function (fold) { fold.open = false; });
+  }
   function setupRanges() {
     document.querySelectorAll('input[type="range"]').forEach(function (input) {
       paintRange(input);
@@ -504,7 +509,7 @@
   function pageReady() {
     rememberTitle();
     seenBefore = readSeen();
-    refresh(); setupRanges(); setupToTop(); revealPasswords(); setupDemoLogin(); setupComposer(); setupDraft(); scrollChatToEnd();
+    refresh(); setupRanges(); setupFolds(); setupToTop(); revealPasswords(); setupDemoLogin(); setupComposer(); setupDraft(); scrollChatToEnd();
   }
   document.addEventListener("htmx:afterSwap", function (event) {
     if (event.detail.boosted) { return; }

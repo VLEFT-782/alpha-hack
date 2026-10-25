@@ -59,11 +59,10 @@ def plain(html: str) -> str:
     return re.sub(r"[  ]", " ", html)
 
 
-def test_market_catalog_has_many_real_programs_of_many_banks() -> None:
+def test_market_catalog_has_real_programs_of_alfa_bank_only() -> None:
     offers = load_market()
-    assert len(offers) >= 12
-    assert len({o.bank for o in offers}) >= 6
-    assert {"Сбербанк", "Т-Банк"} <= {o.bank for o in offers}
+    assert len(offers) >= 4
+    assert {o.bank for o in offers} == {"Альфа-Банк"}
     for offer in offers:
         assert offer.source_url.startswith("https://")
         assert isinstance(offer.checked_on, date)
@@ -152,8 +151,8 @@ def page(world: World, **query: str) -> str:
 def test_all_banks_are_in_one_basket_without_a_separate_section() -> None:
     html = page(World(with_market=True), amount="1000000", term="24")
     assert "Предложения других банков" not in html
-    assert "Предоставляет: <strong>Сбербанк</strong>" in html
-    assert "Предоставляет: <strong>Гамма Банк</strong>" in html
+    assert "Предоставляет: <strong>Альфа-Банк</strong>" in html
+    assert "Предоставляет: <strong>Гамма кредитование</strong>" in html
     assert "Условия кредитов банков реальные" in html
     assert "смоделированы" in html
 
@@ -222,7 +221,7 @@ def test_application_to_another_bank_goes_through_the_same_simulated_pipeline() 
 def test_application_to_another_bank_shows_the_bank_in_the_application_and_the_contract() -> None:
     world = World(with_market=True)
     browser, company = finished_path(world)
-    code = next(p.code for p in world.rt.products if p.partner and p.bank == "Сбербанк")
+    code = next(p.code for p in world.rt.products if p.partner and p.bank == "Альфа-Банк")
     offers = f"/companies/{company}/offers"
     response = browser.client.post(
         f"/companies/{company}/applications",
@@ -238,7 +237,7 @@ def test_application_to_another_bank_shows_the_bank_in_the_application_and_the_c
     application = UUID(browser.location(response).rsplit("/", 1)[1])
     world.decide_in_background()
     html = plain(browser.client.get(f"/applications/{application}").text)
-    assert "Сбербанк:" in html
+    assert "Альфа-Банк:" in html
 
 
 def test_default_world_keeps_only_the_banks_own_products() -> None:

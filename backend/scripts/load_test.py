@@ -104,7 +104,7 @@ def pick(session: Session) -> tuple[str, str]:
     query = f"amount={amount}&term={random.choice((6, 12, 24, 36, 60))}&sort={sort}"
     if low:
         query += f"&amount_from={low}&term_from=12"
-    extra = random.choice(("", "&fit=suitable", "&bank=Сбербанк", "&max_rate=15", "&instant=1"))
+    extra = random.choice(("", "&fit=suitable", "&bank=Альфа-Банк", "&max_rate=15", "&instant=1"))
     actions = (
         (30, ("кабинет", "/cabinet")),
         (15, ("компания", company)),

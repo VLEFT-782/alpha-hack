@@ -52,7 +52,7 @@ class Product:
     min_score: int
     auto_approve_limit: Money
     weight: int = 1
-    bank: str = "Гамма Банк"
+    bank: str = "Гамма кредитование"
     reference: str = ""
     partner: bool = False
     source_url: str = ""

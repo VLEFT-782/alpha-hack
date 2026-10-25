@@ -11,7 +11,7 @@ from app.catalog.products import load_products, parse_catalog
 from app.web.views import OfferGuideView, PlanItem, shared_plan
 
 HTMX = {"HX-Request": "true"}
-BANK = "Гамма Банк"
+BANK = "Гамма кредитование"
 CATALOG = """
 [[products]]
 code = "x"

@@ -37,24 +37,7 @@ MAX_PAGE_BYTES: Final = 2 * 1024 * 1024
 MAX_TITLE: Final = 120
 MAX_NOTE: Final = 60
 USER_AGENT: Final = "Mozilla/5.0 (compatible; alpha-hack-prototype; open loan conditions)"
-BANKS: Final = {
-    "sberbank": "Сбербанк",
-    "tcs": "Т-Банк",
-    "alfabank": "Альфа-Банк",
-    "vtb": "ВТБ",
-    "sovcombank": "Совкомбанк",
-    "gazprombank": "Газпромбанк",
-    "uralsib": "Уралсиб",
-    "akbars": "Ак Барс Банк",
-    "rshb": "Россельхозбанк",
-    "bspb": "Банк Санкт-Петербург",
-    "pochtabank": "Почта Банк",
-    "mtsbank": "МТС Банк",
-    "domrfbank": "Банк ДОМ.РФ",
-    "zenit": "Банк Зенит",
-    "ubrr": "УБРиР",
-    "absolutbank": "Абсолют Банк",
-}
+BANKS: Final = {"alfabank": "Альфа-Банк"}
 SKIP_WORDS: Final = (
     "личные цели",
     "личных целей",

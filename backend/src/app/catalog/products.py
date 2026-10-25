@@ -17,7 +17,7 @@ def _text(raw: Mapping[str, object], key: str) -> str:
     raise InvariantError(f"Продукт: поле {key} должно быть строкой")
 
 
-DEFAULT_BANK = "Гамма Банк"
+DEFAULT_BANK = "Гамма кредитование"
 
 
 def _optional_text(raw: Mapping[str, object], key: str, default: str) -> str:
