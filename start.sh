@@ -94,6 +94,11 @@ fi
 if [ "$edge_mode" = "1" ]; then
   export TRUSTED_PROXIES='*'
   export COMPOSE_PROFILES=edge
+  if command -v id >/dev/null 2>&1; then
+    HOST_UID="$(id -u)"
+    HOST_GID="$(id -g)"
+    export HOST_UID HOST_GID
+  fi
 fi
 
 say() { printf '%s\n' "$*"; }
@@ -256,6 +261,7 @@ do_start() {
         fail "порт ${edge_port} уже занят другой программой. Освободите его или задайте другой: ${edge_name}=$((edge_port + 1)) ./start.sh --edge"
       fi
     done
+    # Каталог создаёт пользователь, а не Docker: сертификат принадлежит запустившему скрипт и удаляется без sudo.
     mkdir -p deploy/certs
   fi
   say "Запускаю проект (первый раз соберёт образы, это займёт несколько минут)..."

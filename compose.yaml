@@ -90,6 +90,9 @@ services:
     image: postgres:17.11
     profiles: ["edge"]
     restart: "no"
+    # Файлы сертификата принадлежат пользователю, запустившему скрипт (HOST_UID и HOST_GID задают start.sh
+    # и deploy.sh): их можно удалить без sudo. Без скриптов (0:0) файлы создаёт root.
+    user: "${HOST_UID:-0}:${HOST_GID:-0}"
     entrypoint:
       - sh
       - -c
@@ -108,11 +111,11 @@ services:
         openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
           -subj "/CN=$${EDGE_SERVER_NAME}" -addext "subjectAltName=DNS:$${EDGE_SERVER_NAME}" \
           -keyout "$$dir/privkey.pem" -out "$$dir/fullchain.pem"
-        # Читает пользователь nginx (uid 101) в контейнере edge.
-        chown -R 101:101 "$$dir"
+        # Ключ читает пользователь nginx (uid 101) в контейнере edge, а владелец файла другой,
+        # поэтому права 644. Это локальный тестовый ключ на самоподписанный сертификат; ключ
+        # настоящего сертификата на сервере остаётся 600 у владельца 101 (команда deploy.sh).
         chmod 755 "$$dir"
-        chmod 600 "$$dir/privkey.pem"
-        chmod 644 "$$dir/fullchain.pem"
+        chmod 644 "$$dir/privkey.pem" "$$dir/fullchain.pem"
     environment:
       EDGE_SERVER_NAME: ${EDGE_SERVER_NAME:-localhost}
     volumes:

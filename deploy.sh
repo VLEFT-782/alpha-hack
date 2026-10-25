@@ -134,6 +134,12 @@ with_server_values() {
     export APP_BIND=127.0.0.1 EDGE_HTTP_PORT=80 EDGE_HTTPS_PORT=443 COMPOSE_PROFILES=edge
     # Пустой порт в адресе перенаправления: стандартный 443 в адресе не пишется.
     export EDGE_URL_PORT=
+    # Самоподписанный сертификат создаётся от имени запустившего пользователя (удаляется без sudo).
+    if command -v id >/dev/null 2>&1; then
+      HOST_UID="$(id -u)"
+      HOST_GID="$(id -g)"
+      export HOST_UID HOST_GID
+    fi
     export EDGE_SERVER_NAME="${domain:-localhost}"
     if [ "$open_registration" = "1" ]; then export REGISTRATION_OPEN=1; fi
     if [ "$no_demo" = "1" ]; then export SEED_DEMO=0 DEMO_TOOLS=0; fi
@@ -156,6 +162,7 @@ print_certbot_help() {
   mkdir -p deploy/certs/${domain}
   sudo cp -L /etc/letsencrypt/live/${domain}/fullchain.pem /etc/letsencrypt/live/${domain}/privkey.pem deploy/certs/${domain}/
   sudo chown -R 101:101 deploy/certs/${domain}
+  sudo chmod 600 deploy/certs/${domain}/privkey.pem
 
 Продление повторяет эти команды. Затем снова: ./deploy.sh ${domain}
 
@@ -220,7 +227,7 @@ TEXT
   fi
   if [ "$certificate_created" = "1" ]; then
     say "  Сертификат: самоподписанный, создан сейчас в deploy/certs/${domain}. Браузер предупредит о нём, продолжите вручную."
-    say "  Перевыпустить: sudo rm -r deploy/certs/${domain} и снова ./deploy.sh ${domain} --self-signed"
+    say "  Перевыпустить: rm -r deploy/certs/${domain} и снова ./deploy.sh ${domain} --self-signed"
   else
     say "  Сертификат из deploy/certs/${domain}"
   fi
