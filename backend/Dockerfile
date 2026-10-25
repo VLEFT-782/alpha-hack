@@ -11,4 +11,4 @@ COPY --from=build /app/.venv /app/.venv
 COPY src ./src
 USER 10001:10001
 EXPOSE 8000
-CMD ["sh", "-c", "python -m app.storage.migrate && exec uvicorn app.api.application:build_app --factory --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "python -m app.storage.migrate && exec uvicorn app.api.application:build_app --factory --host 0.0.0.0 --port 8000 --no-server-header --limit-concurrency 400 --timeout-keep-alive 10 --backlog 2048"]
