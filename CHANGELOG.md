@@ -7,6 +7,9 @@
 ### Добавлено
 - Запуск как на сервере: nginx с HTTPS (`./start.sh --edge`) и сценарий `./deploy.sh <домен>`; доверенный прокси `TRUSTED_PROXIES`, закрытая регистрация `REGISTRATION_OPEN` ([ADR-0029](docs/decisions/0029-edge-proxy-and-public-mode.md)).
 - CI: проверки бэкенда с тестами на PostgreSQL, сводка тестов на странице запуска, проверка запуска в Docker.
+- Страница `/docs` с интерактивной документацией API (Swagger UI из репозитория, без интернета) ([ADR-0030](docs/decisions/0030-swagger-ui-vendored.md)).
+- Команды `./start.sh backup` и `./start.sh restore` (и в `deploy.sh`): копия базы в файл и восстановление с проверкой файла и подтверждением; раздел «Эксплуатация» в `docs/architecture/operations.md`.
+- Покрытие кода тестами в сводке CI ([ADR-0031](docs/decisions/0031-test-coverage-report.md)); скриншоты интерфейса в README.
 - `CONTRIBUTING.md`, `SECURITY.md`, страница «Где что искать» в `docs/architecture`, `docs/architecture/operations.md`.
 
 ### Изменено
