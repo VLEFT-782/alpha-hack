@@ -131,6 +131,8 @@ stateDiagram-v2
 | `./start.sh logs` | Журнал сервера |
 | `./start.sh status` | Что запущено и готов ли сервер |
 | `./start.sh open` | Открывает сайт в браузере |
+| `./start.sh backup [файл]` | Сохраняет копию базы в `deploy/backups/alpha-ДАТА.dump` (или в указанный файл; права 600) |
+| `./start.sh restore <файл> [--yes]` | Заменяет данные базы копией: текущие стираются, спросит «да»; подробности: [операции](docs/architecture/operations.md#резервные-копии-и-восстановление) |
 | `./start.sh test` | Тесты бэкенда (нужен Python 3.12 и uv, см. «Для разработчика») |
 | `./start.sh help` | Справка |
 
@@ -336,7 +338,7 @@ uv run uvicorn app.api.application:build_app --factory --app-dir src
 | [overview.md](docs/architecture/overview.md) | Компоненты, слои кода, путь заявки, развёртывание, безопасность (REQ-DOC-001) |
 | [state-machine.md](docs/architecture/state-machine.md) | Состояния заявки и переходы (REQ-DOC-005) |
 | [data-model.md](docs/architecture/data-model.md) | Сущности и связи (REQ-DOC-006) |
-| [api.md](docs/architecture/api.md), [openapi.json](docs/architecture/openapi.json), [коллекция Postman](docs/architecture/postman_collection.json) | Описание API, контракт, запросы (REQ-DOC-002, 003, 004) |
+| [api.md](docs/architecture/api.md), [openapi.json](docs/architecture/openapi.json), [коллекция Postman](docs/architecture/postman_collection.json), `/docs` на запущенном сервере | Описание API, контракт, запросы, интерактивная документация Swagger UI (`http://localhost:18000/docs`, кнопка Authorize принимает токен из `POST /api/v1/auth/login`) (REQ-DOC-002, 003, 004) |
 | [test-scenarios.md](docs/architecture/test-scenarios.md) | Сценарии проверки (REQ-DOC-007) |
 | [scoring.md](docs/architecture/scoring.md) | Оценка риска, условия продуктов, правила решения, вероятность |
 | [deployment.md](docs/architecture/deployment.md), [operations.md](docs/architecture/operations.md) | Развёртывание, нагрузка, масштабирование, безопасность |

@@ -19,7 +19,7 @@
 | Развёртывание, nginx, HTTPS | [deployment.md](deployment.md) |
 | Нагрузка, масштабирование, безопасность | [operations.md](operations.md) |
 | Наблюдаемость: журнал, метрики, сбои | [observability.md](observability.md) |
-| **Контракт API**: описание, схема OpenAPI, коллекция запросов | [api.md](api.md), [openapi.json](openapi.json), [postman_collection.json](postman_collection.json) |
+| **Контракт API**: описание, схема OpenAPI, коллекция запросов, интерактивная страница `/docs` на запущенном сервере | [api.md](api.md), [openapi.json](openapi.json), [postman_collection.json](postman_collection.json) |
 | Экраны клиента и банка | [screens.md](screens.md) |
 | Как пройти и проверить руками | [test-scenarios.md](test-scenarios.md) |
 | Почему так решили | [../decisions/](../decisions/) |
