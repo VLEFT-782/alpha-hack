@@ -6,7 +6,7 @@ from app.domain.base import value_object
 from app.domain.credit import NeedRequest, OfferVerdict, Product, RiskScore
 from app.domain.money import Money, TermMonths
 from app.logic.capacity import CapacityUse, credit_capacity
-from app.logic.offers import evaluate_offers
+from app.logic.range_offers import evaluate_range
 from app.logic.scoring import find_monthly_revenue, find_risk
 
 DEFAULT_AMOUNT = Decimal(1_000_000)
@@ -69,5 +69,5 @@ def calculate_offers(
     if score is None or monthly_revenue is None or not dossier.readiness.offers_available:
         return OffersUnavailable(dossier=dossier)
     capacity = CapacityUse(capacity=credit_capacity(score.points), used=dossier.used_capacity)
-    verdicts = evaluate_offers(products, need, score, monthly_revenue, capacity)
+    verdicts = evaluate_range(products, need, score, monthly_revenue, capacity)
     return OffersView(dossier=dossier, score=score, need=need, verdicts=verdicts, capacity=capacity)

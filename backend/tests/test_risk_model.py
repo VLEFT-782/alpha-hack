@@ -12,7 +12,7 @@ from test_web import open_company, signed_in
 from world import World, llc_record, no_history
 
 from app.application.forms import RawFinanceForm, parse_finance
-from app.application.review import get_bank_card
+from app.application.review import BankCard, get_bank_card
 from app.catalog.risk_model import load_risk_model
 from app.domain.base import InvariantError
 from app.domain.dossier import UserRole
@@ -386,4 +386,5 @@ def test_bank_card_opens_without_the_model() -> None:
     card = get_bank_card(replace(world.rt, risk_model=None), officer, application)
     assert not hasattr(card, "assessment") or card.assessment is None
     with_model = get_bank_card(world.rt, officer, application)
+    assert isinstance(with_model, BankCard)
     assert with_model.assessment is not None

@@ -49,7 +49,7 @@ def queue_page(request: Request, deps: Deps, auth: OfficerAuth) -> HTMLResponse:
     queue = review_queue(deps.rt, auth.user)
     if isinstance(queue, Forbidden):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Раздел для кредитных специалистов")
-    titles = {product.code: product.title for product in deps.rt.products}
+    titles = {product.code: product.display_title for product in deps.rt.products}
     context = page_context(auth, queue=queue, titles=titles, extended=deps.rt.extended_process)
     return render(deps, request, "bank_queue.html", context)
 

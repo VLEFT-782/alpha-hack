@@ -3,17 +3,20 @@ REQ-FUN-014, 015, 023, REQ-QLT-019)."""
 
 from dataclasses import replace
 from decimal import Decimal
+from uuid import UUID
 
 import pytest
 from test_web import finished_path
 from world import World
 
 from app.application.applications import SubmissionRefused, SubmissionRequest, submit_application
+from app.application.runtime import Runtime
 from app.catalog.products import load_products, parse_catalog
 from app.domain.base import InvariantError
 from app.domain.credit import (
     ApplicationStatus,
     NeedRequest,
+    Product,
     RiskScore,
     Suitable,
     Unsuitable,
@@ -47,7 +50,7 @@ def test_capacity_depends_on_risk_score(points: int, capacity: int) -> None:
     assert credit_capacity(points) == capacity
 
 
-def product(code: str):
+def product(code: str) -> Product:
     return next(p for p in load_products() if p.code == code)
 
 
@@ -57,11 +60,15 @@ def test_catalog_has_market_terms_and_weights() -> None:
         product("overdraft"),
         product("investment"),
     )
-    assert (working.min_amount.amount, working.max_amount.amount) == (100_000, 5_000_000)
-    assert (working.min_term.value, working.max_term.value, working.base_rate) == (1, 36, 18)
+    assert working.min_amount.amount == 100_000
+    assert working.max_amount.amount == 5_000_000
+    assert (working.min_term.value, working.max_term.value) == (1, 36)
+    assert working.base_rate == 18
     assert overdraft.max_amount.amount == 10_000_000
-    assert (overdraft.min_term.value, overdraft.max_term.value, overdraft.base_rate) == (1, 30, 10)
-    assert (investment.min_amount.amount, investment.max_amount.amount) == (300_000, 30_000_000)
+    assert (overdraft.min_term.value, overdraft.max_term.value) == (1, 30)
+    assert overdraft.base_rate == 10
+    assert investment.min_amount.amount == 300_000
+    assert investment.max_amount.amount == 30_000_000
     assert (investment.min_term.value, investment.max_term.value) == (12, 60)
     assert investment.base_rate == 14
     assert (overdraft.weight, working.weight, investment.weight) == (1, 2, 4)
@@ -85,7 +92,7 @@ auto_approve_limit = "1000"
         parse_catalog(text)
 
 
-def reasons_for(item, remaining_capacity: CapacityUse | None) -> tuple[str, ...]:
+def reasons_for(item: Product, remaining_capacity: CapacityUse | None) -> tuple[str, ...]:
     verdict = evaluate_offer(
         item, NEED, RiskScore(points=100, reasons=()), REVENUE, remaining_capacity
     )
@@ -148,12 +155,12 @@ def test_only_live_applications_occupy_the_limit() -> None:
     assert used_weight([("investment", ApplicationStatus.REJECTED)], products) == 0
 
 
-def heavy_runtime(world: World):
+def heavy_runtime(world: World) -> Runtime:
     heavy = tuple(replace(p, weight=6) for p in world.rt.products)
-    return replace(world.rt, products=heavy)
+    return replace(world.rt, own_products=heavy)
 
 
-def request(world: World, company, product_code: str) -> SubmissionRequest:
+def request(world: World, company: UUID, product_code: str) -> SubmissionRequest:
     return SubmissionRequest(
         company_id=company,
         product_code=product_code,

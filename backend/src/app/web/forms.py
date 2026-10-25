@@ -253,13 +253,17 @@ def parse_need_strict(amount: str, term: str) -> NeedRequest:
 class NeedQuery:
     amount: str
     term: str
+    amount_from: str = ""
+    term_from: str = ""
 
 
 def need_query(
     amount: Annotated[str, Query()] = "",
     term: Annotated[str, Query()] = "",
+    amount_from: Annotated[str, Query()] = "",
+    term_from: Annotated[str, Query()] = "",
 ) -> NeedQuery:
-    return NeedQuery(amount=amount, term=term)
+    return NeedQuery(amount=amount, term=term, amount_from=amount_from, term_from=term_from)
 
 
 @value_object
@@ -270,15 +274,30 @@ class FilterQuery:
     product: str = ""
     max_payment: str = ""
     sort: str = ""
+    bank: str = ""
+    max_rate: str = ""
+    instant: str = ""
 
 
-def filter_query(
+def filter_query(  # noqa: PLR0913 — поля фильтров перечисляются в сигнатуре зависимости
+    *,
     fit: Annotated[str, Query()] = "",
     product: Annotated[str, Query()] = "",
     max_payment: Annotated[str, Query()] = "",
     sort: Annotated[str, Query()] = "",
+    bank: Annotated[str, Query()] = "",
+    max_rate: Annotated[str, Query()] = "",
+    instant: Annotated[str, Query()] = "",
 ) -> FilterQuery:
-    return FilterQuery(fit=fit, product=product, max_payment=max_payment, sort=sort)
+    return FilterQuery(
+        fit=fit,
+        product=product,
+        max_payment=max_payment,
+        sort=sort,
+        bank=bank,
+        max_rate=max_rate,
+        instant=instant,
+    )
 
 
 @value_object
@@ -294,6 +313,17 @@ def offers_query(
     return OffersQuery(need=need, filters=filters)
 
 
+INSTANT_ONLY = "1"
+
+
+def _positive(raw: str) -> Decimal | None:
+    try:
+        value = Decimal(raw) if raw else None
+    except InvalidOperation:
+        return None
+    return value if value is not None and value.is_finite() and value > 0 else None
+
+
 def parse_offer_filter(query: FilterQuery, products: tuple[Product, ...]) -> OfferFilter:
     """Непонятное значение фильтра заменяется на «без фильтра», ошибку клиенту не показываем."""
     known = {product.code for product in products}
@@ -307,12 +337,30 @@ def parse_offer_filter(query: FilterQuery, products: tuple[Product, ...]) -> Off
         sort = OfferSort(query.sort) if query.sort else OfferSort.CATALOG
     except ValueError:
         sort = OfferSort.CATALOG
+    banks = {product.bank for product in products}
     return OfferFilter(
         suitable_only=query.fit == SUITABLE_ONLY,
         product_code=query.product if query.product in known else "",
         max_payment=cap,
         sort=sort,
+        bank=query.bank if query.bank in banks else "",
+        max_rate=_positive(query.max_rate),
+        instant_only=query.instant == INSTANT_ONLY,
     )
+
+
+def _lower(raw: str, upper: Decimal, floor: Decimal) -> Decimal | None:
+    """Нижняя граница диапазона: пустая, неверная или равная верхней значит «точное значение»."""
+    if not raw:
+        return None
+    try:
+        value = Decimal(raw)
+    except InvalidOperation:
+        return None
+    if not value.is_finite():
+        return None
+    value = min(max(value, floor), upper)
+    return None if value == upper else value
 
 
 def parse_need_tolerant(query: NeedQuery, bounds: NeedBounds) -> NeedRequest:
@@ -327,7 +375,14 @@ def parse_need_tolerant(query: NeedQuery, bounds: NeedBounds) -> NeedRequest:
         return default
     amount = min(max(amount, bounds.min_amount.amount), bounds.max_amount.amount)
     term = min(max(term, bounds.min_term.value), bounds.max_term.value)
-    return NeedRequest(amount=Money(amount=amount), term=TermMonths(value=term))
+    amount_low = _lower(query.amount_from, amount, bounds.min_amount.amount)
+    term_low = _lower(query.term_from, Decimal(term), Decimal(bounds.min_term.value))
+    return NeedRequest(
+        amount=Money(amount=amount),
+        term=TermMonths(value=term),
+        amount_min=None if amount_low is None else Money(amount=amount_low),
+        term_min=None if term_low is None else TermMonths(value=int(term_low)),
+    )
 
 
 @value_object

@@ -24,12 +24,32 @@ from app.web.render import STATIC_DIR, page_context, render
 
 HX_REQUEST = "HX-Request"
 API_PREFIX = "/api/"
+CSP = "; ".join(
+    (
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self'",
+        "connect-src 'self' blob:",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+    )
+)
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "same-origin",
-    "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    "Content-Security-Policy": CSP,
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
 }
+HSTS = "max-age=31536000; includeSubDomains"
+NO_STORE = "no-store"
+STATIC_PREFIX = "/static/"
 ERROR_TITLES = MappingProxyType(
     {
         status.HTTP_403_FORBIDDEN: "Действие недоступно",
@@ -135,6 +155,11 @@ async def _security_headers(request: Request, call_next: RequestResponseEndpoint
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
+    # Страницы и ответы API с личными данными не кешируются; у статики свой заголовок.
+    if not request.url.path.startswith(STATIC_PREFIX):
+        response.headers.setdefault("Cache-Control", NO_STORE)
+    if request.app.state.web.cookie_secure:
+        response.headers.setdefault("Strict-Transport-Security", HSTS)
     return response
 
 

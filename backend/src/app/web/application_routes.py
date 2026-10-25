@@ -82,7 +82,7 @@ def _page(
 
 @router.get("/applications", include_in_schema=False)
 def applications_page(request: Request, deps: Deps, auth: ClientAuth) -> HTMLResponse:
-    titles = {product.code: product.title for product in deps.rt.products}
+    titles = {product.code: product.display_title for product in deps.rt.products}
     context = page_context(
         auth,
         applications=list_applications(deps.rt, auth.user),

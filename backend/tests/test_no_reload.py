@@ -233,3 +233,12 @@ def test_offer_parameters_card_does_not_stick_over_the_what_if_card() -> None:
     rules = re.findall(r"\.offer-parameters\s*\{([^}]*)\}", css)
     assert rules
     assert not any("sticky" in rule or "fixed" in rule for rule in rules)
+
+
+def test_status_badge_wraps_inside_its_background() -> None:
+    """Длинный статус («Банк предлагает другие условия») не должен вылезать за цветную плашку."""
+    css = (Path(__file__).parents[1] / "src/app/web/static/app.css").read_text()
+    rule = re.search(r"\n\.badge \{([^}]*)\}", css)
+    assert rule is not None
+    assert "nowrap" not in rule.group(1)
+    assert "max-width: 100%" in rule.group(1)

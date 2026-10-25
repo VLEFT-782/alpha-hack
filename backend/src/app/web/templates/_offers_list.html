@@ -5,7 +5,11 @@
   </section>
 {% else %}
   <section class="card offers-summary">
-    <h2>Вы запрашиваете {{ need.amount|money }} на {{ need.term.value }} мес.</h2>
+    {% if need.is_range %}
+      <h2>Вы ищете сумму от {{ (need.amount_min or need.amount)|money }} до {{ need.amount|money }} на срок от {{ (need.term_min or need.term).value }} до {{ need.term.value }} мес.</h2>
+    {% else %}
+      <h2>Вы запрашиваете {{ need.amount|money }} на {{ need.term.value }} мес.</h2>
+    {% endif %}
     <p>Оценка риска: <strong>{{ offers.score.points }} из 100</strong>, уровень {{ grades[offers.score.grade] }}.</p>
     {% if offers.score.reasons %}
       <p class="small muted">Что повлияло: {{ offers.score.reasons|join('; ') }}.</p>
@@ -13,6 +17,7 @@
     {% if offers.capacity %}
       <p class="small">Кредитный лимит: занято {{ offers.capacity.used }} из {{ offers.capacity.capacity }}. Чем надёжнее компания, тем он больше; каждый продукт занимает часть лимита.</p>
     {% endif %}
+    <p class="small muted">Условия кредитов банков реальные, из открытых источников{% if market_info and market_info.updated_at %} (обновлены {{ market_info.updated_at.strftime('%d.%m.%Y %H:%M') }} UTC){% elif market_info and market_info.live %} (идёт обновление){% elif market_info %} (снимок из репозитория){% endif %}; ставка «от» у лучшего клиента, ваша может быть выше. Заявка, одобрение, договор и подписание в этой системе смоделированы: в банк ничего не уходит.</p>
     {% if view.has_open_application %}
       <p class="small muted">По этой компании уже есть заявки в работе: новая будет подана отдельно и не заменит прежние.</p>
     {% endif %}
@@ -24,54 +29,32 @@
       </div>
     {% endif %}
   </section>
+  {% if shared_plan %}
+    <section class="card plan-card">
+      <div class="plan-head">
+        <h2>Что можно сделать</h2>
+        <p class="small muted">Часть кредитов не подошла. Эти изменения добавят подходящих; ориентир по вашим данным, не обещание решения.</p>
+      </div>
+      <ul class="plan-tiles">
+        {% for step in shared_plan %}
+          <li class="plan-tile">
+            <strong>{{ step.headline }}</strong>
+            {% if step.detail %}<span class="small muted">{{ step.detail }}</span>{% endif %}
+            {% if not step.for_all %}<span class="plan-scope small">{{ step.scope }}</span>{% endif %}
+            {% if step.href %}<a class="button secondary" href="{{ step.href }}">Применить</a>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
   {% if not offers.verdicts %}
     <section class="card offers-summary" data-filtered-empty>
       <p>По выбранным фильтрам ничего не нашлось. Из {{ offers_total }} продуктов ни один не подошёл под ограничения.</p>
       <div class="actions"><a class="button secondary" href="/companies/{{ view.company_id }}/offers?amount={{ need.amount.amount|int }}&amp;term={{ need.term.value }}">Сбросить фильтры</a></div>
     </section>
   {% endif %}
-  {% for verdict in offers.verdicts %}
-    <section class="card offer-card">
-      <h2>{{ verdict.product.title }}</h2>
-      <p class="muted">{{ verdict.product.description }}</p>
-      <p class="small muted">Занимает в кредитном лимите: вес {{ verdict.product.weight }}</p>
-      {% if verdict.reasons is defined %}
-        <span class="badge bad">Не подходит</span>
-        <ul>{% for reason in verdict.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
-        {% set steps = guides[verdict.product.code].steps if guides and verdict.product.code in guides else () %}
-        {% if steps %}{% with items=steps, heading="Что можно сделать" %}{% include "_plan.html" %}{% endwith %}{% endif %}
-      {% else %}
-        {% set fast = instant.get(verdict.product.code) if instant else none %}
-        <div class="badges">
-          <span class="badge {% if view.can_submit %}ok{% else %}warn{% endif %}">Подходит{% if not view.can_submit %} (ориентировочно){% endif %}</span>
-          {% if fast is not none and verdict.amount.amount <= fast.amount %}<span class="badge instant"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg>Решение сразу</span>{% endif %}
-        </div>
-        <div class="numbers">
-          <div><strong>{{ verdict.annual_rate|percent }}</strong>годовых</div>
-          <div><strong>{{ verdict.monthly_payment|money }}</strong>в месяц</div>
-        </div>
-        {% if fast is not none %}
-          <p class="instant-line small">Решение сразу — до {{ fast|money }} на {{ verdict.term.value }} мес.{% if verdict.amount.amount > fast.amount %} <a href="/companies/{{ view.company_id }}/offers?amount={{ fast.amount|int }}&amp;term={{ verdict.term.value }}">Выбрать {{ fast|money }}</a>{% endif %}</p>
-        {% endif %}
-        {% if guides and verdict.product.code in guides and guides[verdict.product.code].meaning %}
-          {% with m=guides[verdict.product.code].meaning %}{% include "_meaning.html" %}{% endwith %}
-        {% endif %}
-        {% if charts and verdict.product.code in charts %}
-          {% with chart=charts[verdict.product.code] %}{% include "_repayment.html" %}{% endwith %}
-        {% endif %}
-        {% if verdict.product.code in view.open_product_codes %}
-          <p class="small muted open-product">По этому продукту уже есть заявка в работе: новую можно подать после решения или отзыва прежней. <a href="/applications">Мои заявки</a></p>
-        {% else %}
-        <form method="post" action="/companies/{{ view.company_id }}/applications" data-confirm="Заявка будет подана: {{ verdict.product.title }}, {{ verdict.amount|money }} на {{ verdict.term.value }} мес., платёж {{ verdict.monthly_payment|money }} в месяц. Её можно отозвать, пока банк не принял решение. Подать заявку?">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <input type="hidden" name="product_code" value="{{ verdict.product.code }}">
-          <input type="hidden" name="amount" value="{{ verdict.amount.amount|int }}">
-          <input type="hidden" name="term" value="{{ verdict.term.value }}">
-          <input type="hidden" name="request_key" value="{{ request_keys[verdict.product.code] }}">
-          <button type="submit" {% if not view.can_submit %}disabled title="Сначала завершите шаги выше"{% endif %}>Выбрать и подать заявку</button>
-        </form>
-        {% endif %}
-      {% endif %}
-    </section>
-  {% endfor %}
+  {% if basket %}
+    {% for verdict in feed_page %}{% include "_offer_card.html" %}{% endfor %}
+    {% include "_feed_more.html" %}
+  {% endif %}
 {% endif %}

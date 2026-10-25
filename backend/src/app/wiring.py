@@ -3,6 +3,7 @@ from sqlalchemy import create_engine
 
 from app.adapters.ai import DisabledAiModel, OpenAiCompatibleModel, new_ai_client
 from app.adapters.fns import FnsRegistrySource
+from app.adapters.market_live import LiveMarket, MyfinSource
 from app.adapters.sources import (
     HttpBureauSource,
     HttpFaultControl,
@@ -15,6 +16,7 @@ from app.application.demo import ensure_demo_users
 from app.application.offers import need_bounds
 from app.application.runtime import Runtime, WorkerRuntime
 from app.application.worker import BackgroundWorker
+from app.catalog.market import StaticMarket, load_market, market_products
 from app.catalog.products import load_products
 from app.catalog.risk_model import load_risk_model
 from app.observability.metrics import Metrics
@@ -47,6 +49,12 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
     clock = SystemClock()
     ids = SecureIds()
     products = load_products()
+    snapshot = load_market()
+    market: LiveMarket | StaticMarket = (
+        LiveMarket(MyfinSource(), snapshot, settings.market_refresh_minutes)
+        if settings.market_source == "live"
+        else StaticMarket(market_products(snapshot))
+    )
     metrics = metrics or Metrics()
     monitor = InMemorySourceMonitor()
     client = new_client()
@@ -56,7 +64,7 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
         hasher=ScryptPasswordHasher(),
         clock=clock,
         ids=ids,
-        products=products,
+        own_products=products,
         extended_process=settings.extended_process,
         ops=settings.ops,
         monitor=monitor,
@@ -65,6 +73,7 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
         presence=PresenceBoard(),
         ai=_ai_model(settings.ai),
         risk_model=load_risk_model(),
+        market=market,
     )
     worker_runtime = WorkerRuntime(
         storage=storage,
@@ -72,7 +81,8 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
         bureau=HttpBureauSource(settings.bureau_url, client),
         clock=clock,
         ids=ids,
-        products=products,
+        own_products=products,
+        market=market,
         extended_process=settings.extended_process,
         ops=settings.ops,
         monitor=monitor,
@@ -91,7 +101,12 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
         else None
     )
     seed = (lambda: _seed(runtime)) if settings.seed_demo else None
-    return WebModule(deps=deps, worker=worker, seed=seed)
+    return WebModule(
+        deps=deps,
+        worker=worker,
+        seed=seed,
+        market=market if isinstance(market, LiveMarket) else None,
+    )
 
 
 def _registry_source(kind: str, mock_url: str, client: httpx.Client) -> RegistrySource:

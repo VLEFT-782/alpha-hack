@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
@@ -52,6 +52,16 @@ class Product:
     min_score: int
     auto_approve_limit: Money
     weight: int = 1
+    bank: str = "Гамма Банк"
+    reference: str = ""
+    partner: bool = False
+    source_url: str = ""
+    checked_on: date | None = None
+
+    @property
+    def display_title(self) -> str:
+        """Название для списков: у программ других банков с названием банка."""
+        return f"{self.bank}: {self.title}" if self.partner else self.title
 
     def __post_init__(self) -> None:
         require(bool(self.code) and bool(self.title), "У продукта есть код и название")
@@ -78,6 +88,19 @@ class NeedRequest:
 
     amount: Money
     term: TermMonths
+    amount_min: Money | None = None
+    term_min: TermMonths | None = None
+
+    def __post_init__(self) -> None:
+        if self.amount_min is not None:
+            require(self.amount_min.amount <= self.amount.amount, "Сумма «от» не больше суммы «до»")
+        if self.term_min is not None:
+            require(self.term_min.value <= self.term.value, "Срок «от» не больше срока «до»")
+
+    @property
+    def is_range(self) -> bool:
+        """Клиент задал диапазон «от — до»; иначе сумма и срок точные."""
+        return self.amount_min is not None or self.term_min is not None
 
 
 @value_object
@@ -88,11 +111,20 @@ class Suitable:
     annual_rate: Decimal
     monthly_payment: Money
 
+    @property
+    def key(self) -> str:
+        """Одно предложение: у продукта в диапазоне их несколько, на разные суммы."""
+        return f"{self.product.code}:{int(self.amount.amount)}:{self.term.value}"
+
 
 @value_object
 class Unsuitable:
     product: Product
     reasons: tuple[str, ...]
+
+    @property
+    def key(self) -> str:
+        return self.product.code
 
     def __post_init__(self) -> None:
         require(len(self.reasons) > 0, "Отказ без причины не бывает")

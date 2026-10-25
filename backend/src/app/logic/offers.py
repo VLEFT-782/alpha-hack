@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
@@ -116,6 +117,8 @@ class OfferSort(StrEnum):
     CATALOG = "catalog"
     RATE = "rate"
     PAYMENT = "payment"
+    AMOUNT_DESC = "amount_desc"
+    AMOUNT_ASC = "amount_asc"
 
 
 @value_object
@@ -126,34 +129,78 @@ class OfferFilter:
     product_code: str = ""
     max_payment: Decimal | None = None
     sort: OfferSort = OfferSort.CATALOG
+    bank: str = ""
+    max_rate: Decimal | None = None
+    instant_only: bool = False
+
+    @property
+    def narrows_to_suitable(self) -> bool:
+        """Эти фильтры сравнивают числа, поэтому не подходящие кредиты при них не показываются."""
+        return (
+            self.suitable_only
+            or self.max_payment is not None
+            or self.max_rate is not None
+            or self.instant_only
+        )
 
     @property
     def is_active(self) -> bool:
         return self != OfferFilter()
 
 
-def _passes(verdict: OfferVerdict, offer_filter: OfferFilter) -> bool:
+def _is_instant(verdict: Suitable, instant: Mapping[str, Money] | None) -> bool:
+    fast = instant.get(verdict.product.code) if instant else None
+    return fast is not None and verdict.amount.amount <= fast.amount
+
+
+def _suitable_passes(
+    verdict: Suitable, offer_filter: OfferFilter, instant: Mapping[str, Money] | None
+) -> bool:
+    cap, rate_cap = offer_filter.max_payment, offer_filter.max_rate
+    if cap is not None and verdict.monthly_payment.amount > cap:
+        return False
+    if rate_cap is not None and verdict.annual_rate > rate_cap:
+        return False
+    return not offer_filter.instant_only or _is_instant(verdict, instant)
+
+
+def _passes(
+    verdict: OfferVerdict, offer_filter: OfferFilter, instant: Mapping[str, Money] | None
+) -> bool:
     if offer_filter.product_code and verdict.product.code != offer_filter.product_code:
         return False
+    if offer_filter.bank and verdict.product.bank != offer_filter.bank:
+        return False
     if isinstance(verdict, Suitable):
-        cap = offer_filter.max_payment
-        return cap is None or verdict.monthly_payment.amount <= cap
-    # Отказ нельзя сравнить по платежу и он не «подходящий»: при таких фильтрах его не показываем.
-    return not offer_filter.suitable_only and offer_filter.max_payment is None
+        return _suitable_passes(verdict, offer_filter, instant)
+    # Отказ нельзя сравнить по числам и он не «подходящий»: при таких фильтрах его не показываем.
+    return not offer_filter.narrows_to_suitable
 
 
-def _sort_key(verdict: OfferVerdict, sort: OfferSort) -> tuple[int, Decimal]:
+def suitable_key(verdict: Suitable, sort: OfferSort) -> tuple[Decimal, Decimal]:
+    """Порядок подходящих: по ставке, сумме или платежу; при равенстве решает платёж."""
+    payment = verdict.monthly_payment.amount
+    keys = {
+        OfferSort.RATE: verdict.annual_rate,
+        OfferSort.AMOUNT_DESC: -verdict.amount.amount,
+        OfferSort.AMOUNT_ASC: verdict.amount.amount,
+    }
+    return (keys.get(sort, payment), payment)
+
+
+def _sort_key(verdict: OfferVerdict, sort: OfferSort) -> tuple[int, Decimal, Decimal]:
+    """Не подходящие всегда в конце."""
     if not isinstance(verdict, Suitable):
-        return (1, Decimal(0))
-    if sort is OfferSort.RATE:
-        return (0, verdict.annual_rate)
-    return (0, verdict.monthly_payment.amount)
+        return (1, Decimal(0), Decimal(0))
+    return (0, *suitable_key(verdict, sort))
 
 
 def filter_verdicts(
-    verdicts: tuple[OfferVerdict, ...], offer_filter: OfferFilter
+    verdicts: tuple[OfferVerdict, ...],
+    offer_filter: OfferFilter,
+    instant: Mapping[str, Money] | None = None,
 ) -> tuple[OfferVerdict, ...]:
-    kept = tuple(verdict for verdict in verdicts if _passes(verdict, offer_filter))
+    kept = tuple(verdict for verdict in verdicts if _passes(verdict, offer_filter, instant))
     if offer_filter.sort is OfferSort.CATALOG:
         return kept
     return tuple(sorted(kept, key=lambda verdict: _sort_key(verdict, offer_filter.sort)))

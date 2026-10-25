@@ -110,9 +110,12 @@ def test_replay_shows_a_difference_and_a_changed_rules_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = World()
-    _client, application = auto_approved(world)
+    # Платёж по заявке на 3 млн ₽ около 7,5% выручки: при минимальном пороге 5% решение иное.
+    client, company = onboarded(world)
+    application = submit(world, client, company, amount="3000000")
+    world.decide_in_background()
     officer = staff_browser(world, UserRole.CREDIT_OFFICER, OFFICER)
-    monkeypatch.setattr(decision, "AUTO_PAYMENT_SHARE", Decimal("0.01"))
+    monkeypatch.setattr(decision, "AUTO_PAYMENT_SHARE", Decimal("0.05"))
     monkeypatch.setattr("app.application.review.RULES_VERSION", "decision-2")
     page = CARD.format(application)
     result = officer.post(f"{page}/replay", page).text

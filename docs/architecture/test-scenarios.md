@@ -88,3 +88,21 @@
 | 47 | Целостность журнала | «Проверить журнал»; изменить запись в базе | «Цепочка цела»; после правки названа первая испорченная запись | `test_system_web.py::test_chain_check_names_the_first_broken_record`, `test_postgres.py::test_audit_chain_is_intact_on_postgres_and_detects_tampering` |
 | 48 | Путь заявки и поиск | Специалист открывает «Путь заявки»; поддержка ищет номер запроса | Переходы, обращения к источникам и номера запросов; поиск находит события запроса | `test_system_web.py::test_officer_sees_the_application_trace_with_transitions_and_sources`, `test_system_web.py::test_lookup_page_is_for_support_and_validates_the_number` |
 | 49 | Ограничение частоты | Больше 10 подач за минуту | 429 с `Retry-After`, понятное сообщение | `test_system_web.py::test_submissions_are_limited_with_retry_after` |
+
+## Подбор кредитов, банки и безопасность
+
+Фичи: [карточка кредита](../features/offer-card/spec.md), [кредитный лимит](../features/credit-limits/spec.md), [ограничение запросов](../features/rate-limits/spec.md).
+
+| № | Сценарий | Шаги | Ожидаемый результат | Автотест |
+|---|---|---|---|---|
+| 50 | Кредиты всех банков в одной ленте | Открыть подбор | Подходящие карточки своих и других банков идут одной лентой, дешёвые платежи первыми, неподходящие ниже с причинами; ленту подгружает прокрутка | `test_market_offers.py::test_all_banks_are_in_one_basket_without_a_separate_section`, `test_offer_filters.py::test_feed_comes_in_portions_and_continues_on_scroll` |
+| 51 | Диапазон суммы и срока | Задать сумму «от — до» | У каждого кредита отдельные карточки на разные суммы, у каждой свой платёж и кнопка заявки | `test_range_offers.py::test_range_gives_several_separate_offers_for_one_product`, `test_range_offers.py::test_range_page_has_separate_cards_for_different_amounts_of_one_loan` |
+| 52 | Фильтры и порядок | «Решение сразу», банк, ставка не выше, порядок по сумме | Лента сужается и упорядочивается | `test_offer_filters.py` |
+| 53 | Заявка в другой банк | Выбрать кредит другого банка и подать заявку | Проходит тот же смоделированный путь (решение, договор, подписание), в списках название «Банк: программа» | `test_market_offers.py::test_application_to_another_bank_goes_through_the_same_simulated_pipeline` |
+| 54 | Кредитный лимит | Подать заявки на тяжёлые продукты | Продукт, не помещающийся в свободный лимит, не подходит с причиной | `test_credit_limits.py::test_submission_is_refused_when_the_limit_is_used_up` |
+| 55 | Вероятности и красные флаги | Специалист открывает карточку заявки | Две вероятности модели и красные флаги с цифрами и порогами; решение не меняется | `test_risk_model.py` |
+| 56 | Живой сбор банков и сбой | Источник недоступен или шлёт редирект | Остаётся снимок, редиректы не выполняются | `test_market_live.py` |
+| 57 | Доступ и чужие данные | Войти другим клиентом, без входа, клиентом в раздел сотрудников | 403 или 404, данные не видны | `test_security.py` |
+| 58 | Мусорные данные | Случайные значения во всех параметрах и формах | Ни одной ошибки 500 | `test_fuzz.py` |
+| 59 | Нагрузка | 60 и 400 одновременных пользователей | Ошибок сервера нет, после перегрузки сервер отвечает сразу | `backend/scripts/load_test.py`, README раздел «Нагрузка» |
+

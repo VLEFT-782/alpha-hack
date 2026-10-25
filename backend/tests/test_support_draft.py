@@ -670,9 +670,9 @@ def test_req_fun_005_newest_application_across_all_companies(
 
 
 def test_req_fun_005_application_of_another_client_is_not_used(world: World) -> None:
-    other = register_without_patronymic(world)
+    other = world.register("other@example.ru")  # ФИО как в реестре, иначе подача закрыта
     world.submit(other, world.onboard(other))
-    client = world.register()
+    client = world.register("client@example.ru")
     support, ticket_id = taken(world, client)
     draft = draft_of(world, support, ticket_id)
     assert NO_APPLICATIONS in draft

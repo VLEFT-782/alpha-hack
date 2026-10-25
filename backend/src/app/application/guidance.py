@@ -46,7 +46,7 @@ class ApplicationGuide:
 
 
 def offers_guides(view: OffersView) -> Mapping[str, OfferGuide]:
-    """Подсказки по каждому продукту экрана подбора; ключ — код продукта."""
+    """Подсказки экрана подбора; ключ `verdict.key`: код у отказа, предложение у подходящего."""
     snapshot = view.dossier.snapshot
     revenue = find_monthly_revenue(snapshot)
     if revenue is None:
@@ -56,10 +56,10 @@ def offers_guides(view: OffersView) -> Mapping[str, OfferGuide]:
     for verdict in view.verdicts:
         if isinstance(verdict, Unsuitable):
             steps = offers_plan(verdict, view.verdicts, view.need, view.score, revenue)
-            guides[verdict.product.code] = OfferGuide(steps=steps, meaning=None)
+            guides[verdict.key] = OfferGuide(steps=steps, meaning=None)
         elif isinstance(verdict, Suitable):
             meaning = suitable_meaning(verdict, revenue, obligations)
-            guides[verdict.product.code] = OfferGuide(steps=(), meaning=meaning)
+            guides[verdict.key] = OfferGuide(steps=(), meaning=meaning)
     return MappingProxyType(guides)
 
 

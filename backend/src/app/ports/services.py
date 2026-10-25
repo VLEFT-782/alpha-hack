@@ -4,6 +4,7 @@ from typing import Final, Protocol
 from uuid import UUID
 
 from app.domain.base import require, value_object
+from app.domain.credit import Product
 from app.domain.facts import SourceKind
 from app.domain.identity import Inn
 from app.domain.money import Money
@@ -155,3 +156,17 @@ class AiModel(Protocol):
     def ask(self, request: AiRequest) -> AiAnswer:
         """Ответ модели; при любой недоступности `AiUnavailableError`."""
         ...
+
+
+@value_object
+class MarketInfo:
+    """Откуда данные других банков: живые обновляются, иначе снимок из репозитория."""
+
+    live: bool
+    updated_at: datetime | None
+
+
+class MarketCatalog(Protocol):
+    def products(self) -> tuple[Product, ...]: ...
+
+    def info(self) -> MarketInfo: ...

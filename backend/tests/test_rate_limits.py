@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from browser import Browser
+from fastapi.testclient import TestClient
 from world import World
 
 from app.domain.base import InvariantError
@@ -25,8 +26,16 @@ def browser(ops: OpsConfig = TIGHT) -> Browser:
     return Browser(World(ops=ops))
 
 
-def burst(client, method: str, path: str, count: int, **kwargs) -> list[int]:
-    return [client.request(method, path, **kwargs).status_code for _ in range(count)]
+def burst(  # noqa: PLR0913 — параметры запроса перечислены явно
+    client: TestClient,
+    method: str,
+    path: str,
+    count: int,
+    *,
+    data: dict[str, str] | None = None,
+    json: dict[str, str] | None = None,
+) -> list[int]:
+    return [client.request(method, path, data=data, json=json).status_code for _ in range(count)]
 
 
 def test_register_page_is_limited_per_address() -> None:
@@ -119,4 +128,4 @@ def test_non_positive_limit_is_rejected() -> None:
         "lookup_per_minute",
     ):
         with pytest.raises(InvariantError):
-            OpsConfig(**{field: 0})
+            OpsConfig(**{field: 0})  # type: ignore[arg-type]

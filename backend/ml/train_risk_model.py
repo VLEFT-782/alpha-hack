@@ -112,7 +112,9 @@ def main() -> None:
             params, lgb.Dataset(train_x, label=np.tile(labels[train], 3)), num_boost_round=ROUNDS
         )
         metrics[name] = proto.metrics(labels[test], model.predict(test_x))
-        targets[name] = [compact(tree["tree_structure"]) for tree in model.dump_model()["tree_info"]]
+        targets[name] = [
+            compact(tree["tree_structure"]) for tree in model.dump_model()["tree_info"]
+        ]
         expected[name] = [round(float(p), 6) for p in model.predict(samples)]
     artifact = {
         "version": f"synthetic-lgbm-{date.today():%Y%m%d}",

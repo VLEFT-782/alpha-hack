@@ -75,11 +75,66 @@
     var share = max > min ? ((parseFloat(input.value) - min) / (max - min)) * 100 : 0;
     input.style.setProperty("--fill", Math.max(0, Math.min(100, share)) + "%");
   }
+  // Кнопка «Наверх» в левом нижнем углу длинной ленты кредитов: появляется после прокрутки.
+  function setupToTop() {
+    var button = document.querySelector("[data-to-top]");
+    if (!button) { return; }
+    // У предков страницы есть анимация с transform: из них fixed считался бы от страницы, а не от окна.
+    document.body.appendChild(button);
+    function update() { button.hidden = window.scrollY < 600; }
+    button.addEventListener("click", function () {
+      var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
+    });
+    window.addEventListener("scroll", update, { passive: true });
+    update();
+  }
   function setupRanges() {
     document.querySelectorAll('input[type="range"]').forEach(function (input) {
       paintRange(input);
       input.addEventListener("input", function () { paintRange(input); });
+      linkNumber(input);
     });
+  }
+  // Сумма и срок можно вписать цифрами: поле и ползунок связаны. Отправляется значение поля (у ползунка нет имени).
+  function linkNumber(range) {
+    var number = range.dataset.number ? document.getElementById(range.dataset.number) : null;
+    if (!number) { return; }
+    var low = parseFloat(range.min);
+    var high = parseFloat(range.max);
+    range.addEventListener("input", function () {
+      number.value = range.value;
+      number.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    number.addEventListener("input", function () {
+      var typed = parseFloat(number.value);
+      if (isFinite(typed)) {
+        range.value = String(Math.max(low, Math.min(high, typed)));
+        paintRange(range);
+      }
+    });
+    number.addEventListener("change", function () {
+      var typed = parseFloat(number.value);
+      number.value = String(Math.round(isFinite(typed) ? Math.max(low, Math.min(high, typed)) : low));
+      range.value = number.value;
+      paintRange(range);
+      keepOrder(number);
+    });
+    range.addEventListener("change", function () { keepOrder(number); });
+  }
+  // «От» не больше «до»: если одно значение обогнало другое, второе подтягивается к нему.
+  function pullTo(other, value) {
+    if (!other || other.value === value) { return; }
+    other.value = value;
+    var slider = document.querySelector('input[type="range"][data-number="' + other.id + '"]');
+    if (slider) { slider.value = value; paintRange(slider); }
+    other.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function keepOrder(number) {
+    var high = number.dataset.pairHigh ? document.getElementById(number.dataset.pairHigh) : null;
+    var low = number.dataset.pairLow ? document.getElementById(number.dataset.pairLow) : null;
+    if (high && parseFloat(number.value) > parseFloat(high.value)) { pullTo(high, number.value); }
+    if (low && parseFloat(number.value) < parseFloat(low.value)) { pullTo(low, number.value); }
   }
 
   // Отметка нового ответа поддержки: кружок у вкладки и у новых сообщений в чате. Клиенту сервер говорит,
@@ -449,7 +504,7 @@
   function pageReady() {
     rememberTitle();
     seenBefore = readSeen();
-    refresh(); setupRanges(); revealPasswords(); setupDemoLogin(); setupComposer(); setupDraft(); scrollChatToEnd();
+    refresh(); setupRanges(); setupToTop(); revealPasswords(); setupDemoLogin(); setupComposer(); setupDraft(); scrollChatToEnd();
   }
   document.addEventListener("htmx:afterSwap", function (event) {
     if (event.detail.boosted) { return; }

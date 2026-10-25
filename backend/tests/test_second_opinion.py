@@ -177,7 +177,7 @@ def features(**changes: int | Decimal | bool) -> Features:
         delinquencies=0,
         has_history=True,
     )
-    return replace(base, **changes)
+    return replace(base, **changes)  # type: ignore[arg-type]
 
 
 # --- исходы ----------------------------------------------------------------------------

@@ -286,10 +286,18 @@ def watchdog(rt: WorkerRuntime) -> int:
     return handed
 
 
+def _drain(step: Callable[[WorkerRuntime], bool], rt: WorkerRuntime) -> int:
+    """Выполняет шаг, пока есть работа, но не больше `BATCH_SIZE` раз за такт: пустой опрос один."""
+    done = 0
+    while done < BATCH_SIZE and step(rt):
+        done += 1
+    return done
+
+
 def process_applications(rt: WorkerRuntime) -> int:
     """Фоновый шаг: решение по новым заявкам и выдача по подписанным. Возвращает число переходов."""
-    decided = sum(1 for _ in range(BATCH_SIZE) if _decide_next(rt))
-    paid = sum(1 for _ in range(BATCH_SIZE) if _disburse_next(rt))
+    decided = _drain(_decide_next, rt)
+    paid = _drain(_disburse_next, rt)
     return decided + paid + watchdog(rt)
 
 

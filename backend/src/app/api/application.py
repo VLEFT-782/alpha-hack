@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.adapters.market_live import LiveMarket
 from app.api import bank_api, client_api
 from app.application.system import system_state
 from app.application.worker import BackgroundWorker
@@ -58,6 +59,7 @@ class WebModule:
     deps: WebDeps
     worker: BackgroundWorker | None = None
     seed: Callable[[], None] | None = None
+    market: LiveMarket | None = None
 
 
 def _start(web: WebModule) -> None:
@@ -68,6 +70,8 @@ def _start(web: WebModule) -> None:
             logger.warning("Начальные данные не созданы: база пока недоступна")
     if web.worker is not None:
         web.worker.start()
+    if web.market is not None:
+        web.market.start()
 
 
 def create_app(
@@ -84,6 +88,8 @@ def create_app(
         finally:
             if web is not None and web.worker is not None:
                 web.worker.stop()
+            if web is not None and web.market is not None:
+                web.market.stop()
             probe.close()
 
     app = FastAPI(
