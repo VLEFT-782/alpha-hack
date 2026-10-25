@@ -24,6 +24,7 @@ from app.observability.metrics import Metrics
 from app.settings import load_database_settings
 from app.storage.readiness import PostgresReadinessProbe, ReadinessProbe
 from app.web.deps import WebDeps
+from app.web.limits import request_limiter
 from app.web.setup import mount_web
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,8 @@ def create_app(
         redoc_url=None,
     )
 
+    if web is not None and web.deps.rt.limiter is not None:
+        app.add_middleware(BaseHTTPMiddleware, dispatch=request_limiter(web.deps.rt))
     observer = Observer(metrics=metrics, logs=BUFFER)
     app.state.observer = observer
     app.add_middleware(BaseHTTPMiddleware, dispatch=request_observer(observer))

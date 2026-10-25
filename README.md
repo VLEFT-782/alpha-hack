@@ -103,6 +103,7 @@ curl --fail http://localhost:18000/ready
 | `COOKIE_SECURE` | 0 | 1 включает флаг Secure у cookie, нужно за HTTPS |
 | `DATABASE_URL` | задаёт Compose | `postgresql+psycopg://user:password@host:5432/db` для запуска без Compose |
 | `REGISTRY_URL`, `BUREAU_URL` | http://mocks:8001 | Адреса моков реестра и БКИ |
+| `RATE_REQUESTS_PER_MINUTE`, `RATE_LOGIN_PER_MINUTE`, `RATE_REGISTER_PER_MINUTE`, `RATE_LOOKUP_PER_MINUTE` | 1200, 20, 5, 15 | Пределы запросов в минуту с одного адреса: общий потолок, вход, регистрация, запрос по ИНН и выписка ([спецификация](docs/features/rate-limits/spec.md)) |
 | `REGISTRY_SOURCE` | mock | Откуда сведения о компании: `mock` (моки, автономно) или `fns` (публичный поиск ФНС `egrul.nalog.ru`, нужен интернет; БКИ остаётся моком, [ADR-0027](docs/decisions/0027-fns-registry-source.md)) |
 | `SEED_DEMO` | 1 в Compose | Создать демо-клиента и сотрудников при старте |
 | `WORKER_ENABLED` | 1 | Фоновый поток: загрузка из источников, решения, выдача |

@@ -93,6 +93,10 @@ def load_ops_config() -> OpsConfig:
         review_sla=timedelta(minutes=_number("REVIEW_SLA_MINUTES", 30)),
         submissions_per_minute=_number("RATE_SUBMISSIONS_PER_MINUTE", 10),
         messages_per_minute=_number("RATE_MESSAGES_PER_MINUTE", 30),
+        requests_per_minute=_number("RATE_REQUESTS_PER_MINUTE", 1200),
+        login_per_minute=_number("RATE_LOGIN_PER_MINUTE", 20),
+        register_per_minute=_number("RATE_REGISTER_PER_MINUTE", 5),
+        lookup_per_minute=_number("RATE_LOOKUP_PER_MINUTE", 15),
         support_presence=timedelta(seconds=_number("SUPPORT_PRESENCE_SECONDS", 120)),
         demo_tools=_flag("DEMO_TOOLS", default=False),
     )
