@@ -112,7 +112,7 @@ def test_snapshot_only_mode_never_goes_to_the_network() -> None:
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [(None, "live"), ("", "live"), ("live", "live"), (" Snapshot ", "snapshot")],
+    [(None, "snapshot"), ("", "snapshot"), ("live", "live"), (" Snapshot ", "snapshot")],
 )
 def test_market_source_setting(raw: str | None, expected: str) -> None:
     assert parse_market_source(raw) == expected
