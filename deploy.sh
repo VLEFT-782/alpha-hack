@@ -7,6 +7,8 @@
 #   ./deploy.sh stop                    остановить, данные сохраняются
 #   ./deploy.sh logs                    смотреть журнал сервера и nginx
 #   ./deploy.sh status                  что запущено и готов ли сервер
+#   ./deploy.sh backup [файл]           сохранить копию базы (по умолчанию deploy/backups/alpha-ДАТА.dump, права 600)
+#   ./deploy.sh restore <файл> [--yes]  заменить данные копией: стирает текущие, спросит «да» (домен не нужен)
 #
 # Параметры:
 #   --self-signed         создать самоподписанный сертификат на домен, если файлов ещё нет
@@ -20,11 +22,12 @@ if [ -z "${BASH_VERSION:-}" ]; then
   exec bash "$0" "$@"
 fi
 set -euo pipefail
+invocation_dir="$PWD"
 cd "$(dirname "$0")"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 bad_usage() {
   printf 'Ошибка: %s\n\n' "$*" >&2
   usage >&2
@@ -34,6 +37,54 @@ bad_usage() {
 # Параметры разбираются до обращения к Docker и к файлам: ошибка ввода ничего не меняет.
 domain=""
 command_name="start"
+case "${1:-}" in
+  backup | restore)
+    command_name="$1"
+    shift
+    ;;
+esac
+
+# Копия базы: параметры разбираются до обращения к Docker, ошибка ввода ничего не меняет.
+# `--` позволяет назвать файл с ведущим дефисом: ./deploy.sh backup -- -x.dump
+copy_file=""
+assume_yes=0
+if [ "$command_name" = "backup" ] || [ "$command_name" = "restore" ]; then
+  options_ended=0
+  for argument in "$@"; do
+    if [ "$options_ended" = "1" ] && [ -z "$copy_file" ]; then
+      copy_file="$argument"
+      continue
+    fi
+    case "$argument" in
+      --)
+        [ "$options_ended" = "0" ] || bad_usage "лишний параметр: --"
+        options_ended=1
+        ;;
+      --yes)
+        [ "$command_name" = "restore" ] || bad_usage "--yes есть только у restore"
+        assume_yes=1
+        ;;
+      -*) bad_usage "неизвестный параметр: $argument" ;;
+      *)
+        [ -z "$copy_file" ] || bad_usage "лишний параметр: $argument"
+        copy_file="$argument"
+        ;;
+    esac
+  done
+  if [ "$command_name" = "restore" ] && [ -z "$copy_file" ]; then
+    bad_usage "не указан файл копии. Пример: ./deploy.sh restore deploy/backups/alpha-20260101-120000.dump"
+  fi
+  if [ -n "$copy_file" ]; then
+    case "$copy_file" in
+      /*) ;;
+      *) copy_file="${invocation_dir}/${copy_file}" ;;
+    esac
+  fi
+  if [ "$command_name" = "restore" ] && [ ! -f "$copy_file" ]; then
+    fail "файл копии не найден: $copy_file"
+  fi
+  set --
+fi
 self_signed=0
 open_registration=0
 no_demo=0
@@ -172,7 +223,7 @@ print_certbot_help() {
 TEXT
 }
 
-wait_ready() {
+wait_app_ready() {
   local port waited=0
   port="$(app_port)"
   printf 'Жду, пока сервер будет готов'
@@ -187,7 +238,11 @@ wait_ready() {
     sleep 3
   done
   printf ' готово\n'
-  waited=0
+}
+
+wait_ready() {
+  local waited=0
+  wait_app_ready
   printf 'Жду nginx'
   until curl --silent --fail --insecure --max-time 3 "https://127.0.0.1:443/ready" >/dev/null 2>&1; do
     waited=$((waited + 3))
@@ -233,6 +288,90 @@ TEXT
   fi
 }
 
+# Копия базы (backup и restore): файл читается и пишется через стандартный ввод и вывод контейнера db.
+require_db_running() {
+  local running
+  running="$(docker compose --profile edge ps --status running --services 2>/dev/null || true)"
+  printf '%s\n' "$running" | grep -qx db || fail "база не запущена: ./deploy.sh <домен> (на этом компьютере без домена: ./start.sh)"
+}
+
+# Путь в одинарных кавычках: подсказку можно вставить в оболочку как есть, в том числе с пробелами.
+shell_quote() {
+  printf "'%s'" "${1//\'/\'\\\'\'}"
+}
+
+# Копия читается целиком: pg_restore разбирает весь файл и выбрасывает результат. Обрезанная копия
+# проходит pg_restore --list (оглавление в конце файла читается отдельно), но здесь не пройдёт.
+dump_is_readable() {
+  docker compose --profile edge exec -T db pg_restore -f /dev/null < "$1" > /dev/null 2>&1
+}
+
+do_backup() {
+  local target="$copy_file"
+  if [ -z "$target" ]; then
+    mkdir -p "$PWD/deploy/backups"
+    target="$PWD/deploy/backups/alpha-$(date +%Y%m%d-%H%M%S).dump"
+  fi
+  [ ! -e "$target" ] || fail "файл уже существует, перезаписывать не буду: $target"
+  check_docker
+  require_db_running
+  # Копия содержит данные пользователей: читает только владелец (при любой маске создания файлов).
+  if ! (set -C; umask 077; : > "$target") 2> /dev/null; then
+    fail "не удалось создать файл: $target (нет каталога или прав)"
+  fi
+  # Файл создан этим запуском: при прерывании (Ctrl-C, завершение) незаконченную копию убираем.
+  trap 'rm -f -- "$target"; printf "\nПрервано, незаконченная копия удалена: %s\n" "$target" >&2; exit 130' INT TERM
+  chmod 600 -- "$target"
+  if ! docker compose --profile edge exec -T db pg_dump -U alpha -d alpha -Fc < /dev/null > "$target"; then
+    rm -f -- "$target"
+    fail "pg_dump завершился с ошибкой, файл удалён: $target"
+  fi
+  if [ ! -s "$target" ] || ! dump_is_readable "$target"; then
+    rm -f -- "$target"
+    fail "копия пуста или не читается целиком (pg_restore), файл удалён: $target"
+  fi
+  trap - INT TERM
+  say "Копия сохранена: $target ($(wc -c < "$target" | tr -d ' ') байт)"
+  say "Восстановить: ./deploy.sh restore -- $(shell_quote "$target")"
+}
+
+do_restore() {
+  local answer=""
+  check_docker
+  require_db_running
+  dump_is_readable "$copy_file" || fail "файл не читается целиком как копия базы (повреждён или обрезан), данные не тронуты: $copy_file"
+  if [ "$assume_yes" = "0" ]; then
+    printf 'Все текущие данные базы пропадут, их заменит копия: %s\n' "$copy_file"
+    printf 'Свежую копию текущих данных снимает команда: ./deploy.sh backup\n'
+    printf 'Продолжить? Введите «да»: '
+    read -r answer || answer=""
+    if [ "$answer" != "да" ]; then
+      say ""
+      say "Отменено."
+      exit 1
+    fi
+  fi
+  say "Останавливаю сервер, чтобы никто не писал в базу..."
+  docker compose --profile edge stop server
+  recreate_failed() {
+    fail "$1 Сервер остановлен. Устраните причину и запустите ./deploy.sh restore -- $(shell_quote "$copy_file") снова; запустить сервер без восстановления: ./deploy.sh <домен>"
+  }
+  docker compose --profile edge exec -T db psql -U alpha -d postgres -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS alpha WITH (FORCE)" < /dev/null \
+    || recreate_failed "Не удалось удалить старую базу."
+  docker compose --profile edge exec -T db psql -U alpha -d postgres -v ON_ERROR_STOP=1 \
+    -c "CREATE DATABASE alpha OWNER alpha" < /dev/null \
+    || recreate_failed "Не удалось создать новую базу."
+  say "Загружаю копию..."
+  if ! docker compose --profile edge exec -T db pg_restore -U alpha -d alpha --no-owner --exit-on-error < "$copy_file"; then
+    fail "не удалось загрузить файл $copy_file. Сервер остановлен, в базе частично загруженные данные. Восстановите другую копию: ./deploy.sh restore -- <другой файл>. Запуск без восстановления (./deploy.sh <домен>) поднимет частично загруженную базу."
+  fi
+  # Сервер запускается с теми же настройками, с которыми был создан: контейнер не пересоздаётся.
+  docker compose --profile edge up -d --no-recreate server
+  wait_app_ready
+  say "Готово: данные заменены копией $copy_file"
+}
+
 do_start() {
   check_docker
   if ! certificate_files_exist; then
@@ -270,6 +409,12 @@ case "$command_name" in
   logs)
     check_docker
     docker compose --profile edge logs -f --tail 100 server edge
+    ;;
+  backup)
+    do_backup
+    ;;
+  restore)
+    do_restore
     ;;
   status)
     check_docker
