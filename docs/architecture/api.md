@@ -52,7 +52,7 @@
 
 | Идентификатор | Вызов | Роль | Вход | Ответ | Ошибки |
 |---|---|---|---|---|---|
-| api:POST-auth-register | `POST /api/v1/auth/register` | все | почта, пароль (10–128), ФИО, телефон, `personal_data_consent: true` | 201 токен и пользователь | 409 адрес занят, 422 |
+| api:POST-auth-register | `POST /api/v1/auth/register` | все | почта, пароль (10–128), ФИО, телефон, `personal_data_consent: true` | 201 токен и пользователь | 403 регистрация закрыта (`REGISTRATION_OPEN=0`), 409 адрес занят, 422 |
 | api:POST-auth-login | `POST /api/v1/auth/login` | все | почта, пароль | токен и пользователь (с ролью) | 401, 429 |
 | api:POST-auth-logout | `POST /api/v1/auth/logout` | все | | 204 | |
 | api:GET-me | `GET /api/v1/me` | все | | пользователь | 401 |
