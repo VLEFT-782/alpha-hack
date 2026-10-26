@@ -19,6 +19,7 @@ class Toast(StrEnum):
     SIGNED = "signed"
     DECISION_SAVED = "decision_saved"
     MESSAGE_SENT = "message_sent"
+    INVITED = "invited"
 
 
 TOAST_TEXT = MappingProxyType(
@@ -30,6 +31,10 @@ TOAST_TEXT = MappingProxyType(
         Toast.SIGNED: "Договор подписан. Перечисляем средства.",
         Toast.DECISION_SAVED: "Решение сохранено.",
         Toast.MESSAGE_SENT: "Сообщение отправлено.",
+        Toast.INVITED: (
+            "Приглашение отправлено. Если у человека есть кабинет с этим адресом, "
+            "оно придёт к нему."
+        ),
     }
 )
 

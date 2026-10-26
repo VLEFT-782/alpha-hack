@@ -26,7 +26,7 @@
     </div>
     <div class="field">
       <label for="text">Сообщение</label>
-      <textarea id="text" name="text" rows="4" maxlength="4000" required>{% if topic == 'name_correction' %}ФИО в кабинете не совпадает с реестром. Прикладываю подтверждающий документ.{% else %}{{ prefill or '' }}{% endif %}</textarea>
+      <textarea id="text" name="text" rows="4" maxlength="4000" required>{% if company_note %}{{ company_note }} {% endif %}{% if topic == 'name_correction' %}ФИО в кабинете не совпадает с реестром. Прикладываю подтверждающий документ.{% else %}{{ prefill or '' }}{% endif %}</textarea>
     </div>
     <div class="field">
       <label for="file">Файл <span class="hint">(PDF, PNG или JPEG до 10 МиБ; для исправления ФИО: паспорт или свидетельство)</span></label>

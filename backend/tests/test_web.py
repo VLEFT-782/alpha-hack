@@ -123,7 +123,7 @@ def test_login_locks_after_failures() -> None:
     for _ in range(MAX_FAILED_LOGINS):
         visitor.login(password=WRONG_PASSWORD)
     response = visitor.login(password=PASSWORD)
-    assert response.status_code == 400
+    assert response.status_code == 429
     assert "Подождите" in response.text
 
 

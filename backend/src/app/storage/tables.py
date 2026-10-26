@@ -50,6 +50,7 @@ login_failures = Table(
     Column("id", BigInteger, primary_key=True, autoincrement=True),
     Column("email", String(254), nullable=False),
     Column("at", DateTime(timezone=True), nullable=False),
+    Column("source", String(64), nullable=False, server_default=""),
     Index("ix_login_failures_email_at", "email", "at"),
 )
 

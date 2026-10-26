@@ -1,8 +1,8 @@
-<div id="progress" {% if view.polling %}hx-get="/companies/{{ view.company_id }}/progress" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div id="progress" {% if view.polling %}hx-get="/companies/{{ view.company_id }}/progress" hx-trigger="every {{ '10s' if view.registry_retrying else '2s' }}" hx-swap="outerHTML"{% endif %}>
   <section class="card progress-card {% if view.confirmed %}done{% endif %}">
     <h2>1. Компания в реестре</h2>
     {% if view.stop %}
-      <div class="error" role="alert">{{ view.stop }}</div>
+      <div class="notice" role="status">{{ view.stop }}</div>
     {% endif %}
     {% if view.registry %}
       <dl class="facts">
@@ -29,7 +29,11 @@
       <div class="skeleton" aria-busy="true" aria-label="Загрузка данных реестра">
         <span class="skeleton-line wide"></span><span class="skeleton-line"></span><span class="skeleton-line"></span><span class="skeleton-line"></span>
       </div>
-      <p>Загружаем данные из реестра… Это займёт несколько секунд, страницу обновлять не нужно.</p>
+      {% if view.registry_retrying %}
+        <p>Реестр отвечает не сразу: мы повторяем запрос сами. Ответ может прийти через несколько минут, страницу обновлять не нужно.</p>
+      {% else %}
+        <p>Загружаем данные из реестра… Это займёт несколько секунд, страницу обновлять не нужно.</p>
+      {% endif %}
     {% elif not view.stop %}
       <p class="muted">Данные реестра устарели, обновляем.</p>
     {% endif %}

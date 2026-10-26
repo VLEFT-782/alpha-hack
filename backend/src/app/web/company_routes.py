@@ -34,9 +34,11 @@ from app.application.progress import updated_applications
 from app.application.queries import list_applications, list_companies
 from app.application.results import NoAccess, NotReady, Refused, Saved
 from app.application.runtime import Runtime
+from app.application.support import list_my_tickets
 from app.domain.base import InvariantError, value_object
 from app.domain.dossier import User
 from app.domain.identity import parse_email
+from app.domain.support import TicketStatus
 from app.logic.statement import (
     StatementError,
     decode_statement,
@@ -67,6 +69,7 @@ from app.web.forms import (
 )
 from app.web.labels import MEMBER_LABELS
 from app.web.render import page_context, render
+from app.web.toasts import Toast, redirect_with_toast
 from app.web.views import (
     DetailsValues,
     FinanceValues,
@@ -120,9 +123,14 @@ def _company_page(
         for item in list_applications(deps.rt, auth.user)
         if item.application.company_id == dossier.company.id
     )
+    open_chat = next(
+        (t for t in list_my_tickets(deps.rt, auth.user) if t.status is TicketStatus.OPEN), None
+    )
     context = page_context(
         auth,
         view=view,
+        company_id=dossier.company.id,
+        support_chat_id=open_chat.id if open_chat else None,
         members=None if isinstance(members, NoAccess) else members,
         member_labels=MEMBER_LABELS,
         applications=applications,
@@ -458,7 +466,7 @@ def invite(
         return _company_page(deps, request, auth, dossier, problem)
     if isinstance(invite_member(deps.rt, auth.user, company_id, email), NoAccess):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Компания не найдена")
-    return RedirectResponse(_company_url(company_id), status_code=SEE_OTHER)
+    return redirect_with_toast(_company_url(company_id), Toast.INVITED)
 
 
 type InvitationAnswer = Callable[[Runtime, User, UUID], Saved | Refused | NoAccess]

@@ -223,8 +223,8 @@ def test_req_qlt_012_migration_backfills_only_unambiguous_original_terms(
     with postgres_engine.begin() as connection:
         config = alembic_config()
         config.attributes["connection"] = connection
-        command.downgrade(config, "0005")
-        command.upgrade(config, "0006")
+        command.downgrade(config, "0007")
+        command.upgrade(config, "0008")
 
     assert world.application(ordinary.id).decision_terms == ordinary.terms
     assert world.application(accepted.id).decision_terms is None

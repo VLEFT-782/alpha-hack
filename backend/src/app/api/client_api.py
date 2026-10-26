@@ -1,12 +1,13 @@
 """JSON API клиента: вход, компания и досье, предложения, заявка (docs/architecture/api.md)."""
 
+import math
 from collections.abc import Callable, Mapping
 from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -171,15 +172,17 @@ def register(deps: Deps, body: RegisterIn) -> TokenOut:
     tags=["Вход"],
     responses={401: UNAUTHORIZED, 429: {"model": ErrorOut, "description": "Вход временно закрыт"}},
 )
-def api_login(deps: Deps, body: LoginIn) -> TokenOut:
+def api_login(request: Request, deps: Deps, body: LoginIn) -> TokenOut:
     try:
         email = parse_email(body.email)
     except InvariantError as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный адрес или пароль") from error
-    result = login(deps.rt, email, body.password)
+    result = login(deps.rt, email, body.password, request.client.host if request.client else "")
     if isinstance(result, LoginLocked):
         raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Слишком много попыток, ждите 15 минут"
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Слишком много попыток, подождите и повторите",
+            headers={"Retry-After": str(max(1, math.ceil(result.retry_after.total_seconds())))},
         )
     if not isinstance(result, LoggedIn):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный адрес или пароль")

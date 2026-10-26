@@ -43,7 +43,7 @@ class Tables:
     def __init__(self) -> None:
         self.users: list[User] = []
         self.sessions: list[SessionRecord] = []
-        self.failures: list[tuple[Email, datetime]] = []
+        self.failures: list[tuple[Email, datetime, str]] = []
         self.companies: list[Company] = []
         self.memberships: list[Membership] = []
         self.facts: list[Fact] = []
@@ -126,14 +126,20 @@ class FakeAttempts:
     def __init__(self, tables: Tables) -> None:
         self._tables = tables
 
-    def count_failures_since(self, email: Email, since: datetime) -> int:
-        return sum(1 for who, at in self._tables.failures if who == email and at > since)
+    def failure_times(
+        self, email: Email, since: datetime, source: str | None
+    ) -> tuple[datetime, ...]:
+        return tuple(
+            at
+            for who, at, where in self._tables.failures
+            if who == email and at > since and (source is None or where == source)
+        )
 
-    def record_failure(self, email: Email, at: datetime) -> None:
-        self._tables.failures.append((email, at))
+    def record_failure(self, email: Email, at: datetime, source: str) -> None:
+        self._tables.failures.append((email, at, source))
 
     def clear(self, email: Email) -> None:
-        self._tables.failures = [(who, at) for who, at in self._tables.failures if who != email]
+        self._tables.failures = [f for f in self._tables.failures if f[0] != email]
 
 
 class FakeCompanies:

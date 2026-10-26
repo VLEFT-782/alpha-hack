@@ -1,3 +1,4 @@
+from types import MappingProxyType
 from uuid import UUID
 
 from app.application.common import find_active_membership
@@ -8,6 +9,23 @@ from app.domain.base import value_object
 from app.domain.credit import Application
 from app.domain.dossier import Company, MembershipRole, User
 from app.domain.facts import FactCode
+from app.logic.readiness import BlockerKind, Readiness
+
+WAITING_LABELS = MappingProxyType(
+    {
+        BlockerKind.REGISTRY_UNAVAILABLE: "Ждём ответ реестра",
+        BlockerKind.BUREAU_UNAVAILABLE: "Ждём бюро кредитных историй",
+        BlockerKind.REPRESENTATIVE_MISMATCH: "Ждёт исправления ФИО в поддержке",
+    }
+)
+
+
+def waiting_reason(readiness: Readiness) -> str | None:
+    """Клиент ничего сделать не может и ждёт внешний источник или поддержку: говорим об этом."""
+    kinds = [blocker.kind for blocker in readiness.blockers]
+    if readiness.stop is not None or not kinds or any(kind not in WAITING_LABELS for kind in kinds):
+        return None
+    return WAITING_LABELS[kinds[0]]
 
 
 @value_object
@@ -17,6 +35,7 @@ class CompanySummary:
     can_submit: bool
     blockers_count: int
     stop: str | None
+    waiting: str | None = None
 
 
 @value_object
@@ -43,6 +62,7 @@ def list_companies(rt: Runtime, user: User) -> tuple[CompanySummary, ...]:
                 can_submit=dossier.readiness.can_submit,
                 blockers_count=len(dossier.readiness.blockers),
                 stop=dossier.readiness.stop.message if dossier.readiness.stop else None,
+                waiting=waiting_reason(dossier.readiness),
             )
         )
     return tuple(summaries)
