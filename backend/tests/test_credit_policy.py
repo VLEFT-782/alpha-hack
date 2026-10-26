@@ -709,15 +709,15 @@ def test_req_fun_022_web_policy_page_is_view_only_for_the_officer(world: World) 
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-def test_req_dmo_004_demo_login_shows_second_key_only_in_demo_mode(*, enabled: bool) -> None:
+def test_req_dmo_004_demo_login_has_no_risk_manager_button(*, enabled: bool) -> None:
+    """Политика только для просмотра: кнопки риск-менеджера на странице входа нет."""
     world = World(ops=OpsConfig(demo_tools=enabled))
     browser = Browser(world)
 
     page = browser.client.get("/login").text
 
-    assert ("risk@example.ru" in page) is enabled
-    if enabled:
-        assert "Риск-менеджер (второй ключ)" in page
+    assert "risk@example.ru" not in page
+    assert "Риск-менеджер (второй ключ)" not in page
 
 
 def test_req_dmo_004_seeded_risk_manager_can_log_in(world: World) -> None:
