@@ -88,6 +88,7 @@ from app.domain.dossier import User
 from app.domain.identity import parse_email, parse_inn, parse_person_name, parse_phone
 from app.domain.money import Money, TermMonths
 from app.web.deps import Deps, refuse_after
+from app.web.limits import client_address
 
 router = APIRouter(prefix="/api/v1")
 bearer = HTTPBearer(auto_error=False, description="Токен из POST /api/v1/auth/login")
@@ -177,7 +178,7 @@ def api_login(request: Request, deps: Deps, body: LoginIn) -> TokenOut:
         email = parse_email(body.email)
     except InvariantError as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный адрес или пароль") from error
-    result = login(deps.rt, email, body.password, request.client.host if request.client else "")
+    result = login(deps.rt, email, body.password, client_address(request, deps.trusted_proxies))
     if isinstance(result, LoginLocked):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
