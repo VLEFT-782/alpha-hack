@@ -4,7 +4,7 @@
 
 | Раздел | Что внутри | Для чего |
 |---|---|---|
-| [product/](product/vision.md) | Видение, потребители, гипотезы, стратегия, [обоснование предметной области](product/domain-rationale.md), [сценарий презентации](product/presentation.md) | Зачем делаем и для кого |
+| [product/](product/vision.md) | Видение, потребители, гипотезы, стратегия, [обоснование предметной области](product/domain-rationale.md), [путеводитель по демонстрации](product/demo-guide.md), [сценарий презентации](product/presentation.md) | Зачем делаем и для кого |
 | [requirements/](requirements/README.md) | Реестр требований с идентификаторами | Что система обязана делать |
 | [decisions/](decisions/0001-ai-and-environment-tooling.md) | Решения (ADR) и упрощения | Почему выбрали так |
 | [process/](process/workflow.md) | Как мы работаем, работа с ИИ, ритуал, риски | Как устроена работа команды |

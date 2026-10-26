@@ -1,6 +1,6 @@
 # Участие в проекте
 
-Как устроена работа команды: от задачи до слитого pull request. Описание самого решения и запуск: [README.md](README.md).
+Как устроена работа команды: от задачи до слитого pull request. Описание решения: [README.md](README.md), запуск: [running.md](docs/architecture/running.md).
 
 ## Первые 10 минут
 
@@ -23,7 +23,7 @@
 ## Нормы и проверки
 
 - Правила для людей и ИИ: [AGENTS.md](AGENTS.md); нормы кода: [docs/standards/code.md](docs/standards/code.md) и [python.md](docs/standards/python.md). Нет спецификации — нет кода.
-- Перед отправкой: `python3 tools/check full` и проверки бэкенда (раздел «Качество и CI» в [README](README.md#качество-и-ci)).
+- Перед отправкой: `python3 tools/check full` и проверки бэкенда ([как запустить локально](docs/architecture/running.md#проверки-и-частые-задачи)).
 - Подписей и атрибуции ИИ в коммитах и PR нет; секретов и реальных персональных данных в репозитории нет.
 - Закрытые пути (пайплайн, промпты, настройки агентов, `policy.toml`, `.github/`) правит мейнтейнер.
 - Решения (`docs/decisions/`) и журнал (`docs/journal/`) только дополняются.

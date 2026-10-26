@@ -4,6 +4,9 @@
 
 ## Не выпущено
 
+### Изменено
+- README сокращён до обзора: запуск и команды вынесены в `docs/architecture/running.md`, настройки в `configuration.md`, записи, тестовые ИНН и сценарий на 5 минут в `docs/product/demo-guide.md`; `INSTRUCTION.md` влит в `running.md`.
+
 ### Добавлено
 - Запуск как на сервере: nginx с HTTPS (`./start.sh --edge`) и сценарий `./deploy.sh <домен>`; доверенный прокси `TRUSTED_PROXIES`, закрытая регистрация `REGISTRATION_OPEN` ([ADR-0029](docs/decisions/0029-edge-proxy-and-public-mode.md)).
 - CI: проверки бэкенда с тестами на PostgreSQL, сводка тестов на странице запуска, проверка запуска в Docker.
