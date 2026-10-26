@@ -11,7 +11,7 @@
 - Команды `./start.sh backup` и `./start.sh restore` (и в `deploy.sh`): копия базы в файл и восстановление с проверкой файла и подтверждением; раздел «Эксплуатация» в `docs/architecture/operations.md`.
 - Покрытие кода тестами в сводке CI ([ADR-0031](docs/decisions/0031-test-coverage-report.md)); скриншоты интерфейса в README.
 - `CONTRIBUTING.md`, `SECURITY.md`, страница «Где что искать» в `docs/architecture`, `docs/architecture/operations.md`.
-- Кредитная политика с версиями и правилом двух ключей: страница `/bank/policy`, проверка черновика на прошлых заявках с числом «не проверено», воспроизведение прежнего решения по его версии ([кредитная политика](docs/features/credit-policy/spec.md), [ADR-0032](docs/decisions/0032-policy-precision-and-original-terms.md)). Для показа добавлен второй специалист `risk@example.ru`.
+- Кредитная политика с версиями: страница `/bank/policy` только для просмотра (кредитный специалист политику не меняет), проверка черновика на прошлых заявках с числом «не проверено», воспроизведение прежнего решения по его версии ([кредитная политика](docs/features/credit-policy/spec.md), [ADR-0032](docs/decisions/0032-policy-precision-and-original-terms.md)). Для показа добавлен второй специалист `risk@example.ru`.
 - Блокировка входа считается по паре «почта и адрес»: чужой перебор не запирает владельца почты, закрытый вход отвечает 429 с `Retry-After` ([ADR-0033](docs/decisions/0033-login-lockout-per-source.md)).
 - Правки по аудиту интерфейса: `Cache-Control: no-store` на страницах и в API, очереди поддержки и заявок снова обновляются сами, итог на странице подбора, когда ни один продукт не подходит ([отчёт](QA-REPORT.md)).
 

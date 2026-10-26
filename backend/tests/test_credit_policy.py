@@ -197,27 +197,6 @@ def test_req_fun_022_extreme_form_numbers_raise_field_error(field: str, value: s
     assert raised.value.field == field
 
 
-@pytest.mark.parametrize(("field", "value"), EXTREME_FORM_VALUES, ids=EXTREME_FORM_IDS)
-def test_req_fun_022_extreme_web_numbers_do_not_create_draft(
-    world: World,
-    field: str,
-    value: str,
-) -> None:
-    officer = staff_browser(world, UserRole.CREDIT_OFFICER, "extreme-form@example.ru")
-    payload = {
-        "auto_approve_from": "100",
-        "auto_reject_below": "35",
-        "reject_delinquencies": "3",
-        "auto_payment_share": "30",
-        "note": NOTE,
-    }
-
-    response = officer.post("/bank/policy", "/bank/policy", **(payload | {field: value}))
-
-    assert response.status_code == 400
-    assert world.tables.policies == []
-
-
 def test_req_fun_022_create_draft_assigns_number_and_audits_reason(
     world: World, author: User
 ) -> None:
@@ -711,47 +690,22 @@ def test_req_qlt_011_client_is_sent_to_staff_login(world: World) -> None:
     assert browser.client.get(response.headers["location"]).status_code == 200
 
 
-@pytest.mark.parametrize("value", ["0", "101", "abc"])
-def test_req_fun_022_web_invalid_threshold_does_not_create_draft(world: World, value: str) -> None:
-    officer = staff_browser(world, UserRole.CREDIT_OFFICER, "web-author@example.ru")
-
-    response = officer.post(
-        "/bank/policy",
-        "/bank/policy",
-        auto_approve_from=value,
-        auto_reject_below="35",
-        reject_delinquencies="3",
-        auto_payment_share="30",
-        note=NOTE,
-    )
-
-    assert response.status_code == 400
-    assert world.tables.policies == []
-    assert 'role="alert"' in response.text or 'class="error"' in response.text
-
-
-def test_req_fun_022_web_create_and_activate_with_second_key(world: World) -> None:
+def test_req_fun_022_web_policy_page_is_view_only_for_the_officer(world: World) -> None:
     first = staff_browser(world, UserRole.CREDIT_OFFICER, "web-first@example.ru")
     second = staff_browser(world, UserRole.CREDIT_OFFICER, "web-second@example.ru")
-    response = first.post(
-        "/bank/policy",
-        "/bank/policy",
-        auto_approve_from="100",
-        auto_reject_below="35",
-        reject_delinquencies="3",
-        auto_payment_share="30",
-        note=NOTE,
-    )
-    assert response.status_code == 303
-    created = world.tables.policies[0]
-    page = first.client.get("/bank/policy").text
-    assert "двух ключей" in page
-    assert f'action="/bank/policy/{created.id}/activate"' not in page
+    created = draft(world, world.staff(UserRole.CREDIT_OFFICER, "web-author@example.ru"))
+    activate = f"/bank/policy/{created.id}/activate"
+    tokens = {"csrf": first.csrf("/bank/applications")}
 
-    activated = second.post(f"/bank/policy/{created.id}/activate", "/bank/policy")
-
-    assert activated.status_code == 303
-    assert world.tables.policies[0].status is PolicyStatus.ACTIVE
+    for officer in (first, second):
+        page = officer.client.get("/bank/policy").text
+        assert created.label in page
+        assert 'name="auto_approve_from"' not in page
+        assert 'action="/bank/policy' not in page
+    assert first.client.post("/bank/policy", data=tokens).status_code == 405
+    for path in (activate, f"/bank/policy/{created.id}/discard", "/bank/policy/restore/decision-1"):
+        assert first.client.post(path, data=tokens).status_code == 404
+    assert world.tables.policies[0].status is PolicyStatus.DRAFT
 
 
 @pytest.mark.parametrize("enabled", [True, False])
