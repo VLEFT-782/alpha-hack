@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Кабинет · Гамма Банк{% endblock %}
+{% block title %}Кабинет · Гамма кредитование{% endblock %}
 {% block content %}
 {% if notice %}<div class="notice">{{ notice }}</div>{% endif %}
 {% for inv in invitations %}
@@ -63,6 +63,8 @@
     <span class="badge bad">{{ item.stop }}</span>
   {% elif item.can_submit %}
     <span class="badge ok">Готово к подаче заявки</span>
+  {% elif item.waiting %}
+    <span class="badge pending">{{ item.waiting }}</span>
   {% else %}
     <span class="badge warn">Нужно шагов: {{ item.blockers_count }}</span>
   {% endif %}

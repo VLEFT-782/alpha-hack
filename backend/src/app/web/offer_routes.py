@@ -105,6 +105,9 @@ def _offers_context(  # noqa: PLR0913, PLR0917 — контекст страни
         offers_total=len({v.product.code for v in result.verdicts})
         if isinstance(result, OffersView)
         else 0,
+        suitable_total=sum(isinstance(v, Suitable) for v in result.verdicts)
+        if isinstance(result, OffersView)
+        else 0,
         offer_filter=chosen,
         products=own_products,
         guides=guides,

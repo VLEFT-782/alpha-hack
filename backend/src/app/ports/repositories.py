@@ -46,9 +46,13 @@ class SessionRepository(Protocol):
 
 
 class LoginAttemptRepository(Protocol):
-    def count_failures_since(self, email: Email, since: datetime) -> int: ...
+    def failure_times(
+        self, email: Email, since: datetime, source: str | None
+    ) -> tuple[datetime, ...]:
+        """Время неудач по почте: с одного адреса или (source=None) со всех."""
+        ...
 
-    def record_failure(self, email: Email, at: datetime) -> None: ...
+    def record_failure(self, email: Email, at: datetime, source: str) -> None: ...
 
     def clear(self, email: Email) -> None: ...
 
@@ -241,9 +245,12 @@ class PolicyRepository(Protocol):
         version_id: UUID,
         status: PolicyStatus,
         *,
+        expected_status: PolicyStatus,
         activated_by: UUID | None = None,
         activated_at: datetime | None = None,
-    ) -> None: ...
+    ) -> bool:
+        """Атомарно меняет состояние при совпадении ожидаемого; иначе False."""
+        ...
 
     def find_by_id(self, version_id: UUID) -> PolicyVersion | None: ...
 

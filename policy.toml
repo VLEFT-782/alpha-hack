@@ -195,7 +195,7 @@ missing_test_severity = "warn"
 [layout]
 severity = "error"
 # Каталоги в корне (файлы в корне не проверяются). backend: код по стеку ADR-0010.
-allowed_roots = [".claude", ".github", ".githooks", "docs", "tools", "prompts", "backend"]
+allowed_roots = [".claude", ".github", ".githooks", "docs", "tools", "prompts", "backend", "deploy"]
 allowed_docs_dirs = [
   "product", "requirements", "decisions", "process", "standards", "journal",
   "architecture", "features",

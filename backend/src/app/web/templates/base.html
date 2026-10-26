@@ -2,9 +2,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6faf4">
-  <title>{% block title %}Гамма Банк{% endblock %}</title>
+  <title>{% block title %}Гамма кредитование{% endblock %}</title>
   <meta name="htmx-config" content='{"historyCacheSize":0,"scrollIntoViewOnBoost":false,"includeIndicatorStyles":false,"allowEval":false}'>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/inter-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -45,7 +45,7 @@
     <div class="bar">
       <a class="brand" href="/">
         <span class="brand-mark" aria-hidden="true">γ</span>
-        <span class="brand-copy"><strong>Гамма Банк</strong><small>Бизнес</small></span>
+        <span class="brand-copy"><strong>Гамма кредитование</strong><small>Бизнес</small></span>
       </a>
       {% if user %}
       <div class="top-right">
@@ -67,7 +67,7 @@
     {% block content %}{% endblock %}
   </main>
   <footer class="site-foot">
-    Гамма Банк · Бизнес: учебный прототип: данные синтетические, подписание и выдача смоделированы.
+    Гамма кредитование · Бизнес: учебный прототип: данные синтетические, подписание и выдача смоделированы.
     <a href="/legal">Условия и обработка данных</a>
   </footer>
   {% if user %}
@@ -79,6 +79,7 @@
         <a class="nav-item {% if path.startswith('/support') %}active{% endif %}" href="/support"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-chat"/></svg>Поддержка</a>
         <a class="nav-item {% if path == '/companies/new' %}active{% endif %}" href="/companies/new"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-plus"/></svg>Добавить компанию</a>
       {% elif user.role.value == 'credit_officer' %}
+        {% if extended_process %}<a class="nav-item {% if path.startswith('/bank/policy') %}active{% endif %}" href="/bank/policy"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-scale"/></svg>Политика</a>{% endif %}
         <a class="nav-item {% if path.startswith('/bank/applications') %}active{% endif %}" href="/bank/applications"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-doc"/></svg>Заявки</a>
         <a class="nav-item {% if path.startswith('/bank/audit') %}active{% endif %}" href="/bank/audit"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-list"/></svg>Журнал</a>
         <a class="nav-item {% if path.startswith('/bank/system') %}active{% endif %}" href="/bank/system"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-pulse"/></svg>Система</a>

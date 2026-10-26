@@ -43,7 +43,7 @@ class Tables:
     def __init__(self) -> None:
         self.users: list[User] = []
         self.sessions: list[SessionRecord] = []
-        self.failures: list[tuple[Email, datetime]] = []
+        self.failures: list[tuple[Email, datetime, str]] = []
         self.companies: list[Company] = []
         self.memberships: list[Membership] = []
         self.facts: list[Fact] = []
@@ -126,14 +126,20 @@ class FakeAttempts:
     def __init__(self, tables: Tables) -> None:
         self._tables = tables
 
-    def count_failures_since(self, email: Email, since: datetime) -> int:
-        return sum(1 for who, at in self._tables.failures if who == email and at > since)
+    def failure_times(
+        self, email: Email, since: datetime, source: str | None
+    ) -> tuple[datetime, ...]:
+        return tuple(
+            at
+            for who, at, where in self._tables.failures
+            if who == email and at > since and (source is None or where == source)
+        )
 
-    def record_failure(self, email: Email, at: datetime) -> None:
-        self._tables.failures.append((email, at))
+    def record_failure(self, email: Email, at: datetime, source: str) -> None:
+        self._tables.failures.append((email, at, source))
 
     def clear(self, email: Email) -> None:
-        self._tables.failures = [(who, at) for who, at in self._tables.failures if who != email]
+        self._tables.failures = [f for f in self._tables.failures if f[0] != email]
 
 
 class FakeCompanies:
@@ -307,8 +313,11 @@ class FakeApplications:
         current = self.find_by_id(application.id)
         if current is None or current.version != expected_version:
             return False
+        saved = replace(
+            application, decision_terms=current.decision_terms or application.decision_terms
+        )
         self._tables.applications = [
-            application if a.id == application.id else a for a in self._tables.applications
+            saved if a.id == application.id else a for a in self._tables.applications
         ]
         return True
 
@@ -383,7 +392,11 @@ class FakeAudit:
 
 def _in_scope(event: AuditEvent, scope: AuditScope) -> bool:
     if scope is AuditScope.APPLICATIONS:
-        return event.application_id is not None
+        return event.application_id is not None or event.action in (
+            AuditAction.POLICY_DRAFTED,
+            AuditAction.POLICY_ACTIVATED,
+            AuditAction.POLICY_DISCARDED,
+        )
     return event.ticket_id is not None or event.action is AuditAction.NAME_CORRECTED
 
 
@@ -550,9 +563,13 @@ class FakePolicies:
         version_id: UUID,
         status: PolicyStatus,
         *,
+        expected_status: PolicyStatus,
         activated_by: UUID | None = None,
         activated_at: datetime | None = None,
-    ) -> None:
+    ) -> bool:
+        current = self.find_by_id(version_id)
+        if current is None or current.status is not expected_status:
+            return False
         if self._clashes(version_id, status):
             raise DuplicateError
         self._tables.policies = [
@@ -566,6 +583,7 @@ class FakePolicies:
             else v
             for v in self._tables.policies
         ]
+        return True
 
     def find_by_id(self, version_id: UUID) -> PolicyVersion | None:
         return next((v for v in self._tables.policies if v.id == version_id), None)

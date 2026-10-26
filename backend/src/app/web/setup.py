@@ -16,6 +16,7 @@ from app.web import (
     bank_routes,
     company_routes,
     offer_routes,
+    policy_routes,
     support_routes,
     system_routes,
 )
@@ -74,6 +75,24 @@ def _wrong_section(request: Request, error: Exception) -> Response:
     if request.headers.get(HX_REQUEST):
         return Response(status_code=status.HTTP_200_OK, headers={"HX-Redirect": target})
     return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
+
+
+REGISTRATION_CLOSED = "Регистрация закрыта."
+REGISTRATION_PATHS = ("/register", "/api/v1/auth/register")
+
+
+def _registration_closed(request: Request) -> Response:
+    if request.url.path.startswith(API_PREFIX):
+        return JSONResponse({"detail": REGISTRATION_CLOSED}, status.HTTP_403_FORBIDDEN)
+    deps = request.app.state.web
+    page: HTMLResponse = render(
+        deps,
+        request,
+        "registration_closed.html",
+        page_context(_known_user(request, deps)),
+        status.HTTP_403_FORBIDDEN,
+    )
+    return page
 
 
 def _error_page(request: Request, title: str, message: str, code: int) -> HTMLResponse:
@@ -152,7 +171,10 @@ async def _security_headers(request: Request, call_next: RequestResponseEndpoint
             "Файл больше 10 МиБ. Уменьшите его или пришлите частями.",
             status.HTTP_413_CONTENT_TOO_LARGE,
         )
-    response = await call_next(request)
+    web: WebDeps = request.app.state.web
+    # Раньше разбора формы и тела: битое тело закрытой регистрации тоже получает 403.
+    closed = not web.registration_open and request.url.path in REGISTRATION_PATHS
+    response = _registration_closed(request) if closed else await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
     # Страницы и ответы API с личными данными не кешируются; у статики свой заголовок.
@@ -188,6 +210,7 @@ def mount_web(app: FastAPI, deps: WebDeps) -> None:
     app.include_router(system_routes.router)
     app.include_router(support_routes.router)
     app.include_router(bank_routes.router)
+    app.include_router(policy_routes.router)
     app.add_exception_handler(LoginRequired, _login_required)
     app.add_exception_handler(WrongSection, _wrong_section)
     app.add_exception_handler(HTTPException, _http_error)

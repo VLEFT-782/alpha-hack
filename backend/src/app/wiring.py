@@ -92,6 +92,8 @@ def build_web_module(metrics: Metrics | None = None) -> WebModule:
         templates=make_templates(),
         bounds=need_bounds(products),
         cookie_secure=settings.cookie_secure,
+        trusted_proxies=settings.trusted_proxies,
+        registration_open=settings.registration_open,
     )
     worker = (
         BackgroundWorker(

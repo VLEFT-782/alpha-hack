@@ -11,6 +11,7 @@ import socket
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import TypedDict, Unpack
 from uuid import UUID
 
 import pytest
@@ -168,7 +169,16 @@ REJECTED = ApplicationStatus.REJECTED
 COUNTER = ApplicationStatus.COUNTER_OFFER
 
 
-def features(**changes: int | Decimal | bool) -> Features:
+class FeatureChanges(TypedDict, total=False):
+    risk_points: int
+    monthly_revenue: Decimal
+    payment_share: Decimal
+    debt_load: Decimal
+    delinquencies: int
+    has_history: bool
+
+
+def features(**changes: Unpack[FeatureChanges]) -> Features:
     base = Features(
         risk_points=POINTS,
         monthly_revenue=Decimal(2_000_000),
@@ -177,7 +187,7 @@ def features(**changes: int | Decimal | bool) -> Features:
         delinquencies=0,
         has_history=True,
     )
-    return replace(base, **changes)  # type: ignore[arg-type]
+    return replace(base, **changes)
 
 
 # --- исходы ----------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ view.title }} · Гамма Банк{% endblock %}
+{% block title %}{{ view.title }} · Гамма кредитование{% endblock %}
 {% block content %}
 {% set d = details_override if details_override is defined else view.details %}
 {% set f = finance_override if finance_override is defined else view.finance %}
@@ -11,8 +11,8 @@
     {% if error and error_field != 'statement' %}<div class="error" role="alert">{{ error }}</div>{% endif %}
     {% if not view.is_owner %}<div class="notice">Вы участник компании: данные можно смотреть и дополнять, а согласие на запрос в БКИ и заявку оформляет владелец.</div>{% endif %}
     {% if view.name_mismatch %}
-      <div class="notice">ФИО в учётной записи не совпадает с реестром. Если вы меняли фамилию, напишите в поддержку и приложите документ.
-        <div class="actions"><a class="button" href="/support?topic=name_correction">Написать в поддержку</a></div></div>
+      <div class="notice">ФИО в учётной записи не совпадает с руководителем в реестре. Если вы меняли фамилию, напишите в поддержку и приложите документ. Если руководитель другой человек, укажите свою настоящую роль в сведениях о компании.
+        <div class="actions">{% if support_chat_id %}<a class="button" href="/support/{{ support_chat_id }}?text={{ ('Компания «' ~ view.title ~ '», ИНН ' ~ view.inn ~ '.')|urlencode }}">Открыть чат поддержки</a> <span class="small muted">Обращение уже отправлено: ответ придёт в чат.</span>{% else %}<a class="button" href="/support?topic=name_correction&company={{ company_id }}">Написать в поддержку</a>{% endif %}</div></div>
     {% endif %}
   </div>
 </section>
@@ -110,11 +110,11 @@
       </div>
     </div>
     {% if error and error_field == 'statement' %}<div class="error small" role="alert">{{ error }}</div>{% endif %}
-    <form method="post" action="/companies/{{ view.company_id }}/statement" enctype="multipart/form-data" class="statement-form">
+    <form method="post" action="/companies/{{ view.company_id }}/statement" enctype="multipart/form-data" hx-encoding="multipart/form-data" class="statement-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input id="statement-file" name="file" type="file" accept=".txt,text/plain">
       <button type="submit" class="secondary">Загрузить выписку</button>
-      <a class="small" href="/companies/{{ view.company_id }}/statement/sample">Скачать пример выписки для этой компании</a>
+      <a class="small" hx-boost="false" href="/companies/{{ view.company_id }}/statement/sample">Скачать пример выписки для этой компании</a>
     </form>
     {% if statement %}
       <div class="statement-result">

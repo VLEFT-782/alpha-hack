@@ -126,7 +126,7 @@ def _representative_blockers(state: DossierState) -> tuple[Blocker, ...]:
         return ()
     message = (
         "ФИО в вашей учётной записи не совпало с реестром. Подать заявку можно после "
-        "исправления ФИО через поддержку банка (чат поддержки появится позже)."
+        "исправления ФИО через поддержку банка."
     )
     return (Blocker(kind=BlockerKind.REPRESENTATIVE_MISMATCH, message=message),)
 
@@ -174,7 +174,25 @@ def _finance_blockers(state: DossierState) -> tuple[Blocker, ...]:
     return (Blocker(kind=BlockerKind.FINANCE_MISSING, message=message),)
 
 
+def _early_name_notice(state: DossierState) -> tuple[str, ...]:
+    """Роль ещё не выбрана, а ФИО уже не совпадает с руководителем: предупреждаем до анкеты."""
+    head = state.snapshot.find_text(FactCode.REGISTRY_HEAD_NAME)
+    if head is None or state.snapshot.find_text(FactCode.CLIENT_ROLE) is not None:
+        return ()
+    if names_match(state.user_name, head):
+        return ()
+    message = (
+        f"По реестру руководитель компании: {head}, а в вашей учётной записи другое ФИО. "
+        "Если вы руководитель или собственник, заявку можно будет подать после исправления ФИО "
+        "через поддержку. Если вы представляете компанию в другой роли, укажите её в сведениях."
+    )
+    return (message,)
+
+
 def _notices(state: DossierState) -> tuple[str, ...]:
+    early = _early_name_notice(state)
+    if early:
+        return early
     declared = state.snapshot.find_money(FactCode.DECLARED_MONTHLY_PAYMENTS)
     bureau = state.snapshot.find_money(FactCode.BUREAU_MONTHLY_PAYMENTS)
     if declared is None or bureau is None:

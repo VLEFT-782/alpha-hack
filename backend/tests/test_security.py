@@ -31,6 +31,7 @@ PUBLIC_PATHS = {
     "/metrics",
     "/status",
     "/openapi.json",
+    "/docs",  # REQ-DOC-003: интерактивная документация открыта без входа (ADR-0030)
     "/api/v1/auth/login",
     "/api/v1/auth/register",
     "/api/v1/auth/logout",
@@ -267,7 +268,16 @@ def test_login_does_not_reveal_whether_an_account_exists() -> None:
 def test_security_headers_are_on_every_kind_of_response() -> None:
     world = World()
     browser = signed_in(world)
-    pages = ["/login", "/cabinet", "/nonexistent", "/static/app.css", "/api/v1/auth/login"]
+    pages = [
+        "/login",
+        "/cabinet",
+        "/nonexistent",
+        "/static/app.css",
+        "/api/v1/auth/login",
+        "/docs",
+        "/static/docs-init.js",
+        "/static/vendor/swagger-ui/swagger-ui-bundle.js",
+    ]
     for path in pages:
         headers = browser.client.get(path).headers
         assert headers["x-content-type-options"] == "nosniff", path

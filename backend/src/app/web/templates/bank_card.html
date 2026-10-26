@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ card.title }} · заявка · Гамма Банк{% endblock %}
+{% block title %}{{ card.title }} · заявка · Гамма кредитование{% endblock %}
 {% block content %}
 {% set a = card.application %}
 <section>
@@ -98,6 +98,7 @@
 
 <section class="card how-decided">
   <h2>Как получено решение</h2>
+  {% if a.decision_terms %}<p class="small muted">Исходные условия автоматического решения: {{ a.decision_terms.amount|money }} на {{ a.decision_terms.term.value }} мес., платёж {{ a.decision_terms.monthly_payment|money }} в месяц. Принятые позже условия банка их не меняют.</p>{% endif %}
   {% if card.extended and card.rules %}
     <p class="small muted">Версия правил: <code>{{ card.rules_version }}</code>{% if card.auto_event and card.auto_event.rules_version and card.auto_event.rules_version != card.rules_version %} · решение записано по версии <code>{{ card.auto_event.rules_version }}</code>{% endif %}. Входные данные взяты из снимка заявки ниже.</p>
     <div class="table-scroll">
@@ -147,7 +148,7 @@
         <div class="field">
           <label for="amount">Сумма для других условий, ₽</label>
           <input id="amount" name="amount" type="text" inputmode="numeric" value="{% if card.show_suggestion %}{{ card.suggestion.amount|int }}{% endif %}">
-          {% if card.show_suggestion %}<p class="hint">Ориентир по платежу и лимиту: до {{ card.suggestion|money }} (платёж не больше 30% выручки, лимит автоодобрения продукта); оценка риска и кредитная история в ориентире не учтены.</p>{% endif %}
+          {% if card.show_suggestion %}<p class="hint">Ориентир по платежу и лимиту: до {{ card.suggestion|money }} (платёж не больше {{ (card.auto_payment_share * 100)|percent }} выручки, лимит автоодобрения продукта); оценка риска и кредитная история в ориентире не учтены.</p>{% endif %}
         </div>
         <div class="field">
           <label for="term">Срок, месяцев</label>

@@ -12,7 +12,9 @@ MIN_PASSWORD_LENGTH = 10
 MAX_PASSWORD_LENGTH = 128
 SESSION_TTL = timedelta(hours=12)
 LOCKOUT_WINDOW = timedelta(minutes=15)
-MAX_FAILED_LOGINS = 5
+MAX_FAILED_LOGINS = 5  # неудачных попыток по одной почте с одного адреса
+MAX_FAILED_LOGINS_ANY_SOURCE = 30  # потолок по одной почте со всех адресов вместе
+MIN_RETRY_AFTER = timedelta(seconds=1)
 PERSONAL_DATA_CONSENT_VERSION = "2026-10-21"
 
 
@@ -61,7 +63,9 @@ class LoginFailed:
 
 @value_object
 class LoginLocked:
-    """Слишком много неудачных попыток: вход временно закрыт."""
+    """Слишком много неудачных попыток: вход временно закрыт; сколько ждать до новой попытки."""
+
+    retry_after: timedelta
 
 
 type LoginResult = LoggedIn | LoginFailed | LoginLocked
@@ -107,19 +111,39 @@ def register_user(rt: Runtime, data: RegistrationData) -> RegistrationResult:
     return Registered(user=user)
 
 
-def login(rt: Runtime, email: Email, password: str) -> LoginResult:
+def _wait_for_slot(times: tuple[datetime, ...], limit: int, now: datetime) -> timedelta | None:
+    """Сколько ждать, пока самая давняя из решающих неудач выйдет из окна; None: вход открыт."""
+    if len(times) < limit:
+        return None
+    unlocks_at = sorted(times)[len(times) - limit] + LOCKOUT_WINDOW
+    return max(unlocks_at - now, MIN_RETRY_AFTER)
+
+
+def _lock_wait(repos: Repositories, email: Email, source: str, now: datetime) -> timedelta | None:
+    """Блокируется перебирающий пароль, а не владелец почты: счёт по паре «почта и адрес»."""
+    since = now - LOCKOUT_WINDOW
+    waits = (
+        _wait_for_slot(repos.attempts.failure_times(email, since, source), MAX_FAILED_LOGINS, now),
+        _wait_for_slot(
+            repos.attempts.failure_times(email, since, None), MAX_FAILED_LOGINS_ANY_SOURCE, now
+        ),
+    )
+    return max((wait for wait in waits if wait is not None), default=None)
+
+
+def login(rt: Runtime, email: Email, password: str, source: str = "") -> LoginResult:
     now = rt.clock.now()
     with rt.storage.transaction() as repos:
-        failures = repos.attempts.count_failures_since(email, now - LOCKOUT_WINDOW)
-        if failures >= MAX_FAILED_LOGINS:
-            return LoginLocked()
+        wait = _lock_wait(repos, email, source, now)
+        if wait is not None:
+            return LoginLocked(retry_after=wait)
         user = repos.users.find_by_email(email)
         if user is None:
             rt.hasher.hash(password)  # то же время ответа, что и при неверном пароле
-            repos.attempts.record_failure(email, now)
+            repos.attempts.record_failure(email, now, source)
             return LoginFailed()
         if not rt.hasher.verify(password, user.password_hash):
-            repos.attempts.record_failure(email, now)
+            repos.attempts.record_failure(email, now, source)
             return LoginFailed()
         repos.attempts.clear(email)
         token = _open_session(rt, repos, user, now)

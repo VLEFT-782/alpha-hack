@@ -1,5 +1,5 @@
 // Небольшие улучшения поверх страниц. Без этого файла всё работает: формы отправляются сразу,
-// уведомление скрывает CSS, число во вкладке и подсказки показа не появляются.
+// уведомление скрывает CSS, число обновлений во вкладке не появляется.
 (function () {
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -35,14 +35,17 @@
     cancel.addEventListener("click", close);
     dialog.addEventListener("cancel", function () { dialog.remove(); });
     proceed.addEventListener("click", function () {
+      // Обновлённый подбор или статус мог заменить форму: старое подтверждение больше не действует.
+      if (!form.isConnected) {
+        text.textContent = "Данные на странице обновились. Проверьте условия и подтвердите действие заново.";
+        proceed.hidden = true;
+        cancel.textContent = "Понятно";
+        cancel.focus();
+        return;
+      }
       close();
-      // Пока диалог открыт, опрос статуса мог заменить блок вместе с формой: тогда ищем
-      // ту же форму по адресу; если её больше нет, состояние изменилось — показываем новое.
-      var action = form.getAttribute("action");
-      var target = form.isConnected ? form : document.querySelector('form[action="' + action + '"]');
-      if (!target) { window.location.reload(); return; }
-      confirmed.add(target);
-      target.requestSubmit();
+      confirmed.add(form);
+      form.requestSubmit();
     });
     dialog.showModal();
     cancel.focus();
@@ -88,6 +91,11 @@
     });
     window.addEventListener("scroll", update, { passive: true });
     update();
+  }
+  // Фильтры и «Что если» на телефоне свёрнуты, чтобы кредиты были видны сразу; на широком экране раскрыты.
+  function setupFolds() {
+    if (!window.matchMedia || !window.matchMedia("(max-width: 720px)").matches) { return; }
+    document.querySelectorAll("details[data-fold]").forEach(function (fold) { fold.open = false; });
   }
   function setupRanges() {
     document.querySelectorAll('input[type="range"]').forEach(function (input) {
@@ -252,7 +260,9 @@
   document.addEventListener("htmx:beforeSwap", function (event) {
     var detail = event.detail;
     var text = detail.xhr && detail.xhr.responseText;
-    if (detail.boosted || typeof text !== "string" || !/<html[\s>]/i.test(text)) { return; }
+    // Очереди банка опрашивают целую страницу и берут из неё блок через hx-select: для них страница в ответе нормальна.
+    var picksBlock = Boolean(detail.elt && detail.elt.hasAttribute && detail.elt.hasAttribute("hx-select"));
+    if (detail.boosted || picksBlock || typeof text !== "string" || !/<html[\s>]/i.test(text)) { return; }
     detail.shouldSwap = false;
     var address = detail.xhr.responseURL;
     if (address && address !== window.location.href) { window.location.assign(address); }
@@ -373,6 +383,7 @@
     insert.addEventListener("click", function (event) {
       event.preventDefault();
       field.value = source.textContent.trim();
+      field.dispatchEvent(new Event("input", { bubbles: true }));
       field.focus();
       field.classList.add("filled");
       setTimeout(function () { field.classList.remove("filled"); }, 900);
@@ -504,7 +515,7 @@
   function pageReady() {
     rememberTitle();
     seenBefore = readSeen();
-    refresh(); setupRanges(); setupToTop(); revealPasswords(); setupDemoLogin(); setupComposer(); setupDraft(); scrollChatToEnd();
+    refresh(); setupRanges(); setupFolds(); setupToTop(); revealPasswords(); setupDemoLogin(); setupComposer(); setupDraft(); scrollChatToEnd();
   }
   document.addEventListener("htmx:afterSwap", function (event) {
     if (event.detail.boosted) { return; }

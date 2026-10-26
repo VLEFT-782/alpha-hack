@@ -236,6 +236,9 @@ AUDIT_LABELS = MappingProxyType(
         AuditAction.STUCK_HANDED_OVER: "Передана специалисту по таймауту",
         AuditAction.DEMO_FAULT_CHANGED: "Сбой режима показа",
         AuditAction.DEMO_RESET: "Сброс демонстрации",
+        AuditAction.POLICY_DRAFTED: "Черновик политики",
+        AuditAction.POLICY_ACTIVATED: "Включение политики",
+        AuditAction.POLICY_DISCARDED: "Отклонение политики",
     }
 )
 TOPIC_LABELS = MappingProxyType(

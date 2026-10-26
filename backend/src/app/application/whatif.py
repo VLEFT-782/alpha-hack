@@ -15,6 +15,7 @@ from app.application.applications import (
 )
 from app.application.dossier import Dossier, load_dossier
 from app.application.lifecycle import withdraw_application
+from app.application.policy import active_policy
 from app.application.queries import get_application
 from app.application.results import NoAccess, Refused
 from app.application.runtime import Runtime
@@ -30,6 +31,7 @@ from app.domain.credit import (
 from app.domain.dossier import User
 from app.domain.facts import HISTORY_PRESENT, Fact, FactCode, SourceKind, Trust
 from app.domain.money import Money, TermMonths
+from app.domain.policy import PolicyParams
 from app.logic.capacity import CapacityUse, credit_capacity
 from app.logic.decision import approval_probability, instant_amount, terms_for
 from app.logic.formatting import format_money
@@ -118,16 +120,23 @@ def _fits_term(product: Product, term: TermMonths, score: RiskScore) -> bool:
     return within and score.points >= product.min_score
 
 
-def _instant(
-    product: Product, term: TermMonths, snapshot: Snapshot, score: RiskScore, monthly: Decimal
-) -> Money | None:
+@value_object
+class InstantData:
+    snapshot: Snapshot
+    score: RiskScore
+    monthly: Decimal
+    policy: PolicyParams
+
+
+def _instant(product: Product, term: TermMonths, data: InstantData) -> Money | None:
     return instant_amount(
         product,
         term,
-        score.points,
-        monthly,
-        has_history=snapshot.find_text(FactCode.BUREAU_HISTORY) == HISTORY_PRESENT,
-        delinquencies=snapshot.find_int(FactCode.BUREAU_DELINQUENCIES_12M) or 0,
+        data.score.points,
+        data.monthly,
+        has_history=data.snapshot.find_text(FactCode.BUREAU_HISTORY) == HISTORY_PRESENT,
+        delinquencies=data.snapshot.find_int(FactCode.BUREAU_DELINQUENCIES_12M) or 0,
+        policy=data.policy,
     )
 
 
@@ -140,9 +149,19 @@ def _largest(amounts: list[Money | None]) -> Money | None:
     return max(known, key=lambda money: money.amount) if known else None
 
 
+@value_object
+class Standing:
+    """Что не зависит от гипотезы: дата, занятый лимит и действующая политика."""
+
+    today: date
+    used: int
+    policy: PolicyParams
+
+
 def _outlook(
-    rt: Runtime, snapshot: Snapshot, need: NeedRequest, today: date, used: int
+    rt: Runtime, snapshot: Snapshot, need: NeedRequest, standing: Standing
 ) -> tuple[Outlook, RiskScore] | None:
+    today, used, policy = standing.today, standing.used, standing.policy
     score = find_risk(snapshot, today)
     monthly = find_monthly_revenue(snapshot)
     if score is None or monthly is None:
@@ -154,8 +173,8 @@ def _outlook(
         largest_fitting_amount(p, _rate(p, score, need), need.term, monthly) for p in products
     ]
     extended = rt.extended_process
-    instants = [_instant(p, need.term, snapshot, score, monthly) for p in products]
-    instant = _largest(instants) if extended else None
+    data = InstantData(snapshot=snapshot, score=score, monthly=monthly, policy=policy)
+    instant = _largest([_instant(p, need.term, data) for p in products]) if extended else None
     outlook = Outlook(
         suitable=sum(isinstance(v, Suitable) for v in verdicts),
         largest_fitting=_largest(fitting),
@@ -171,8 +190,11 @@ def what_if(rt: Runtime, dossier: Dossier, need: NeedRequest, change: WhatIf) ->
         return None
     today = rt.clock.now().date()
     used = dossier.used_capacity
-    now = _outlook(rt, dossier.snapshot, need, today, used)
-    then = _outlook(rt, hypothetical(dossier.snapshot, change), need, today, used)
+    with rt.storage.transaction() as repos:
+        policy = active_policy(repos).params
+    standing = Standing(today=today, used=used, policy=policy)
+    now = _outlook(rt, dossier.snapshot, need, standing)
+    then = _outlook(rt, hypothetical(dossier.snapshot, change), need, standing)
     if now is None or then is None:
         return None
     before, after = set(now[1].reasons), set(then[1].reasons)
@@ -195,11 +217,10 @@ def instant_amounts(
     monthly = find_monthly_revenue(snapshot)
     if score is None or monthly is None:
         return ()
-    pairs = (
-        (p.code, _instant(p, term, snapshot, score, monthly))
-        for p in rt.products
-        if _fits_term(p, term, score)
-    )
+    with rt.storage.transaction() as repos:
+        policy = active_policy(repos).params
+    data = InstantData(snapshot=snapshot, score=score, monthly=monthly, policy=policy)
+    pairs = ((p.code, _instant(p, term, data)) for p in rt.products if _fits_term(p, term, score))
     return tuple((code, amount) for code, amount in pairs if amount is not None)
 
 

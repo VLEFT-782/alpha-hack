@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
-from app.domain.base import value_object
+from app.domain.base import require, value_object
 from app.domain.credit import (
     NeedRequest,
     OfferVerdict,
@@ -132,6 +132,12 @@ class OfferFilter:
     bank: str = ""
     max_rate: Decimal | None = None
     instant_only: bool = False
+
+    def __post_init__(self) -> None:
+        require(
+            self.max_payment is None or (self.max_payment.is_finite() and self.max_payment > 0),
+            "Ограничение платежа должно быть конечным положительным числом",
+        )
 
     @property
     def narrows_to_suitable(self) -> bool:

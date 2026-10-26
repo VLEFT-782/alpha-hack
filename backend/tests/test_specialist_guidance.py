@@ -1,6 +1,7 @@
 """Рабочее место специалиста в проводнике: норма рассмотрения, как получено решение,
 воспроизведение, метка решения (guided-experience, раздел 8)."""
 
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from itertools import product as combinations
@@ -13,6 +14,7 @@ from test_guided_web import OFFICER, onboarded, two_waiting
 from world import World
 
 from app.application.lifecycle import Moved
+from app.application.policy import PolicyDraft, activate_policy, create_policy_draft
 from app.application.review import (
     RawDecision,
     decide_application,
@@ -23,7 +25,7 @@ from app.catalog.products import load_products
 from app.domain.audit import AuditAction
 from app.domain.dossier import UserRole
 from app.domain.money import Money, TermMonths
-from app.logic import decision
+from app.domain.policy import BUILTIN_POLICY, PolicyVersion
 from app.logic.decision import (
     RULES_VERSION,
     AutoOutcome,
@@ -106,22 +108,30 @@ def test_replay_reports_a_match_with_the_recorded_decision() -> None:
     assert "Версия правил изменилась" not in result
 
 
-def test_replay_shows_a_difference_and_a_changed_rules_version(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_replay_preserves_recorded_decision_after_policy_version_changes() -> None:
     world = World()
-    # Платёж по заявке на 3 млн ₽ около 7,5% выручки: при минимальном пороге 5% решение иное.
-    client, company = onboarded(world)
-    application = submit(world, client, company, amount="3000000")
+    browser, company = onboarded(world)
+    application = submit(world, browser, company, amount="3000000")
     world.decide_in_background()
     officer = staff_browser(world, UserRole.CREDIT_OFFICER, OFFICER)
-    monkeypatch.setattr(decision, "AUTO_PAYMENT_SHARE", Decimal("0.05"))
-    monkeypatch.setattr("app.application.review.RULES_VERSION", "decision-2")
+    author = world.staff(UserRole.CREDIT_OFFICER, "policy-author@example.ru")
+    reviewer = world.staff(UserRole.CREDIT_OFFICER, "policy-reviewer@example.ru")
+    created = create_policy_draft(
+        world.rt,
+        author,
+        PolicyDraft(
+            params=replace(BUILTIN_POLICY, auto_payment_share=Decimal("0.05")),
+            note="Строгая оценка",
+        ),
+    )
+    assert isinstance(created, PolicyVersion)
+    assert isinstance(activate_policy(world.rt, reviewer, created.id), PolicyVersion)
     page = CARD.format(application)
     result = officer.post(f"{page}/replay", page).text
-    assert 'data-replay="differs"' in result
+    assert 'data-replay="match"' in result
     assert "Версия правил изменилась" in result
-    assert "decision-2" in result
+    assert "decision-1" in result
+    assert created.label in result
 
 
 def test_officer_decision_shows_the_officer_name_on_the_card() -> None:

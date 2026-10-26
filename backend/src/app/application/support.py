@@ -550,5 +550,6 @@ def support_draft(rt: Runtime, staff: User, ticket_id: UUID) -> str | None:
         last_client_text=from_client[-1].message.text if from_client else "",
         application=latest.application if latest else None,
         company_title=latest.title if latest else None,
+        extended_process=rt.extended_process,
     )
     return compose_draft(context)

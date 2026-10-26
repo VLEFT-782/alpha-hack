@@ -52,7 +52,7 @@ class Product:
     min_score: int
     auto_approve_limit: Money
     weight: int = 1
-    bank: str = "Гамма Банк"
+    bank: str = "Гамма кредитование"
     reference: str = ""
     partner: bool = False
     source_url: str = ""
@@ -193,6 +193,7 @@ class Application:
     client_note: str | None = None
     assignee_id: UUID | None = None
     offer: Terms | None = None
+    decision_terms: Terms | None = None
 
     def __post_init__(self) -> None:
         require(self.created_at.tzinfo is not None, "Время создания указывается с часовым поясом")

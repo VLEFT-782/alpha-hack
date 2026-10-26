@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.application.accounts import AuthContext
+from app.application.dossier import load_dossier
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.runtime import Runtime
 from app.application.support import (
@@ -50,6 +51,7 @@ from app.web.forms import (
 )
 from app.web.render import page_context, render
 from app.web.toasts import Toast, redirect_with_toast, remember_toast
+from app.web.views import build_company_view
 
 router = APIRouter()
 SEE_OTHER = status.HTTP_303_SEE_OTHER
@@ -77,13 +79,32 @@ def _prefill(request: Request) -> str:
     return request.query_params.get("text", "")[:PREFILL_LIMIT]
 
 
-def _list_page(
-    deps: Deps, request: Request, auth: ClientAuth, error: str | None, topic: str
+def _company_note(deps: Deps, auth: ClientAuth, raw: str) -> str:
+    """Строка о компании, с которой клиент пришёл в поддержку: сотрудник видит, о какой речь."""
+    try:
+        company_id = UUID(raw)
+    except ValueError:
+        return ""
+    dossier = load_dossier(deps.rt, auth.user, company_id)
+    if isinstance(dossier, NoAccess):
+        return ""
+    view = build_company_view(dossier)
+    return f"Компания «{view.title}», ИНН {view.inn}."
+
+
+def _list_page(  # noqa: PLR0913, PLR0917 — страница собирается из запроса, ошибки и подсказки
+    deps: Deps,
+    request: Request,
+    auth: ClientAuth,
+    error: str | None,
+    topic: str,
+    company_note: str = "",
 ) -> HTMLResponse:
     context = page_context(
         auth,
         error=error,
         topic=topic,
+        company_note=company_note,
         name_subject=NAME_SUBJECT,
         prefill=_prefill(request),
     )
@@ -92,18 +113,34 @@ def _list_page(
 
 
 @router.get("/support", include_in_schema=False)
-def support_list(
-    request: Request, deps: Deps, auth: ClientAuth, topic: str = "", text: str = ""
+def support_list(  # noqa: PLR0913, PLR0917 — параметры страницы приходят из адреса
+    request: Request,
+    deps: Deps,
+    auth: ClientAuth,
+    topic: str = "",
+    text: str = "",
+    company: str = "",
 ) -> Response:
     """У клиента один чат: он есть, открываем его; нет, показываем форму первого письма."""
+    note = _company_note(deps, auth, company) if company else ""
     mine = list_my_tickets(deps.rt, auth.user)
     if mine:
         target = _client_url(mine[0].id)
+        prefill = f"{note} {text}".strip()[:PREFILL_LIMIT]
         return RedirectResponse(
-            f"{target}?text={quote(text[:PREFILL_LIMIT])}" if text else target,
+            f"{target}?text={quote(prefill)}" if prefill else target,
             status_code=SEE_OTHER,
         )
-    return _list_page(deps, request, auth, None, topic)
+    return _list_page(deps, request, auth, None, topic, note)
+
+
+def _parse_topic(raw: str) -> TicketTopic:
+    if not raw:
+        return TicketTopic.QUESTION
+    try:
+        return TicketTopic(raw)
+    except ValueError as error:
+        raise InvariantError("Такой темы обращения нет: выберите тему из списка.") from error
 
 
 @router.post("/support", include_in_schema=False)
@@ -115,7 +152,7 @@ def support_open(
 ) -> Response:
     check_csrf(auth, form.csrf)
     try:
-        topic = TicketTopic(form.topic) if form.topic else TicketTopic.QUESTION
+        topic = _parse_topic(form.topic)
         subject = form.subject.strip() or (
             NAME_SUBJECT if topic is TicketTopic.NAME_CORRECTION else "Вопрос"
         )

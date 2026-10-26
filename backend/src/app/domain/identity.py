@@ -59,7 +59,10 @@ class Inn:
 
 
 def parse_inn(raw: str) -> Inn:
-    return Inn(value=raw.strip())
+    """ИНН из ввода. Код региона 00 не бывает: такой ИНН принимать нельзя, но сохранённые читаем."""
+    inn = Inn(value=raw.strip())
+    require(inn.value[:2] != "00", "В ИНН неверный код региона: он не может начинаться с 00")
+    return inn
 
 
 def with_checksum(digits: str) -> str:
