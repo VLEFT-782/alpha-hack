@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Кредитная политика · Гамма Банк{% endblock %}
+{% block title %}Кредитная политика · Гамма кредитование{% endblock %}
 {% macro params(p) %}
 <dl class="facts"><dt>Одобрение при оценке от</dt><dd>{{ p.auto_approve_from }}</dd><dt>Отказ при оценке ниже</dt><dd>{{ p.auto_reject_below }}</dd><dt>Просрочек для отказа от</dt><dd>{{ p.reject_delinquencies }}</dd><dt>Доля платежа до</dt><dd>{{ (p.auto_payment_share * 100)|percent }}</dd></dl>
 {% endmacro %}
