@@ -13,6 +13,7 @@ MAX_DELINQUENCIES: Final = 12
 MIN_SHARE: Final = Decimal("0.05")
 MAX_SHARE: Final = Decimal("0.40")
 FIRST_NUMBER: Final = 2
+MAX_NUMBER: Final = 2_147_483_647
 
 
 @value_object
@@ -38,7 +39,8 @@ class PolicyParams:
             "Просрочек для отказа: от 1 до 12",
         )
         require(
-            MIN_SHARE <= self.auto_payment_share <= MAX_SHARE,
+            self.auto_payment_share.is_finite()
+            and MIN_SHARE <= self.auto_payment_share <= MAX_SHARE,
             "Доля платежа: от 5% до 40% (не больше критерия подбора)",
         )
 
@@ -74,7 +76,10 @@ class PolicyVersion:
     activated_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        require(self.number >= FIRST_NUMBER, "Номер версии политики начинается с 2")
+        require(
+            FIRST_NUMBER <= self.number <= MAX_NUMBER,
+            "Номер версии политики от 2 до 2147483647",
+        )
 
     @property
     def label(self) -> str:
@@ -84,4 +89,12 @@ class PolicyVersion:
 def label_number(label: str) -> int | None:
     """Номер версии по метке `policy-N`; для встроенной и чужих меток None."""
     prefix, _, number = label.partition("-")
-    return int(number) if prefix == "policy" and number.isdigit() else None
+    if (
+        prefix != "policy"
+        or not number.isascii()
+        or not number.isdecimal()
+        or len(number) > len(str(MAX_NUMBER))
+    ):
+        return None
+    value = int(number)
+    return value if FIRST_NUMBER <= value <= MAX_NUMBER and str(value) == number else None

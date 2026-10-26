@@ -101,6 +101,7 @@ def render(
     toast = read_toast(request)
     context.setdefault("toast", toast)
     context.setdefault("demo_tools", deps.rt.ops.demo_tools)
+    context.setdefault("extended_process", deps.rt.extended_process)
     context.setdefault("support_online", _support_online(deps, context))
     response = deps.templates.TemplateResponse(request, name, context, status_code=status_code)
     if toast is not None:

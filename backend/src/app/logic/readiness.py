@@ -126,7 +126,7 @@ def _representative_blockers(state: DossierState) -> tuple[Blocker, ...]:
         return ()
     message = (
         "ФИО в вашей учётной записи не совпало с реестром. Подать заявку можно после "
-        "исправления ФИО через поддержку банка (чат поддержки появится позже)."
+        "исправления ФИО через поддержку банка."
     )
     return (Blocker(kind=BlockerKind.REPRESENTATIVE_MISMATCH, message=message),)
 

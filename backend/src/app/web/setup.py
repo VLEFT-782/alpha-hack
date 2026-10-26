@@ -16,6 +16,7 @@ from app.web import (
     bank_routes,
     company_routes,
     offer_routes,
+    policy_routes,
     support_routes,
     system_routes,
 )
@@ -209,6 +210,7 @@ def mount_web(app: FastAPI, deps: WebDeps) -> None:
     app.include_router(system_routes.router)
     app.include_router(support_routes.router)
     app.include_router(bank_routes.router)
+    app.include_router(policy_routes.router)
     app.add_exception_handler(LoginRequired, _login_required)
     app.add_exception_handler(WrongSection, _wrong_section)
     app.add_exception_handler(HTTPException, _http_error)

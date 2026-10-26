@@ -79,6 +79,7 @@
         <a class="nav-item {% if path.startswith('/support') %}active{% endif %}" href="/support"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-chat"/></svg>Поддержка</a>
         <a class="nav-item {% if path == '/companies/new' %}active{% endif %}" href="/companies/new"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-plus"/></svg>Добавить компанию</a>
       {% elif user.role.value == 'credit_officer' %}
+        {% if extended_process %}<a class="nav-item {% if path.startswith('/bank/policy') %}active{% endif %}" href="/bank/policy"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-scale"/></svg>Политика</a>{% endif %}
         <a class="nav-item {% if path.startswith('/bank/applications') %}active{% endif %}" href="/bank/applications"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-doc"/></svg>Заявки</a>
         <a class="nav-item {% if path.startswith('/bank/audit') %}active{% endif %}" href="/bank/audit"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-list"/></svg>Журнал</a>
         <a class="nav-item {% if path.startswith('/bank/system') %}active{% endif %}" href="/bank/system"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-pulse"/></svg>Система</a>

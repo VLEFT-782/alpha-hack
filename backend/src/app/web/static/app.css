@@ -659,6 +659,7 @@ dl.facts, .facts { display: grid; grid-template-columns: minmax(140px, max-conte
 .offer-layout { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); align-items: start; gap: 18px; }
 .offer-parameters { padding: 25px; }
 .offer-side { display: grid; min-width: 0; gap: 16px; }
+.offer-side .offer-parameters { position: static; }
 .offer-parameters h2 { margin-bottom: 6px; }
 .offer-parameters > .muted { margin-bottom: 22px; }
 .offer-parameters .field { margin-bottom: 26px; }

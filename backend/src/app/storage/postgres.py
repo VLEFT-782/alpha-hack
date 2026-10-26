@@ -14,11 +14,13 @@ from sqlalchemy import (
     delete,
     func,
     insert,
+    literal,
     or_,
     select,
     text,
     update,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
@@ -575,6 +577,29 @@ def _reasons(raw: list[object]) -> tuple[str, ...]:
     return tuple(str(item) for item in raw)
 
 
+def _decision_terms(row: RowMapping) -> Terms | None:
+    raw = row["decision_terms"]
+    if raw is None:
+        return None
+    return Terms(
+        amount=Money(amount=Decimal(raw["amount"])),
+        term=TermMonths(value=raw["term"]),
+        annual_rate=Decimal(raw["annual_rate"]),
+        monthly_payment=Money(amount=Decimal(raw["monthly_payment"])),
+    )
+
+
+def _terms_json(terms: Terms | None) -> dict[str, object] | None:
+    if terms is None:
+        return None
+    return {
+        "amount": str(terms.amount.amount),
+        "term": terms.term.value,
+        "annual_rate": str(terms.annual_rate),
+        "monthly_payment": str(terms.monthly_payment.amount),
+    }
+
+
 def _application(row: RowMapping) -> Application:
     return Application(
         id=row["id"],
@@ -597,6 +622,7 @@ def _application(row: RowMapping) -> Application:
         client_note=row["client_note"],
         assignee_id=row["assignee_id"],
         offer=_offer(row),
+        decision_terms=_decision_terms(row),
     )
 
 
@@ -620,6 +646,7 @@ def _application_values(application: Application) -> dict[str, object]:
         "offer_term_months": offer.term.value if offer else None,
         "offer_rate": offer.annual_rate if offer else None,
         "offer_payment": offer.monthly_payment.amount if offer else None,
+        "decision_terms": _terms_json(application.decision_terms),
     }
 
 
@@ -674,12 +701,17 @@ class PgApplications:
         return tuple(_application(row) for row in rows)
 
     def save(self, application: Application, expected_version: int) -> bool:
+        values = _application_values(application)
+        values["decision_terms"] = func.coalesce(
+            tables.applications.c.decision_terms,
+            literal(_terms_json(application.decision_terms), type_=JSONB(none_as_null=True)),
+        )
         try:
             result = self._connection.execute(
                 update(tables.applications)
                 .where(tables.applications.c.id == application.id)
                 .where(tables.applications.c.version == expected_version)
-                .values(**_application_values(application))
+                .values(**values)
             )
         except IntegrityError as error:
             # Индекс «одна открытая заявка»: другая заявка компании уже занимает её.
@@ -842,7 +874,16 @@ class PgAudit:
         columns = tables.audit_events.c
         condition: ColumnElement[bool]
         if scope is AuditScope.APPLICATIONS:
-            condition = columns.application_id.is_not(None)
+            condition = or_(
+                columns.application_id.is_not(None),
+                columns.action.in_(
+                    (
+                        AuditAction.POLICY_DRAFTED,
+                        AuditAction.POLICY_ACTIVATED,
+                        AuditAction.POLICY_DISCARDED,
+                    )
+                ),
+            )
         else:
             condition = or_(
                 columns.ticket_id.is_not(None), columns.action == AuditAction.NAME_CORRECTED
@@ -1219,20 +1260,25 @@ class PgPolicies:
         version_id: UUID,
         status: PolicyStatus,
         *,
+        expected_status: PolicyStatus,
         activated_by: UUID | None = None,
         activated_at: datetime | None = None,
-    ) -> None:
+    ) -> bool:
         changes: dict[str, object] = {"status": status.value}
         if activated_at is not None:
             changes |= {"activated_by": activated_by, "activated_at": activated_at}
         columns = tables.policy_versions.c
         try:
             with self._connection.begin_nested():
-                self._connection.execute(
-                    update(tables.policy_versions).where(columns.id == version_id).values(**changes)
+                result = self._connection.execute(
+                    update(tables.policy_versions)
+                    .where(columns.id == version_id, columns.status == expected_status.value)
+                    .values(**changes)
                 )
+                return result.rowcount == 1
         except IntegrityError as error:
             _duplicate_or_raise(error)
+            raise
 
     def _one(self, condition: ColumnElement[bool]) -> PolicyVersion | None:
         row = (

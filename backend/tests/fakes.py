@@ -307,8 +307,11 @@ class FakeApplications:
         current = self.find_by_id(application.id)
         if current is None or current.version != expected_version:
             return False
+        saved = replace(
+            application, decision_terms=current.decision_terms or application.decision_terms
+        )
         self._tables.applications = [
-            application if a.id == application.id else a for a in self._tables.applications
+            saved if a.id == application.id else a for a in self._tables.applications
         ]
         return True
 
@@ -383,7 +386,11 @@ class FakeAudit:
 
 def _in_scope(event: AuditEvent, scope: AuditScope) -> bool:
     if scope is AuditScope.APPLICATIONS:
-        return event.application_id is not None
+        return event.application_id is not None or event.action in (
+            AuditAction.POLICY_DRAFTED,
+            AuditAction.POLICY_ACTIVATED,
+            AuditAction.POLICY_DISCARDED,
+        )
     return event.ticket_id is not None or event.action is AuditAction.NAME_CORRECTED
 
 
@@ -550,9 +557,13 @@ class FakePolicies:
         version_id: UUID,
         status: PolicyStatus,
         *,
+        expected_status: PolicyStatus,
         activated_by: UUID | None = None,
         activated_at: datetime | None = None,
-    ) -> None:
+    ) -> bool:
+        current = self.find_by_id(version_id)
+        if current is None or current.status is not expected_status:
+            return False
         if self._clashes(version_id, status):
             raise DuplicateError
         self._tables.policies = [
@@ -566,6 +577,7 @@ class FakePolicies:
             else v
             for v in self._tables.policies
         ]
+        return True
 
     def find_by_id(self, version_id: UUID) -> PolicyVersion | None:
         return next((v for v in self._tables.policies if v.id == version_id), None)

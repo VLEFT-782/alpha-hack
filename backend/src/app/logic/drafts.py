@@ -28,6 +28,7 @@ NO_APPLICATION: Final = (
     "Подать заявку можно со страницы компании: когда данные готовы, там есть кнопка "
     "«Подобрать продукт»."
 )
+MANUAL_APPROVED: Final = "Заявка на {amount} одобрена. Решение доступно на странице заявки."
 STATUS_TEXT: Final = {
     ApplicationStatus.IN_PROCESSING: (
         "Заявка на {amount} по компании «{company}» обрабатывается: решение появится на странице "
@@ -69,6 +70,7 @@ class DraftContext:
     last_client_text: str
     application: Application | None
     company_title: str | None
+    extended_process: bool = True
 
 
 def _greeting(context: DraftContext) -> str:
@@ -91,7 +93,10 @@ def _application(context: DraftContext) -> str:
     application = context.application
     if application is None:
         return NO_APPLICATION
-    return STATUS_TEXT[application.status].format(
+    text = STATUS_TEXT[application.status]
+    if application.status is ApplicationStatus.APPROVED and not context.extended_process:
+        text = MANUAL_APPROVED
+    return text.format(
         amount=format_money(application.amount), company=context.company_title or "компании"
     )
 

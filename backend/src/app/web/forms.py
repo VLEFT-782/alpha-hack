@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException, InvalidOperation
 from typing import Annotated
 
 from fastapi import Depends, File, Form, Query, UploadFile
@@ -7,6 +7,7 @@ from fastapi import Depends, File, Form, Query, UploadFile
 from app.application.accounts import Password, RegistrationData
 from app.application.forms import RawCompanyDetails, RawFinanceForm
 from app.application.offers import NeedBounds, default_need
+from app.application.policy import PolicyDraft
 from app.application.support import Upload
 from app.application.whatif import WhatIf
 from app.domain.base import InvariantError, value_object
@@ -20,6 +21,7 @@ from app.domain.identity import (
     parse_phone,
 )
 from app.domain.money import Money, TermMonths
+from app.domain.policy import MAX_SHARE, MIN_SHARE, PolicyParams
 from app.domain.support import MAX_ATTACHMENT_BYTES
 from app.logic.offers import OfferFilter, OfferSort
 from app.logic.statement import MAX_STATEMENT_BYTES
@@ -615,3 +617,72 @@ def reset_form(
     csrf: Annotated[str, Form()] = "", confirm: Annotated[str, Form()] = ""
 ) -> ResetForm:
     return ResetForm(csrf=csrf, confirm=confirm)
+
+
+@value_object
+class PolicyForm:
+    csrf: str
+    auto_approve_from: str
+    auto_reject_below: str
+    reject_delinquencies: str
+    auto_payment_share: str
+    note: str
+
+
+def policy_form(  # noqa: PLR0913 — поля формы на границе HTTP
+    *,
+    csrf: Annotated[str, Form()] = "",
+    auto_approve_from: Annotated[str, Form()] = "",
+    auto_reject_below: Annotated[str, Form()] = "",
+    reject_delinquencies: Annotated[str, Form()] = "",
+    auto_payment_share: Annotated[str, Form()] = "",
+    note: Annotated[str, Form()] = "",
+) -> PolicyForm:
+    return PolicyForm(
+        csrf=csrf,
+        auto_approve_from=auto_approve_from,
+        auto_reject_below=auto_reject_below,
+        reject_delinquencies=reject_delinquencies,
+        auto_payment_share=auto_payment_share,
+        note=note,
+    )
+
+
+def _policy_integer(field: str, raw: str, minimum: int, maximum: int) -> int:
+    if not raw.strip().isascii() or not raw.strip().isdecimal():
+        raise FieldError(field, "Укажите целое число")
+    normalized = raw.strip().lstrip("0") or "0"
+    if len(normalized) > len(str(maximum)):
+        raise FieldError(field, f"Укажите число от {minimum} до {maximum}")
+    value = int(normalized)
+    if not minimum <= value <= maximum:
+        raise FieldError(field, f"Укажите число от {minimum} до {maximum}")
+    return value
+
+
+def parse_policy(form: PolicyForm) -> PolicyDraft:
+    approve = _policy_integer("auto_approve_from", form.auto_approve_from, 1, 100)
+    reject = _policy_integer("auto_reject_below", form.auto_reject_below, 0, approve - 1)
+    delinquencies = _policy_integer("reject_delinquencies", form.reject_delinquencies, 1, 12)
+    share = _parse_policy_share(form.auto_payment_share)
+    params = PolicyParams(
+        auto_approve_from=approve,
+        auto_reject_below=reject,
+        reject_delinquencies=delinquencies,
+        auto_payment_share=share,
+    )
+    return guard("note", lambda: PolicyDraft(params=params, note=form.note))
+
+
+def _parse_policy_share(raw: str) -> Decimal:
+    try:
+        percent = Decimal(raw.strip().replace(",", "."))
+    except DecimalException as error:
+        raise FieldError("auto_payment_share", "Укажите долю платежа от 5% до 40%") from error
+    if not percent.is_finite() or not MIN_SHARE * 100 <= percent <= MAX_SHARE * 100:
+        raise FieldError("auto_payment_share", "Укажите долю платежа от 5% до 40%")
+    parts = percent.as_tuple()
+    if not isinstance(parts.exponent, int):
+        raise FieldError("auto_payment_share", "Укажите конечное число")
+    # Сдвиг десятичной точки без округления текущим Decimal-контекстом.
+    return Decimal((parts.sign, parts.digits, parts.exponent - 2))
