@@ -89,7 +89,7 @@ def _forwarded(request: Request) -> str | None:
     return _address(",".join(values).rsplit(",", 1)[-1]) if values else None
 
 
-def _key(request: Request, trusted: TrustedProxies) -> str:
+def client_address(request: Request, trusted: TrustedProxies) -> str:
     """Кто делает запрос: клиент за доверенным прокси или адрес самого соединения."""
     peer = _client(request)
     return (_forwarded(request) or peer) if trusted.is_trusted(peer) else peer
@@ -117,7 +117,7 @@ def request_limiter(
         limiter = rt.limiter
         if limiter is None or _exempt(request.url.path):
             return await call_next(request)
-        who, now = _key(request, trusted), rt.clock.now()
+        who, now = client_address(request, trusted), rt.clock.now()
         rule = rule_for(request.method, request.url.path, rt.ops)
         buckets = [(f"{rule.key}:{who}", rule.limit)] if rule is not None else []
         buckets.append((f"{GENERAL_KEY}:{who}", rt.ops.requests_per_minute))

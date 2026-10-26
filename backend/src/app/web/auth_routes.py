@@ -37,6 +37,7 @@ from app.web.forms import (
     parse_registration,
     registration_form,
 )
+from app.web.limits import client_address
 from app.web.render import page_context, render, set_form_token_cookie, set_session_cookie
 
 router = APIRouter()
@@ -122,7 +123,7 @@ def login_submit(
         email = parse_login_email(form)
     except FieldError:
         return _page(deps, request, "login.html", {"error": LOGIN_ERROR, "email": form.email}, 400)
-    result = login(deps.rt, email, form.password, request.client.host if request.client else "")
+    result = login(deps.rt, email, form.password, client_address(request, deps.trusted_proxies))
     match result:
         case LoggedIn():
             response = RedirectResponse(home_of(result.user), status_code=SEE_OTHER)
