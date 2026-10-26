@@ -6,7 +6,7 @@ from html import unescape
 from uuid import UUID
 
 import pytest
-from browser import Browser
+from browser import Browser, Edge
 from test_web import COMPANY_URL, finished_path, open_company, signed_in
 from world import LLC_INN, PASSWORD, WRONG_PASSWORD, World, bad_bureau, llc_record
 
@@ -82,6 +82,39 @@ def test_web_lock_answers_429_with_retry_after_and_minutes() -> None:
     assert response.status_code == 429
     assert response.headers["Retry-After"] == str(int(LOCKOUT_WINDOW.total_seconds()))
     assert "Подождите 15 минут" in text_of(response.text)
+
+
+@pytest.mark.parametrize(("minutes", "word"), [(1, "1 минуту"), (2, "2 минуты"), (11, "11 минут")])
+def login_from(visitor: Browser, forwarded: str, password: str) -> int:
+    """Код ответа на вход anna@example.ru с заданным `X-Forwarded-For` (ADR-0033)."""
+    data = {
+        "form_token": visitor.form_token("/login"),
+        "email": "anna@example.ru",
+        "password": password,
+    }
+    response = visitor.client.post("/login", data=data, headers={"X-Forwarded-For": forwarded})
+    status: int = response.status_code
+    return status
+
+
+def test_lock_behind_a_trusted_proxy_covers_only_the_forwarded_source() -> None:
+    world = World()
+    world.register()
+    visitor = Browser(world, edge=Edge(trusted_proxies="*"))
+    for _ in range(MAX_FAILED_LOGINS):
+        login_from(visitor, ATTACKER_SOURCE, WRONG_PASSWORD)
+    assert login_from(visitor, ATTACKER_SOURCE, PASSWORD) == 429
+    assert login_from(visitor, OWNER_SOURCE, PASSWORD) == 303
+
+
+def test_forwarded_header_is_ignored_without_trusted_proxies() -> None:
+    world = World()
+    world.register()
+    visitor = Browser(world)
+    for _ in range(MAX_FAILED_LOGINS):
+        login_from(visitor, ATTACKER_SOURCE, WRONG_PASSWORD)
+    # Подмена заголовка не даёт другого источника: считается адрес соединения.
+    assert login_from(visitor, OWNER_SOURCE, PASSWORD) == 429
 
 
 @pytest.mark.parametrize(("minutes", "word"), [(1, "1 минуту"), (2, "2 минуты"), (11, "11 минут")])

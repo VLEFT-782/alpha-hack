@@ -11,7 +11,7 @@
         <tr{% if item.overdue %} class="overdue"{% endif %}>
           <td>{{ a.created_at|datetime_ru }}</td>
           <td>{% if item.waiting_for is not none %}{{ item.waiting_for|duration }}{% if item.overdue %} <span class="badge bad">дольше нормы</span>{% endif %}{% else %}нет{% endif %}</td>
-          <td><a href="/bank/applications/{{ a.id }}">{{ item.title }}</a><br><span class="muted small">ИНН {{ item.inn }}</span></td>
+          <td><a class="row-link" href="/bank/applications/{{ a.id }}">{{ item.title }}</a><br><span class="muted small">ИНН {{ item.inn }}</span></td>
           <td>{{ titles.get(a.product_code, a.product_code) }}</td>
           <td>{{ a.amount|money }} на {{ a.term.value }} мес.</td>
           <td>{{ a.risk_points }}{% if a.probability is not none %} · {{ a.probability }}%{% endif %}</td>

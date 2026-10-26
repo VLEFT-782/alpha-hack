@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import UUID
 
 from browser import Browser
-from test_bank_web import staff_browser
+from test_bank_web import manual_case, open_ticket_with_file, staff_browser
 from test_web import finished_path, signed_in
 from world import World
 
@@ -242,3 +242,38 @@ def test_status_badge_wraps_inside_its_background() -> None:
     assert rule is not None
     assert "nowrap" not in rule.group(1)
     assert "max-width: 100%" in rule.group(1)
+
+
+def test_whole_queue_row_opens_the_item_not_only_its_text() -> None:
+    """Заявку и обращение открывает вся строка: ссылка растянута на строку, а не только на текст."""
+    world = World()
+    client, application = manual_case(world)
+    open_ticket_with_file(client)
+    officer = staff_browser(world, UserRole.CREDIT_OFFICER, "rows-credit@example.ru")
+    support = staff_browser(world, UserRole.SUPPORT, "rows-support@example.ru")
+    applications = officer.client.get("/bank/applications").text
+    tickets = support.client.get("/bank/support").text
+    assert f'<a class="row-link" href="/bank/applications/{application}">' in applications
+    assert re.search(r'<a class="row-link" href="/bank/support/[0-9a-f-]{36}">', tickets)
+    css = (Path(__file__).parents[1] / "src/app/web/static/app.css").read_text()
+    stretched = re.search(r"table\.queue td a\.row-link::after \{([^}]*)\}", css)
+    assert stretched is not None
+    assert "position: absolute" in stretched.group(1)
+    assert "inset: 0" in stretched.group(1)
+    assert re.search(r"table\.queue tbody tr \{[^}]*position: relative", css)
+
+
+def test_staff_menus_hold_only_their_own_items() -> None:
+    """У кредитного специалиста нет «Системы», у поддержки нет «Политики» и «Заявок»."""
+    world = World()
+    officer = staff_browser(world, UserRole.CREDIT_OFFICER, "menu-credit@example.ru")
+    support = staff_browser(world, UserRole.SUPPORT, "menu-support@example.ru")
+
+    def items(browser: Browser, path: str) -> list[str]:
+        nav = re.search(r'<nav class="bottom-nav".*?</nav>', browser.client.get(path).text, re.S)
+        assert nav is not None
+        return re.findall(r"</svg>([^<]+)</a>", nav.group(0))
+
+    assert items(officer, "/bank/applications") == ["Политика", "Заявки", "Журнал"]
+    assert items(support, "/bank/support") == ["Обращения", "Журнал", "Поиск запроса", "Система"]
+    assert officer.client.get("/bank/system").status_code == 200

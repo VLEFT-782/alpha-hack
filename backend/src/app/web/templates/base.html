@@ -82,7 +82,6 @@
         {% if extended_process %}<a class="nav-item {% if path.startswith('/bank/policy') %}active{% endif %}" href="/bank/policy"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-scale"/></svg>Политика</a>{% endif %}
         <a class="nav-item {% if path.startswith('/bank/applications') %}active{% endif %}" href="/bank/applications"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-doc"/></svg>Заявки</a>
         <a class="nav-item {% if path.startswith('/bank/audit') %}active{% endif %}" href="/bank/audit"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-list"/></svg>Журнал</a>
-        <a class="nav-item {% if path.startswith('/bank/system') %}active{% endif %}" href="/bank/system"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-pulse"/></svg>Система</a>
       {% else %}
         <a class="nav-item {% if path == '/bank/support' or (path.startswith('/bank/support/') and not path.startswith('/bank/support/lookup')) %}active{% endif %}" href="/bank/support"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-inbox"/></svg>Обращения</a>
         <a class="nav-item {% if path.startswith('/bank/audit') %}active{% endif %}" href="/bank/audit"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-list"/></svg>Журнал</a>
