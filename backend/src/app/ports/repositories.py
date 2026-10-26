@@ -241,9 +241,12 @@ class PolicyRepository(Protocol):
         version_id: UUID,
         status: PolicyStatus,
         *,
+        expected_status: PolicyStatus,
         activated_by: UUID | None = None,
         activated_at: datetime | None = None,
-    ) -> None: ...
+    ) -> bool:
+        """Атомарно меняет состояние при совпадении ожидаемого; иначе False."""
+        ...
 
     def find_by_id(self, version_id: UUID) -> PolicyVersion | None: ...
 

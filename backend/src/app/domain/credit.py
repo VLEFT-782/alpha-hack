@@ -159,6 +159,7 @@ class Application:
     client_note: str | None = None
     assignee_id: UUID | None = None
     offer: Terms | None = None
+    decision_terms: Terms | None = None
 
     def __post_init__(self) -> None:
         require(self.created_at.tzinfo is not None, "Время создания указывается с часовым поясом")

@@ -11,6 +11,7 @@ DEMO_PASSWORD = "example-demo-password"  # noqa: S105 — публичный п�
 DEMO_PHONE = "+7 900 000-00-00"
 OFFICER_EMAIL = "credit@example.ru"
 SUPPORT_EMAIL = "support@example.ru"
+RISK_EMAIL = "risk@example.ru"
 
 
 @value_object
@@ -22,6 +23,12 @@ class StaffAccount:
 
 
 STAFF = (
+    StaffAccount(
+        email=RISK_EMAIL,
+        password=DEMO_PASSWORD,
+        name=PersonName(last_name="Рисков", first_name="Алексей", patronymic="Петрович"),
+        role=UserRole.CREDIT_OFFICER,
+    ),
     StaffAccount(
         email=OFFICER_EMAIL,
         password=DEMO_PASSWORD,
@@ -49,6 +56,13 @@ class DemoLogin:
 
 
 DEMO_LOGINS = (
+    DemoLogin(
+        icon="scale",
+        title="Риск-менеджер (второй ключ)",
+        hint="Включает политику, подготовленную другим специалистом",
+        email=RISK_EMAIL,
+        password=DEMO_PASSWORD,
+    ),
     DemoLogin(
         icon="user",
         title="Предприниматель",

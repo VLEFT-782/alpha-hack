@@ -2,7 +2,7 @@
 type: feature
 status: ready
 owner: Xx5830
-touches: screen:S-staff-policy, screen:S-staff-application, screen:S-login, entity:PolicyVersion, entity:AuditEvent
+touches: screen:S-staff-policy, screen:S-staff-application, screen:S-login, entity:PolicyVersion, entity:AuditEvent, entity:Application
 ---
 
 # Фича: кредитная политика с версиями
@@ -50,7 +50,7 @@ REQ-FUN-014, REQ-FUN-022, REQ-QLT-012, REQ-DMO-004, REQ-QLT-018, REQ-QLT-011.
 - итог: «Одобрила бы сразу на N больше (меньше)», «Отказала бы на M больше (меньше)»;
 - до 10 заявок, у которых исход изменился бы: компания, сумма, оценка риска, «было → стало», ссылка на карточку.
 
-Проверка ничего не меняет: решения по заявкам остаются прежними.
+Проверка ничего не меняет: решения по заявкам остаются прежними. Используются исходные условия автоматического решения; прежние принятые встречные предложения без сохранённых исходных условий не включаются в сравнение, число непроверенных показывается отдельно ([ADR-0023](../../decisions/0023-policy-precision-and-original-terms.md)).
 
 ### 4. Включение, отклонение, возврат
 

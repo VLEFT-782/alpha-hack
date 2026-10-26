@@ -13,6 +13,7 @@ from uuid import UUID
 
 from app.application.audit import SYSTEM, Actor, AuditDraft, actor_of, write_audit
 from app.application.common import find_active_membership
+from app.application.policy import active_policy
 from app.application.results import NoAccess, Refused
 from app.application.runtime import WORKER_NAME, Runtime, WorkerRuntime
 from app.domain.audit import AuditAction
@@ -20,9 +21,9 @@ from app.domain.base import require, value_object
 from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import MembershipRole, User
 from app.domain.lifecycle import can_move, is_open
+from app.domain.policy import PolicyParams
 from app.logic.decision import (
     APPROVED_NOTE,
-    RULES_VERSION,
     WAIT_NOTE,
     AutoDecision,
     AutoOutcome,
@@ -122,18 +123,19 @@ def _to_review(reason: str) -> AutoDecision:
 
 
 def _auto_decision(
-    application: Application, product: Product | None, *, extended: bool
+    application: Application, product: Product | None, policy: PolicyParams, *, extended: bool
 ) -> AutoDecision:
     if not extended:
         return _to_review(NO_AUTO_DECISIONS)
     if product is None:
         return _to_review(NO_PRODUCT_REASON)
-    return decide(decision_input(application, product))
+    return decide(decision_input(application, product, policy))
 
 
 def _decide(rt: WorkerRuntime, repos: Repositories, application: Application) -> bool:
     product = _find_product(rt.products, application.product_code)
-    decision = _auto_decision(application, product, extended=rt.extended_process)
+    policy = active_policy(repos)
+    decision = _auto_decision(application, product, policy.params, extended=rt.extended_process)
     if not rt.extended_process:
         return _send_to_review(rt, repos, application, decision)
     after = replace(
@@ -141,6 +143,7 @@ def _decide(rt: WorkerRuntime, repos: Repositories, application: Application) ->
         status=OUTCOME_STATUS[decision.outcome],
         probability=decision.probability,
         client_note=decision.client_note,
+        decision_terms=application.terms,
     )
     chance = "не рассчитана" if decision.probability is None else f"{decision.probability}%"
     summary = (
@@ -151,7 +154,7 @@ def _decide(rt: WorkerRuntime, repos: Repositories, application: Application) ->
         action=AuditAction.AUTO_DECISION,
         summary=summary,
         reason="; ".join(decision.bank_reasons),
-        rules_version=RULES_VERSION,
+        rules_version=policy.label,
     )
     return commit(repos, rt.ids, SYSTEM, Change(before=application, after=after, audit=audit))
 

@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page-heading">
   <div>
-    <p class="small"><a href="/companies/{{ view.company_id }}">← {{ view.title }}</a></p>
+    <p class="small crumbs"><a href="/companies/{{ view.company_id }}">← {{ view.title }}</a></p>
     <h1>Подбор продукта</h1>
     {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
   </div>
@@ -25,9 +25,41 @@
         <input id="term" name="term" type="range" oninput="document.getElementById('term-value').value = this.value" min="{{ bounds.min_term.value }}" max="{{ bounds.max_term.value }}" step="1" value="{{ need.term.value }}">
         <p class="range-caption muted">От {{ bounds.min_term.value }} до {{ bounds.max_term.value }} месяцев</p>
       </div>
+      <h3 class="filters-title">Фильтры</h3>
+      <div class="field">
+        <span class="field-label">Показывать</span>
+        <div class="radio-row">
+          <label><input type="radio" name="fit" value="" {% if not offer_filter.suitable_only %}checked{% endif %}> Все продукты</label>
+          <label><input type="radio" name="fit" value="suitable" {% if offer_filter.suitable_only %}checked{% endif %}> Только подходящие</label>
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label">Продукт</span>
+        <div class="radio-row">
+          <label><input type="radio" name="product" value="" {% if not offer_filter.product_code %}checked{% endif %}> Любой</label>
+          {% for product in products %}
+          <label><input type="radio" name="product" value="{{ product.code }}" {% if offer_filter.product_code == product.code %}checked{% endif %}> {{ product.title }}</label>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="max_payment">Платёж в месяц не больше, ₽</label>
+          <input id="max_payment" name="max_payment" type="number" inputmode="numeric" min="1000" step="1000" placeholder="Без ограничения" value="{{ offer_filter.max_payment|int if offer_filter.max_payment else '' }}">
+        </div>
+        <div class="field">
+          <label for="sort">Порядок</label>
+          <select id="sort" name="sort">
+            <option value="catalog" {% if offer_filter.sort.value == 'catalog' %}selected{% endif %}>Как в каталоге</option>
+            <option value="rate" {% if offer_filter.sort.value == 'rate' %}selected{% endif %}>Сначала с меньшей ставкой</option>
+            <option value="payment" {% if offer_filter.sort.value == 'payment' %}selected{% endif %}>Сначала с меньшим платежом</option>
+          </select>
+        </div>
+      </div>
+      <p class="muted small">Условие по платежу и «только подходящие» скрывают продукты, которые вам не подходят.</p>
     </form>
   </section>
-  <section class="card what-if" data-hint="what-if" data-hint-text="Что если: как изменятся условия, если поменять данные">
+  <section class="card what-if">
     <h2>Что если</h2>
     <p class="muted small">Прикиньте, что изменится, если вырастет выручка, закроется кредит или будет погашен налоговый долг.</p>
     <form id="what-if-form" hx-get="/companies/{{ view.company_id }}/offers/what-if" hx-include="#need" hx-trigger="input changed delay:300ms, change, input from:#need delay:300ms" hx-target="#what-if-result" hx-swap="innerHTML">

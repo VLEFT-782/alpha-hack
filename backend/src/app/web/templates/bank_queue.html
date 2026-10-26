@@ -10,13 +10,13 @@
         {% set a = item.application %}
         <tr{% if item.overdue %} class="overdue"{% endif %}>
           <td>{{ a.created_at|datetime_ru }}</td>
-          <td>{% if item.waiting_for is not none %}{{ item.waiting_for|duration }}{% if item.overdue %} <span class="badge bad">дольше нормы</span>{% endif %}{% else %}—{% endif %}</td>
+          <td>{% if item.waiting_for is not none %}{{ item.waiting_for|duration }}{% if item.overdue %} <span class="badge bad">дольше нормы</span>{% endif %}{% else %}нет{% endif %}</td>
           <td><a href="/bank/applications/{{ a.id }}">{{ item.title }}</a><br><span class="muted small">ИНН {{ item.inn }}</span></td>
           <td>{{ titles.get(a.product_code, a.product_code) }}</td>
           <td>{{ a.amount|money }} на {{ a.term.value }} мес.</td>
           <td>{{ a.risk_points }}{% if a.probability is not none %} · {{ a.probability }}%{% endif %}</td>
           <td><span class="badge {{ bank_status[a.status].tone }}">{{ bank_status[a.status].title }}</span></td>
-          <td>{{ item.assignee_name or '—' }}</td>
+          <td>{{ item.assignee_name or 'не назначен' }}</td>
         </tr>
       {% endfor %}
       </tbody>
@@ -30,9 +30,9 @@
   <p class="muted">Сюда попадают {% if extended %}только заявки, которые система не решила сама{% else %}все новые заявки{% endif %}. Сначала самые старые; взятая заявка остаётся за вами, пока вы её не вернёте.</p>
 </section>
 <div id="review-queue" hx-get="/bank/applications" hx-trigger="every 3s" hx-select="#review-queue" hx-swap="outerHTML">
-  <p class="sla {% if queue.overdue_count %}sla-bad{% endif %}" data-overdue="{{ queue.overdue_count }}">Дольше нормы рассмотрения ({{ queue.review_sla|duration }}): <strong>{{ queue.overdue_count }}</strong>. <span class="muted small">Норма — настройка прототипа и гипотеза, а не регламент банка.</span></p>
-  <section class="card"><h2>Мои ({{ queue.mine|length }})</h2>{{ rows(queue.mine, "Нет заявок в работе.") }}</section>
-  <section class="card"><h2>Ждут рассмотрения ({{ queue.waiting|length }})</h2>{{ rows(queue.waiting, "Очередь пуста: новые заявки появятся здесь сами.") }}</section>
+  <p class="sla {% if queue.overdue_count %}sla-bad{% endif %}" data-overdue="{{ queue.overdue_count }}">Дольше нормы рассмотрения ({{ queue.review_sla|duration }}): <strong>{{ queue.overdue_count }}</strong> <span class="muted small">Норма это настройка прототипа и гипотеза, а не регламент банка.</span></p>
+  <section class="card"><h2>Мои <span class="count{% if queue.mine %} has{% endif %}">{{ queue.mine|length }}</span></h2>{{ rows(queue.mine, "Нет заявок в работе.") }}</section>
+  <section class="card"><h2>Ждут рассмотрения <span class="count{% if queue.waiting %} has{% endif %}">{{ queue.waiting|length }}</span></h2>{{ rows(queue.waiting, "Очередь пуста: новые заявки появятся здесь сами.") }}</section>
   <section class="card"><h2>Все заявки, последние изменения</h2>{{ rows(queue.recent, "Заявок пока нет.") }}</section>
 </div>
 {% endblock %}

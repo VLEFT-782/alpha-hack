@@ -30,6 +30,7 @@ from app.application.company_steps import (
 )
 from app.application.dossier import Dossier, load_dossier, refresh_stale_sources
 from app.application.forms import parse_company_details, parse_finance
+from app.application.progress import updated_applications
 from app.application.queries import list_applications, list_companies
 from app.application.results import NoAccess, NotReady, Refused, Saved
 from app.application.runtime import Runtime
@@ -143,6 +144,7 @@ def _cabinet_context(deps: Deps, auth: ClientAuth, notice: str | None = None) ->
         auth,
         companies=list_companies(deps.rt, auth.user),
         applications=list_applications(deps.rt, auth.user),
+        updated=updated_applications(deps.rt, auth.user),
         invitations=list_invitations(deps.rt, auth.user),
         pending=list_pending_requests(deps.rt, auth.user),
         notice=notice,

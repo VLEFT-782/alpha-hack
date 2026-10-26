@@ -5,6 +5,7 @@ from fastapi.exceptions import HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.types import Scope
 
 from app.application.accounts import AuthContext, find_auth
 from app.domain.base import InvariantError
@@ -15,6 +16,7 @@ from app.web import (
     bank_routes,
     company_routes,
     offer_routes,
+    policy_routes,
     support_routes,
     system_routes,
 )
@@ -38,6 +40,8 @@ ERROR_TITLES = MappingProxyType(
     }
 )
 MAX_BODY_BYTES = 11 * 1024 * 1024
+STATIC_CACHE = "public, max-age=86400"
+STATIC_CACHE_VERSIONED = "public, max-age=31536000, immutable"
 
 
 def _login_required(request: Request, _error: Exception) -> Response:
@@ -135,11 +139,24 @@ async def _security_headers(request: Request, call_next: RequestResponseEndpoint
     return response
 
 
+class CachedStatic(StaticFiles):
+    """Статика с кеш-заголовками: файл с меткой версии (?v=) не меняется, остальное живёт сутки."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code == status.HTTP_200_OK:
+            versioned = b"v=" in scope.get("query_string", b"")
+            response.headers["Cache-Control"] = (
+                STATIC_CACHE_VERSIONED if versioned else STATIC_CACHE
+            )
+        return response
+
+
 def mount_web(app: FastAPI, deps: WebDeps) -> None:
     """Подключает страницы кабинета к приложению."""
     app.state.web = deps
     app.add_middleware(BaseHTTPMiddleware, dispatch=_security_headers)
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", CachedStatic(directory=STATIC_DIR), name="static")
     app.include_router(auth_routes.router)
     app.include_router(company_routes.router)
     app.include_router(offer_routes.router)
@@ -147,6 +164,7 @@ def mount_web(app: FastAPI, deps: WebDeps) -> None:
     app.include_router(system_routes.router)
     app.include_router(support_routes.router)
     app.include_router(bank_routes.router)
+    app.include_router(policy_routes.router)
     app.add_exception_handler(LoginRequired, _login_required)
     app.add_exception_handler(WrongSection, _wrong_section)
     app.add_exception_handler(HTTPException, _http_error)

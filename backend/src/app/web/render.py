@@ -33,6 +33,12 @@ from app.web.toasts import clear_toast, read_toast
 TEMPLATES_DIR = Path(__file__).with_name("templates")
 STATIC_DIR = Path(__file__).with_name("static")
 FORM_TOKEN_MAX_AGE_SECONDS = 3600
+ASSET_FILES = ("app.css", "app.js", "shaders.js")
+
+
+def asset_version() -> str:
+    """Метка свежести статики в адресах base.html: после правки браузер берёт новый файл, не кеш."""
+    return str(max((STATIC_DIR / name).stat().st_mtime_ns for name in ASSET_FILES))
 
 
 def make_templates() -> Jinja2Templates:
@@ -47,6 +53,7 @@ def make_templates() -> Jinja2Templates:
     templates.env.filters["size"] = size_text
     templates.env.filters["time_ru"] = time_text
     templates.env.filters["duration"] = duration_text
+    templates.env.globals["asset_version"] = asset_version()
     templates.env.globals["audit_labels"] = AUDIT_LABELS
     templates.env.globals["bank_status"] = BANK_STATUS
     templates.env.globals["bank_status_by_value"] = {
@@ -94,6 +101,7 @@ def render(
     toast = read_toast(request)
     context.setdefault("toast", toast)
     context.setdefault("demo_tools", deps.rt.ops.demo_tools)
+    context.setdefault("extended_process", deps.rt.extended_process)
     context.setdefault("support_online", _support_online(deps, context))
     response = deps.templates.TemplateResponse(request, name, context, status_code=status_code)
     if toast is not None:

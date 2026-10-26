@@ -1,3 +1,8 @@
-<span id="updates" class="updates" hx-get="/updates" hx-trigger="every 15s" hx-swap="outerHTML" data-count="{{ count }}">
-  {% if count %}<a class="updates-badge" href="/applications">Есть обновления: {{ count }}</a>{% endif %}
+{# Колокольчик есть всегда; отметка с числом появляется, только когда у заявок есть изменения. #}
+<span id="updates" class="updates" hx-get="/updates" hx-trigger="{% if initial|default(false) %}load, {% endif %}every 15s" hx-swap="outerHTML" data-count="{{ count }}">
+  <a class="bell{% if count %} has-news{% endif %}" href="/applications" title="{% if count %}Есть обновления по заявкам: {{ count }}{% else %}Обновлений по заявкам нет{% endif %}">
+    <svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>
+    {% if count %}<span class="bell-badge" aria-hidden="true">{% if count > 9 %}9+{% else %}{{ count }}{% endif %}</span>{% endif %}
+    <span class="sr-only">{% if count %}Есть обновления по заявкам: {{ count }}{% else %}Обновлений по заявкам нет{% endif %}</span>
+  </a>
 </span>

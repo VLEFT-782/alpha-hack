@@ -22,7 +22,7 @@
   </table>
   {% if comparison.gone %}<p class="small factor-change">Уйдёт из оценки: {{ comparison.gone|join('; ') }}.</p>{% endif %}
   {% if comparison.added %}<p class="small factor-change">Появится в оценке: {{ comparison.added|join('; ') }}.</p>{% endif %}
-  {% if not comparison.gone and not comparison.added and n == t %}<p class="small muted">Измените значения выше — разница появится здесь.</p>{% endif %}
+  {% if not comparison.gone and not comparison.added and n == t %}<p class="small muted">Измените значения выше: разница появится здесь.</p>{% endif %}
 {% else %}
   <p class="muted small">Чтобы сравнить, нужна финансовая анкета.</p>
 {% endif %}

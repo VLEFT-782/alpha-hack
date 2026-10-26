@@ -19,6 +19,7 @@ from app.application.lifecycle import (
     commit,
     terms_text,
 )
+from app.application.policy import active_policy, resolve_recorded_policy
 from app.application.results import Forbidden, NoAccess, Refused
 from app.application.runtime import Runtime
 from app.domain.audit import (
@@ -34,8 +35,8 @@ from app.domain.credit import Application, ApplicationStatus, Product, Terms
 from app.domain.dossier import Company, User, UserRole
 from app.domain.facts import FactCode
 from app.domain.money import Money, TermMonths, parse_money
+from app.domain.policy import BUILTIN_POLICY
 from app.logic.decision import (
-    RULES_VERSION,
     AutoDecision,
     AutoOutcome,
     RuleCheck,
@@ -122,6 +123,7 @@ class BankCard:
     rules_version: str | None = None
     opinion: Opinion | None = None
     opinion_titles: tuple[tuple[UUID, str], ...] = ()
+    auto_payment_share: Decimal = BUILTIN_POLICY.auto_payment_share
 
     @property
     def decided_label(self) -> str | None:
@@ -232,14 +234,15 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
     if company is None:
         return NoAccess()
     product = next((p for p in rt.products if p.code == application.product_code), None)
-    data = decision_input(application, product) if product else None
+    policy = active_policy(repos)
+    data = decision_input(application, product, policy.params) if product else None
     revenue = data.monthly_revenue if data else Decimal(0)
     # Правила автоматического решения и подсказка суммы нужны только расширенному режиму.
     manual = application.status is ApplicationStatus.MANUAL_REVIEW
     decision = decide(data) if data and rt.extended_process and manual else None
     opinion = _opinion(repos, application) if manual else None
     suggestion = (
-        suggest_amount(product, application.terms, revenue)
+        suggest_amount(product, application.terms, revenue, policy.params)
         if product and revenue > 0 and rt.extended_process
         else None
     )
@@ -256,9 +259,10 @@ def _card(rt: Runtime, repos: Repositories, application: Application) -> BankCar
         suggestion=suggestion,
         extended=rt.extended_process,
         rules=explain(data) if data and rt.extended_process else (),
-        rules_version=RULES_VERSION if rt.extended_process else None,
+        rules_version=policy.label if rt.extended_process else None,
         opinion=opinion,
         opinion_titles=_titles(repos, opinion),
+        auto_payment_share=policy.params.auto_payment_share,
     )
 
 
@@ -537,18 +541,25 @@ class Replay:
 
 
 def _recompute(
-    rt: Runtime, application: Application, events: tuple[AuditEvent, ...]
+    rt: Runtime, repos: Repositories, application: Application, events: tuple[AuditEvent, ...]
 ) -> Replay | Refused:
     product = next((p for p in rt.products if p.code == application.product_code), None)
     recorded = next((e for e in reversed(events) if e.action is AuditAction.AUTO_DECISION), None)
     if product is None or recorded is None:
         return Refused(reason="По этой заявке нет автоматического решения: пересчитывать нечего")
-    outcome = decide(decision_input(application, product)).outcome
+    if application.decision_terms is None and any(
+        event.action is AuditAction.COUNTER_ACCEPTED for event in events
+    ):
+        return Refused(reason="Исходные условия автоматического решения не сохранены")
+    policy = resolve_recorded_policy(repos, recorded.rules_version or "")
+    if policy is None:
+        return Refused(reason=f"Версия правил {recorded.rules_version or 'не указана'} не найдена")
+    outcome = decide(decision_input(application, product, policy.params)).outcome
     return Replay(
         recorded_status=recorded.to_status,
         recomputed_status=STATUS_OF_OUTCOME[outcome],
         recorded_version=recorded.rules_version,
-        current_version=RULES_VERSION,
+        current_version=active_policy(repos).label,
     )
 
 
@@ -563,6 +574,6 @@ def replay_decision(
     with rt.storage.transaction() as repos:
         application = repos.applications.find_by_id(application_id)
         events = repos.audit.list_for_application(application_id) if application else ()
-    if application is None:
-        return NoAccess()
-    return _recompute(rt, application, events)
+        if application is None:
+            return NoAccess()
+        return _recompute(rt, repos, application, events)
