@@ -9,7 +9,7 @@
       {% for item in items %}
         <tr>
           <td>{{ item.ticket.created_at|datetime_ru }}</td>
-          <td><a href="/bank/support/{{ item.ticket.id }}">{{ item.ticket.subject }}</a> <span class="badge muted">{{ topic_labels[item.ticket.topic] }}</span></td>
+          <td><a class="row-link" href="/bank/support/{{ item.ticket.id }}">{{ item.ticket.subject }}</a> <span class="badge muted">{{ topic_labels[item.ticket.topic] }}</span></td>
           <td>{{ item.client_name }}</td>
           <td>{{ item.assignee_name or 'не назначен' }}</td>
         </tr>

@@ -938,6 +938,11 @@ table.queue td a { color: var(--text); font-weight: 650; text-decoration: none; 
 table.queue td a:hover { color: var(--green-ink); text-decoration: underline; }
 table.queue td .badge { margin-left: 8px; padding: 3px 9px; vertical-align: 1px; }
 table.queue tbody tr { transition: background-color 120ms ease; }
+/* Вся строка очереди открывает заявку или обращение: ссылка в ячейке растягивается на строку, обычный клик, средняя кнопка и клавиатура работают как у ссылки. */
+table.queue tbody tr { position: relative; cursor: pointer; }
+table.queue td a.row-link::after { content: ""; position: absolute; inset: 0; }
+table.queue td a.row-link:focus-visible { outline: none; }
+table.queue tbody tr:has(a.row-link:focus-visible) { outline: 2px solid var(--green); outline-offset: -2px; }
 table.queue tbody tr:hover { background: #f7fbf6; }
 table.queue tbody tr:last-child td { border-bottom: 0; }
 table.queue tr.overdue td { background: var(--bad-bg); }
