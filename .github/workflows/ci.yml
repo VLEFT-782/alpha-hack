@@ -180,12 +180,14 @@ jobs:
         run: uv run mypy src tests
 
       - name: Tests (pytest, with PostgreSQL)
-        run: uv run pytest -q -p no:cacheprovider --junitxml="$RUNNER_TEMP/junit.xml"
+        run: >-
+          uv run pytest -q -p no:cacheprovider --junitxml="$RUNNER_TEMP/junit.xml"
+          --cov=app --cov-report=xml:"$RUNNER_TEMP/coverage.xml"
 
       - name: Test summary
         if: always()
         working-directory: .
-        run: python3 .github/scripts/test_summary.py "$RUNNER_TEMP/junit.xml" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 .github/scripts/test_summary.py "$RUNNER_TEMP/junit.xml" "$RUNNER_TEMP/coverage.xml" >> "$GITHUB_STEP_SUMMARY"
 
   # Решение целиком: образ собирается, поднимается вместе с nginx (как на сервере), отвечает по HTTPS.
   # Таблица проверок видна на странице запуска.
@@ -228,8 +230,48 @@ jobs:
           check "/status через nginx закрыт" 404 "$(code https://localhost:8443/status)"
           check "/metrics напрямую (с этого компьютера)" 200 "$(code http://127.0.0.1:18000/metrics)"
           check "Страница входа через nginx" 200 "$(code https://localhost:8443/login)"
+          check "Документация API /docs через nginx" 200 "$(code https://localhost:8443/docs)"
+          check "Библиотека документации отдаётся" 200 "$(code https://localhost:8443/static/vendor/swagger-ui/swagger-ui-bundle.js)"
+          check "/redoc выключен" 404 "$(code https://localhost:8443/redoc)"
           if SMOKE_BASE_URL=http://127.0.0.1:18000 python3 tools/smoke; then smoke=ok; else smoke=fail; fi
           check "tools/smoke: вход по API трёх ролей и контракт" ok "$smoke"
+          exit "$failed"
+
+      - name: Backup and restore of the database
+        run: |
+          set -uo pipefail
+          base=http://127.0.0.1:18000
+          failed=0
+          {
+            echo
+            echo "## Резервная копия и восстановление"
+            echo
+            echo "| Шаг | Ожидали | Получили | |"
+            echo "|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          check() {
+            local name="$1" expected="$2" actual="$3" mark="✅"
+            if [ "$expected" != "$actual" ]; then mark="❌"; failed=1; fi
+            echo "| $name | $expected | $actual | $mark |" >> "$GITHUB_STEP_SUMMARY"
+          }
+          register() {
+            curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+              -d "{\"email\":\"$1\",\"password\":\"example-ci-password-1\",\"last_name\":\"Иванова\",\"first_name\":\"Анна\",\"patronymic\":\"Сергеевна\",\"phone\":\"+7 900 000-00-00\",\"personal_data_consent\":true}" \
+              "$base/api/v1/auth/register"
+          }
+          login() {
+            curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+              -d "{\"email\":\"$1\",\"password\":\"example-ci-password-1\"}" "$base/api/v1/auth/login"
+          }
+          check "Регистрация до копии" 201 "$(register before@example.ru)"
+          ./start.sh backup ci.dump
+          check "Код выхода backup" 0 "$?"
+          check "Файл копии создан" yes "$(test -s ci.dump && echo yes || echo no)"
+          check "Регистрация после копии" 201 "$(register after@example.ru)"
+          ./start.sh restore ci.dump --yes
+          check "Код выхода restore" 0 "$?"
+          check "Вход: пользователь до копии на месте" 200 "$(login before@example.ru)"
+          check "Вход: пользователь после копии исчез" 401 "$(login after@example.ru)"
           exit "$failed"
 
       - name: Logs on failure

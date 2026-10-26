@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Сводка запуска pytest для страницы запуска в GitHub Actions (Markdown в stdout).
 
-Использование: test_summary.py junit.xml >> "$GITHUB_STEP_SUMMARY". Только стандартная библиотека.
+Использование: test_summary.py junit.xml [coverage.xml] >> "$GITHUB_STEP_SUMMARY". Только стандартная библиотека.
 """
 import sys
 import xml.etree.ElementTree as ET
@@ -60,15 +60,45 @@ def summary(cases: list[ET.Element]) -> str:
     return "\n".join(lines)
 
 
+def percent(value: str | None) -> str:
+    return f"{float(value) * 100:.1f}%" if value else "н/д"
+
+
+def coverage_summary(path: Path) -> str:
+    root = ET.parse(path).getroot()
+    lines = [
+        "",
+        "## Покрытие кода тестами",
+        "",
+        "| Строки | Ветвления |",
+        "|---:|---:|",
+        f"| {percent(root.get('line-rate'))} | {percent(root.get('branch-rate'))} |",
+        "",
+        "<details><summary>По пакетам (сначала наименее покрытые)</summary>",
+        "",
+        "| Пакет | Строки | Ветвления |",
+        "|---|---:|---:|",
+    ]
+    packages = sorted(root.iter("package"), key=lambda item: float(item.get("line-rate", 1)))
+    lines += [
+        f"| `{item.get('name', '').removeprefix('src.')}` | {percent(item.get('line-rate'))} | {percent(item.get('branch-rate'))} |"
+        for item in packages
+    ]
+    lines += ["", "</details>"]
+    return "\n".join(lines)
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
-        sys.stderr.write("использование: test_summary.py junit.xml\n")
+    if len(sys.argv) not in (2, 3):
+        sys.stderr.write("использование: test_summary.py junit.xml [coverage.xml]\n")
         return 2
     path = Path(sys.argv[1])
     if not path.is_file():
         print("## ❌ Тесты бэкенда\n\nФайл отчёта не создан: тесты не дошли до запуска.")
         return 0
     print(summary(load(path)))
+    if len(sys.argv) == 3 and Path(sys.argv[2]).is_file():
+        print(coverage_summary(Path(sys.argv[2])))
     return 0
 
 
