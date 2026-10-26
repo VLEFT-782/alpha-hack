@@ -48,7 +48,7 @@ class UserOut:
     id: UUID
     email: str
     full_name: str
-    role: Literal["client", "credit_officer", "support"]
+    role: Literal["client", "credit_officer", "risk_manager", "support"]
 
 
 @value_object

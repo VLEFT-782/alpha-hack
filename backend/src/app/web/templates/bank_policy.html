@@ -3,24 +3,38 @@
 {% macro params(p) %}
 <dl class="facts"><dt>Одобрение при оценке от</dt><dd>{{ p.auto_approve_from }}</dd><dt>Отказ при оценке ниже</dt><dd>{{ p.auto_reject_below }}</dd><dt>Просрочек для отказа от</dt><dd>{{ p.reject_delinquencies }}</dd><dt>Доля платежа до</dt><dd>{{ (p.auto_payment_share * 100)|percent }}</dd></dl>
 {% endmacro %}
+{% macro restore(label) %}{% if user.role.value == 'risk_manager' %}<form method="post" action="/bank/policy/restore/{{ label }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button secondary" type="submit">Вернуть эту версию</button></form>{% endif %}{% endmacro %}
+{% macro field_error(name) %}{% if error and error_field == name %}<small id="policy-error-{{ name }}" class="error" role="alert">{{ error }}</small>{% endif %}{% endmacro %}
 {% block content %}
 <h1>Кредитная политика</h1>
-<p class="muted">Пороги автоматического решения. Здесь они только показаны: кредитный специалист политику не меняет.</p>
+{% if user.role.value == 'risk_manager' %}<p class="muted">Новые пороги применяются к следующим решениям. Для включения нужен другой риск-менеджер.</p>{% else %}<p class="muted">Пороги автоматического решения. Здесь они только показаны: политику меняет риск-менеджер.</p>{% endif %}
+{% if error and not error_field %}<p id="policy-error" class="error" role="alert"{% if error_field %} data-field="{{ error_field }}"{% endif %}>{{ error }}</p>{% endif %}
 <section class="card"><h2>Действует: {{ policy.current.label }}</h2>{{ params(policy.current.params) }}
 {% if policy.active %}<p>Включил: {{ policy.active.activator }} · {{ policy.active.version.activated_at|datetime_ru }}</p>{% else %}<p>Встроенная, с запуска</p>{% endif %}</section>
 {% if policy.draft %}{% set draft = policy.draft.version %}
 <section class="card"><h2>Черновик {{ draft.label }}</h2><p>Автор: {{ policy.draft.creator }} · {{ draft.created_at|datetime_ru }}</p><p>{{ draft.note }}</p>
 <table><thead><tr><th>Параметр</th><th>Было → стало</th></tr></thead><tbody><tr><td>Оценка для одобрения</td><td>{{ policy.current.params.auto_approve_from }} → {{ draft.params.auto_approve_from }}</td></tr><tr><td>Оценка для отказа</td><td>{{ policy.current.params.auto_reject_below }} → {{ draft.params.auto_reject_below }}</td></tr><tr><td>Просрочек для отказа</td><td>{{ policy.current.params.reject_delinquencies }} → {{ draft.params.reject_delinquencies }}</td></tr><tr><td>Доля платежа</td><td>{{ (policy.current.params.auto_payment_share * 100)|percent }} → {{ (draft.params.auto_payment_share * 100)|percent }}</td></tr></tbody></table>
+{% if user.role.value == 'risk_manager' %}{% if draft.created_by != user.id %}<form method="post" action="/bank/policy/{{ draft.id }}/activate"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button" type="submit">Включить</button></form>{% else %}<p>Включить может другой специалист: правило двух ключей</p>{% endif %}
+<form method="post" action="/bank/policy/{{ draft.id }}/discard"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button secondary" type="submit">Отклонить</button></form>{% endif %}
 {% set test = policy.backtest %}{% set outcomes = {'approve': 'одобрить', 'manual': 'к специалисту', 'reject': 'отказать'} %}
 <h3>Проверка на прошлых заявках</h3><p>Проверено: {{ test.checked }}. Решения по заявкам сохранены.{% if test.unavailable %} Не проверено: {{ test.unavailable }} (встречное предложение принято до сохранения исходных условий).{% endif %}</p>
 <div class="table-scroll"><table><thead><tr><th>Было</th><th>Стало</th><th>Заявок</th></tr></thead><tbody>{% for transition in test.transitions %}<tr><td>{{ outcomes[transition.before.value] }}</td><td>{{ outcomes[transition.after.value] }}</td><td>{{ transition.count }}</td></tr>{% endfor %}</tbody></table></div>
 <p>Одобрила бы сразу на {{ test.approved_delta|abs }} {% if test.approved_delta >= 0 %}больше{% else %}меньше{% endif %}. Отказала бы на {{ test.rejected_delta|abs }} {% if test.rejected_delta >= 0 %}больше{% else %}меньше{% endif %}.</p>
 {% if test.examples %}<h3>Заявки с изменившимся исходом</h3><div class="table-scroll"><table><thead><tr><th>Компания</th><th>Сумма</th><th>Оценка риска</th><th>Было → стало</th></tr></thead><tbody>{% for item in test.examples %}<tr><td><a href="/bank/applications/{{ item.application_id }}">{{ item.title }}</a></td><td>{{ item.amount|money }}</td><td>{{ item.risk_points }}</td><td>{{ outcomes[item.before.value] }} → {{ outcomes[item.after.value] }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 </section>
+{% elif user.role.value == 'risk_manager' %}
+<section class="card"><h2>Новая версия</h2>
+<form method="post" action="/bank/policy"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Оценка для одобрения, не ниже<input name="auto_approve_from" type="number" min="1" max="100" required value="{{ form.auto_approve_from if form else policy.current.params.auto_approve_from }}"{% if error_field == 'auto_approve_from' %} aria-invalid="true" aria-describedby="policy-error-auto_approve_from"{% endif %}>{{ field_error("auto_approve_from") }}</label>
+<label>Оценка для отказа, ниже<input name="auto_reject_below"{% if error_field == 'auto_reject_below' %} aria-invalid="true" aria-describedby="policy-error-auto_reject_below"{% endif %} type="number" min="0" max="99" required value="{{ form.auto_reject_below if form else policy.current.params.auto_reject_below }}">{{ field_error("auto_reject_below") }}</label>
+<label>Просрочек для отказа, не меньше<input name="reject_delinquencies"{% if error_field == 'reject_delinquencies' %} aria-invalid="true" aria-describedby="policy-error-reject_delinquencies"{% endif %} type="number" min="1" max="12" required value="{{ form.reject_delinquencies if form else policy.current.params.reject_delinquencies }}">{{ field_error("reject_delinquencies") }}</label>
+<label>Доля платежа в выручке, не больше (%)<input name="auto_payment_share"{% if error_field == 'auto_payment_share' %} aria-invalid="true" aria-describedby="policy-error-auto_payment_share"{% endif %} type="number" min="5" max="40" step="any" required value="{{ form.auto_payment_share if form else policy.current.params.auto_payment_share * 100 }}">{{ field_error("auto_payment_share") }}</label>
+<label>Обоснование<textarea name="note"{% if error_field == 'note' %} aria-invalid="true" aria-describedby="policy-error-note"{% endif %} maxlength="500" required>{{ form.note if form else '' }}</textarea>{{ field_error('note') }}</label><button class="button" type="submit">Создать черновик</button>
+</form></section>
 {% endif %}
 <section class="card"><h2>История</h2>
 {% set statuses = {'draft': 'черновик', 'active': 'действует', 'retired': 'выключена', 'discarded': 'отклонена'} %}
-{% for item in policy.history %}{% set v = item.version %}<article><h3>{{ v.label }} · {{ statuses[v.status.value] }}</h3>{{ params(v.params) }}<p>{{ v.note }}</p><p>Создал: {{ item.creator }} · {{ v.created_at|datetime_ru }}{% if item.activator %}. Включил: {{ item.activator }} · {{ v.activated_at|datetime_ru }}{% endif %}</p></article>{% endfor %}
-<article><h3>decision-1 · встроенная</h3><p>Одобрение от 70 · отказ ниже 35 · просрочки от 3 · доля платежа до 30%</p></article>
+{% for item in policy.history %}{% set v = item.version %}<article><h3>{{ v.label }} · {{ statuses[v.status.value] }}</h3>{{ params(v.params) }}<p>{{ v.note }}</p><p>Создал: {{ item.creator }} · {{ v.created_at|datetime_ru }}{% if item.activator %}. Включил: {{ item.activator }} · {{ v.activated_at|datetime_ru }}{% endif %}</p>{% if v.status.value == 'retired' and not policy.draft %}{{ restore(v.label) }}{% endif %}</article>{% endfor %}
+<article><h3>decision-1 · встроенная</h3><p>Одобрение от 70 · отказ ниже 35 · просрочки от 3 · доля платежа до 30%</p>{% if policy.active and not policy.draft %}{{ restore('decision-1') }}{% endif %}</article>
 </section>
 {% endblock %}

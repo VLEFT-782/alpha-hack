@@ -58,8 +58,8 @@ def create_draft(world: World, author: User) -> PolicyVersion:
 
 def test_req_fun_022_policy_activation_persists_version_and_audit(postgres_engine: Engine) -> None:
     world = World(storage=PostgresStorage(postgres_engine))
-    author = world.staff(UserRole.CREDIT_OFFICER, "pg-author@example.ru")
-    reviewer = world.staff(UserRole.CREDIT_OFFICER, "pg-reviewer@example.ru")
+    author = world.staff(UserRole.RISK_MANAGER, "pg-author@example.ru")
+    reviewer = world.staff(UserRole.RISK_MANAGER, "pg-reviewer@example.ru")
     created = create_draft(world, author)
 
     result = activate_policy(world.rt, reviewer, created.id)
@@ -82,7 +82,7 @@ def test_req_fun_022_policy_activation_persists_version_and_audit(postgres_engin
 
 def test_req_fun_022_stale_status_update_preserves_policy_row(postgres_engine: Engine) -> None:
     world = World(storage=PostgresStorage(postgres_engine))
-    author = world.staff(UserRole.CREDIT_OFFICER, "pg-cas-author@example.ru")
+    author = world.staff(UserRole.RISK_MANAGER, "pg-cas-author@example.ru")
     created = create_draft(world, author)
 
     with world.storage.transaction() as repos:
@@ -99,7 +99,7 @@ def test_req_fun_022_stale_status_update_preserves_policy_row(postgres_engine: E
 
 def test_req_fun_022_share_precision_matches_audit_after_roundtrip(postgres_engine: Engine) -> None:
     world = World(storage=PostgresStorage(postgres_engine))
-    author = world.staff(UserRole.CREDIT_OFFICER, "pg-precision-author@example.ru")
+    author = world.staff(UserRole.RISK_MANAGER, "pg-precision-author@example.ru")
     share = Decimal("0.30001")
 
     created = create_policy_draft(
@@ -123,10 +123,10 @@ def test_req_fun_022_concurrent_activation_has_one_winner_and_one_audit(
     postgres_engine: Engine,
 ) -> None:
     world = World(storage=PostgresStorage(postgres_engine))
-    author = world.staff(UserRole.CREDIT_OFFICER, "pg-race-author@example.ru")
+    author = world.staff(UserRole.RISK_MANAGER, "pg-race-author@example.ru")
     reviewers = (
-        world.staff(UserRole.CREDIT_OFFICER, "pg-race-first@example.ru"),
-        world.staff(UserRole.CREDIT_OFFICER, "pg-race-second@example.ru"),
+        world.staff(UserRole.RISK_MANAGER, "pg-race-first@example.ru"),
+        world.staff(UserRole.RISK_MANAGER, "pg-race-second@example.ru"),
     )
     created = create_draft(world, author)
     runtime = replace(world.rt, ids=FakeConcurrentIds())

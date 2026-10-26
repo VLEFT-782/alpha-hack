@@ -3,6 +3,7 @@
 REQ-FUN-014, REQ-FUN-022, REQ-QLT-012, REQ-QLT-018, REQ-QLT-011, REQ-DMO-004.
 """
 
+import re
 from dataclasses import FrozenInstanceError, replace
 from datetime import timedelta
 from decimal import Decimal
@@ -21,11 +22,13 @@ from app.application.lifecycle import Moved, accept_counter_offer
 from app.application.policy import (
     PolicyBacktest,
     PolicyDraft,
+    PolicyPage,
     activate_policy,
     active_policy,
     backtest_policy,
     create_policy_draft,
     discard_policy,
+    policy_page,
     restore_policy,
 )
 from app.application.results import Forbidden, Refused
@@ -79,12 +82,17 @@ def world() -> World:
 
 @pytest.fixture
 def author(world: World) -> User:
-    return world.staff(UserRole.CREDIT_OFFICER, "author@example.ru")
+    return world.staff(UserRole.RISK_MANAGER, "author@example.ru")
+
+
+@pytest.fixture
+def officer(world: World) -> User:
+    return world.staff(UserRole.CREDIT_OFFICER, "officer@example.ru")
 
 
 @pytest.fixture
 def reviewer(world: World) -> User:
-    return world.staff(UserRole.CREDIT_OFFICER, "reviewer@example.ru")
+    return world.staff(UserRole.RISK_MANAGER, "reviewer@example.ru")
 
 
 def draft(world: World, officer: User, params: PolicyParams = STRICT) -> PolicyVersion:
@@ -388,12 +396,13 @@ def test_req_qlt_012_replay_uses_recorded_policy_after_active_policy_changes(
     world: World,
     author: User,
     reviewer: User,
+    officer: User,
 ) -> None:
     original = approved(world)
     created = draft(world, author)
     activate_policy(world.rt, reviewer, created.id)
 
-    result = replay_decision(world.rt, reviewer, original.id)
+    result = replay_decision(world.rt, officer, original.id)
 
     assert isinstance(result, Replay)
     assert result.matches
@@ -403,7 +412,9 @@ def test_req_qlt_012_replay_uses_recorded_policy_after_active_policy_changes(
     assert world.application(original.id) == original
 
 
-def test_req_qlt_012_replay_refuses_unknown_recorded_version(world: World, reviewer: User) -> None:
+def test_req_qlt_012_replay_refuses_unknown_recorded_version(
+    world: World, reviewer: User, officer: User
+) -> None:
     original = approved(world)
     world.tables.audit = [
         replace(event, rules_version="policy-999")
@@ -412,7 +423,7 @@ def test_req_qlt_012_replay_refuses_unknown_recorded_version(world: World, revie
         for event in world.tables.audit
     ]
 
-    result = replay_decision(world.rt, reviewer, original.id)
+    result = replay_decision(world.rt, officer, original.id)
 
     assert isinstance(result, Refused)
     assert "policy-999" in result.reason
@@ -423,6 +434,7 @@ def test_req_qlt_012_replay_resolves_retired_saved_policy(
     world: World,
     author: User,
     reviewer: User,
+    officer: User,
 ) -> None:
     original_policy = draft(
         world, author, replace(BUILTIN_POLICY, auto_payment_share=Decimal("0.25"))
@@ -432,7 +444,7 @@ def test_req_qlt_012_replay_resolves_retired_saved_policy(
     current = draft(world, author)
     activate_policy(world.rt, reviewer, current.id)
 
-    result = replay_decision(world.rt, reviewer, original.id)
+    result = replay_decision(world.rt, officer, original.id)
 
     assert isinstance(result, Replay)
     assert result.matches
@@ -442,7 +454,9 @@ def test_req_qlt_012_replay_resolves_retired_saved_policy(
 
 
 def test_req_qlt_012_replay_detects_inconsistent_recorded_status(
-    world: World, reviewer: User
+    world: World,
+    reviewer: User,
+    officer: User,
 ) -> None:
     original = approved(world)
     world.tables.audit = [
@@ -452,7 +466,7 @@ def test_req_qlt_012_replay_detects_inconsistent_recorded_status(
         for event in world.tables.audit
     ]
 
-    result = replay_decision(world.rt, reviewer, original.id)
+    result = replay_decision(world.rt, officer, original.id)
 
     assert isinstance(result, Replay)
     assert not result.matches
@@ -481,11 +495,12 @@ def accepted_counter(world: World, officer: User) -> Application:
 def test_req_qlt_012_replay_after_accepted_counter_uses_original_terms(
     world: World,
     reviewer: User,
+    officer: User,
 ) -> None:
-    application = accepted_counter(world, reviewer)
+    application = accepted_counter(world, officer)
     assert application.amount == Money(amount=Decimal(1_000_000))
 
-    result = replay_decision(world.rt, reviewer, application.id)
+    result = replay_decision(world.rt, officer, application.id)
 
     assert isinstance(result, Replay)
     assert result.matches
@@ -497,11 +512,12 @@ def test_req_qlt_012_replay_after_accepted_counter_uses_original_terms(
 def test_req_qlt_012_replay_refuses_legacy_counter_without_original_terms(
     world: World,
     reviewer: User,
+    officer: User,
 ) -> None:
-    application = accepted_counter(world, reviewer)
+    application = accepted_counter(world, officer)
     world.tables.applications = [replace(application, decision_terms=None)]
 
-    result = replay_decision(world.rt, reviewer, application.id)
+    result = replay_decision(world.rt, officer, application.id)
 
     assert isinstance(result, Refused)
     assert "Исходные условия" in result.reason
@@ -511,8 +527,9 @@ def test_req_qlt_012_replay_refuses_legacy_counter_without_original_terms(
 def test_req_fun_022_backtest_reports_legacy_counter_as_unavailable(
     world: World,
     reviewer: User,
+    officer: User,
 ) -> None:
-    application = accepted_counter(world, reviewer)
+    application = accepted_counter(world, officer)
     world.tables.applications = [replace(application, decision_terms=None)]
 
     result = backtest_policy(world.rt, reviewer, STRICT)
@@ -526,8 +543,9 @@ def test_req_fun_022_backtest_reports_legacy_counter_as_unavailable(
 def test_req_fun_022_backtest_example_shows_original_counter_amount(
     world: World,
     reviewer: User,
+    officer: User,
 ) -> None:
-    application = accepted_counter(world, reviewer)
+    application = accepted_counter(world, officer)
     policy = replace(BUILTIN_POLICY, auto_approve_from=100, auto_reject_below=99)
 
     result = backtest_policy(world.rt, reviewer, policy)
@@ -546,12 +564,13 @@ def test_req_fun_022_card_shows_active_thresholds_and_version(
     world: World,
     author: User,
     reviewer: User,
+    officer: User,
 ) -> None:
     original = approved(world)
     created = draft(world, author)
     activate_policy(world.rt, reviewer, created.id)
 
-    card = get_bank_card(world.rt, reviewer, original.id)
+    card = get_bank_card(world.rt, officer, original.id)
 
     assert isinstance(card, BankCard)
     assert card.rules_version == created.label
@@ -690,34 +709,110 @@ def test_req_qlt_011_client_is_sent_to_staff_login(world: World) -> None:
     assert browser.client.get(response.headers["location"]).status_code == 200
 
 
-def test_req_fun_022_web_policy_page_is_view_only_for_the_officer(world: World) -> None:
-    first = staff_browser(world, UserRole.CREDIT_OFFICER, "web-first@example.ru")
-    second = staff_browser(world, UserRole.CREDIT_OFFICER, "web-second@example.ru")
-    created = draft(world, world.staff(UserRole.CREDIT_OFFICER, "web-author@example.ru"))
-    activate = f"/bank/policy/{created.id}/activate"
-    tokens = {"csrf": first.csrf("/bank/applications")}
+def test_req_fun_022_credit_officer_cannot_change_policy(world: World, author: User) -> None:
+    created = draft(world, author)
+    officer = world.staff(UserRole.CREDIT_OFFICER, "view-only@example.ru")
+    before = (list(world.tables.policies), list(world.tables.audit))
 
-    for officer in (first, second):
-        page = officer.client.get("/bank/policy").text
-        assert created.label in page
-        assert 'name="auto_approve_from"' not in page
-        assert 'action="/bank/policy' not in page
-    assert first.client.post("/bank/policy", data=tokens).status_code == 405
-    for path in (activate, f"/bank/policy/{created.id}/discard", "/bank/policy/restore/decision-1"):
-        assert first.client.post(path, data=tokens).status_code == 404
+    assert isinstance(
+        create_policy_draft(world.rt, officer, PolicyDraft(params=STRICT, note=NOTE)), Forbidden
+    )
+    assert isinstance(activate_policy(world.rt, officer, created.id), Forbidden)
+    assert isinstance(discard_policy(world.rt, officer, created.id), Forbidden)
+    assert isinstance(restore_policy(world.rt, officer, "decision-1"), Forbidden)
+    assert isinstance(policy_page(world.rt, officer), PolicyPage)
+    assert isinstance(backtest_policy(world.rt, officer, STRICT), PolicyBacktest)
+    assert (world.tables.policies, world.tables.audit) == before
+
+
+def test_req_fun_022_web_policy_page_is_view_only_for_the_credit_officer(world: World) -> None:
+    viewer = staff_browser(world, UserRole.CREDIT_OFFICER, "web-viewer@example.ru")
+    created = draft(world, world.staff(UserRole.RISK_MANAGER, "web-author@example.ru"))
+    tokens = {"csrf": viewer.csrf("/bank/applications")}
+
+    page = viewer.client.get("/bank/policy").text
+    assert created.label in page
+    assert 'name="auto_approve_from"' not in page
+    assert 'action="/bank/policy' not in page
+    for path in (
+        "/bank/policy",
+        f"/bank/policy/{created.id}/activate",
+        f"/bank/policy/{created.id}/discard",
+        "/bank/policy/restore/decision-1",
+    ):
+        assert viewer.client.post(path, data=tokens).status_code == 403
     assert world.tables.policies[0].status is PolicyStatus.DRAFT
 
 
+@pytest.mark.parametrize("value", ["0", "101", "abc"])
+def test_req_fun_022_web_invalid_threshold_does_not_create_draft(world: World, value: str) -> None:
+    manager = staff_browser(world, UserRole.RISK_MANAGER, "web-author@example.ru")
+
+    response = manager.post(
+        "/bank/policy",
+        "/bank/policy",
+        auto_approve_from=value,
+        auto_reject_below="35",
+        reject_delinquencies="3",
+        auto_payment_share="30",
+        note=NOTE,
+    )
+
+    assert response.status_code == 400
+    assert world.tables.policies == []
+    assert 'role="alert"' in response.text or 'class="error"' in response.text
+
+
+def test_req_fun_022_web_risk_manager_creates_and_other_activates_with_second_key(
+    world: World,
+) -> None:
+    first = staff_browser(world, UserRole.RISK_MANAGER, "web-first@example.ru")
+    second = staff_browser(world, UserRole.RISK_MANAGER, "web-second@example.ru")
+    response = first.post(
+        "/bank/policy",
+        "/bank/policy",
+        auto_approve_from="100",
+        auto_reject_below="35",
+        reject_delinquencies="3",
+        auto_payment_share="30",
+        note=NOTE,
+    )
+    assert response.status_code == 303
+    created = world.tables.policies[0]
+    page = first.client.get("/bank/policy").text
+    assert "двух ключей" in page
+    assert f'action="/bank/policy/{created.id}/activate"' not in page
+
+    activated = second.post(f"/bank/policy/{created.id}/activate", "/bank/policy")
+
+    assert activated.status_code == 303
+    assert world.tables.policies[0].status is PolicyStatus.ACTIVE
+
+
+def test_req_fun_022_risk_manager_home_and_menu_are_policy_and_journal(world: World) -> None:
+    manager = staff_browser(world, UserRole.RISK_MANAGER, "menu-risk@example.ru")
+
+    response = manager.client.get("/bank/policy")
+    nav = re.search(r'<nav class="bottom-nav".*?</nav>', response.text, re.S)
+
+    assert nav is not None
+    assert re.findall(r"</svg>([^<]+)</a>", nav.group(0)) == ["Политика", "Журнал"]
+    assert "Риск-менеджер" in response.text
+    assert manager.client.get("/bank/applications").status_code == 403
+    assert manager.client.get("/bank/audit").status_code == 200
+
+
 @pytest.mark.parametrize("enabled", [True, False])
-def test_req_dmo_004_demo_login_shows_second_key_only_in_demo_mode(*, enabled: bool) -> None:
+def test_req_dmo_004_demo_login_shows_risk_managers_only_in_demo_mode(*, enabled: bool) -> None:
     world = World(ops=OpsConfig(demo_tools=enabled))
     browser = Browser(world)
 
     page = browser.client.get("/login").text
 
     assert ("risk@example.ru" in page) is enabled
+    assert ("risk2@example.ru" in page) is enabled
     if enabled:
-        assert "Риск-менеджер (второй ключ)" in page
+        assert "Второй риск-менеджер (второй ключ)" in page
 
 
 def test_req_dmo_004_seeded_risk_manager_can_log_in(world: World) -> None:

@@ -14,6 +14,7 @@ _ACTOR_BY_ROLE = MappingProxyType(
     {
         UserRole.CLIENT: ActorKind.CLIENT,
         UserRole.CREDIT_OFFICER: ActorKind.OFFICER,
+        UserRole.RISK_MANAGER: ActorKind.OFFICER,
         UserRole.SUPPORT: ActorKind.SUPPORT,
     }
 )

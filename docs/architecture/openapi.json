@@ -3848,6 +3848,7 @@
             "enum": [
               "client",
               "credit_officer",
+              "risk_manager",
               "support"
             ],
             "title": "Role"

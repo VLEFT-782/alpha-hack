@@ -66,8 +66,12 @@ def resolve_recorded_policy(repos: Repositories, label: str) -> EffectivePolicy 
     return EffectivePolicy(params=version.params, label=version.label) if version else None
 
 
-def _access(rt: Runtime, officer: User) -> Forbidden | Refused | None:
-    if officer.role is not UserRole.CREDIT_OFFICER:
+def _access(rt: Runtime, officer: User, *, change: bool = False) -> Forbidden | Refused | None:
+    """Смотрят политику кредитный специалист и риск-менеджер, меняет только риск-менеджер."""
+    allowed = (
+        (UserRole.RISK_MANAGER,) if change else (UserRole.CREDIT_OFFICER, UserRole.RISK_MANAGER)
+    )
+    if officer.role not in allowed:
         return Forbidden()
     return None if rt.extended_process else Refused(reason="Политика доступна в расширенном режиме")
 
@@ -115,7 +119,7 @@ def _create(
 def create_policy_draft(
     rt: Runtime, officer: User, draft: PolicyDraft
 ) -> PolicyVersion | Refused | Forbidden:
-    problem = _access(rt, officer)
+    problem = _access(rt, officer, change=True)
     if problem is not None:
         return problem
     try:
@@ -183,7 +187,7 @@ def _discard(
 def _change(
     rt: Runtime, officer: User, version_id: UUID, target: PolicyStatus
 ) -> PolicyVersion | Refused | Forbidden:
-    problem = _access(rt, officer)
+    problem = _access(rt, officer, change=True)
     if problem is not None:
         return problem
     try:
@@ -213,7 +217,7 @@ def discard_policy(
 
 
 def restore_policy(rt: Runtime, officer: User, label: str) -> PolicyVersion | Refused | Forbidden:
-    problem = _access(rt, officer)
+    problem = _access(rt, officer, change=True)
     if problem is not None:
         return problem
     try:

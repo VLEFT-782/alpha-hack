@@ -59,6 +59,7 @@ HOME_BY_ROLE = MappingProxyType(
     {
         UserRole.CLIENT: "/cabinet",
         UserRole.CREDIT_OFFICER: "/bank/applications",
+        UserRole.RISK_MANAGER: "/bank/policy",
         UserRole.SUPPORT: "/bank/support",
     }
 )

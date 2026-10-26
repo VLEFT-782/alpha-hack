@@ -30,6 +30,7 @@ class UserRole(StrEnum):
 
     CLIENT = "client"
     CREDIT_OFFICER = "credit_officer"
+    RISK_MANAGER = "risk_manager"
     SUPPORT = "support"
 
 

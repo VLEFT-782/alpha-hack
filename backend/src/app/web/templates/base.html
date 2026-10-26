@@ -53,7 +53,7 @@
         {% if user.role.value == 'client' %}{% with count = 0, initial = true %}{% include "_updates.html" %}{% endwith %}{% endif %}
         {% set name_parts = user.name.full.split() %}
         <span class="avatar" aria-hidden="true">{{ name_parts[0][:1] }}{% if name_parts|length > 1 %}{{ name_parts[1][:1] }}{% endif %}</span>
-        <div class="user-copy"><strong>{{ user.name.full }}</strong><small>{% if user.role.value == 'client' %}Кабинет предпринимателя{% elif user.role.value == 'credit_officer' %}Кредитный специалист{% else %}Поддержка клиентов{% endif %}</small></div>
+        <div class="user-copy"><strong>{{ user.name.full }}</strong><small>{% if user.role.value == 'client' %}Кабинет предпринимателя{% elif user.role.value == 'credit_officer' %}Кредитный специалист{% elif user.role.value == 'risk_manager' %}Риск-менеджер{% else %}Поддержка клиентов{% endif %}</small></div>
         <form method="post" action="/logout">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button type="submit" class="secondary logout">Выйти</button>
@@ -78,6 +78,9 @@
         <a class="nav-item {% if path.startswith('/applications') %}active{% endif %}" href="/applications"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-doc"/></svg>Заявки</a>
         <a class="nav-item {% if path.startswith('/support') %}active{% endif %}" href="/support"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-chat"/></svg>Поддержка</a>
         <a class="nav-item {% if path == '/companies/new' %}active{% endif %}" href="/companies/new"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-plus"/></svg>Добавить компанию</a>
+      {% elif user.role.value == 'risk_manager' %}
+        <a class="nav-item {% if path.startswith('/bank/policy') %}active{% endif %}" href="/bank/policy"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-scale"/></svg>Политика</a>
+        <a class="nav-item {% if path.startswith('/bank/audit') %}active{% endif %}" href="/bank/audit"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-list"/></svg>Журнал</a>
       {% elif user.role.value == 'credit_officer' %}
         {% if extended_process %}<a class="nav-item {% if path.startswith('/bank/policy') %}active{% endif %}" href="/bank/policy"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-scale"/></svg>Политика</a>{% endif %}
         <a class="nav-item {% if path.startswith('/bank/applications') %}active{% endif %}" href="/bank/applications"><svg class="icon nav-mark" aria-hidden="true"><use href="#i-doc"/></svg>Заявки</a>

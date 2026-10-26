@@ -114,8 +114,8 @@ def test_replay_preserves_recorded_decision_after_policy_version_changes() -> No
     application = submit(world, browser, company, amount="3000000")
     world.decide_in_background()
     officer = staff_browser(world, UserRole.CREDIT_OFFICER, OFFICER)
-    author = world.staff(UserRole.CREDIT_OFFICER, "policy-author@example.ru")
-    reviewer = world.staff(UserRole.CREDIT_OFFICER, "policy-reviewer@example.ru")
+    author = world.staff(UserRole.RISK_MANAGER, "policy-author@example.ru")
+    reviewer = world.staff(UserRole.RISK_MANAGER, "policy-reviewer@example.ru")
     created = create_policy_draft(
         world.rt,
         author,

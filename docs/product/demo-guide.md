@@ -10,7 +10,8 @@
 |---|---|---|---|
 | Клиент (предприниматель) | anna@example.ru | example-demo-password | кабинет: компании, подбор кредита, заявки, чат |
 | Кредитный специалист | credit@example.ru | example-demo-password | `/bank/applications`, журнал |
-| Второй кредитный специалист | risk@example.ru | example-demo-password | `/bank/policy` (политика только для просмотра), второй кредитный специалист |
+| Риск-менеджер | risk@example.ru | example-demo-password | `/bank/policy`: готовит версию политики |
+| Второй риск-менеджер | risk2@example.ru | example-demo-password | `/bank/policy`: второй ключ, включает версию первого |
 | Поддержка | support@example.ru | example-demo-password | `/bank/support`, журнал |
 
 Специалиста удобно открыть во втором окне браузера в режиме инкогнито: обе стороны обновляются без перезагрузки.

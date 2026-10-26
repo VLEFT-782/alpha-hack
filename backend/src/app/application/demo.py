@@ -12,6 +12,7 @@ DEMO_PHONE = "+7 900 000-00-00"
 OFFICER_EMAIL = "credit@example.ru"
 SUPPORT_EMAIL = "support@example.ru"
 RISK_EMAIL = "risk@example.ru"
+SECOND_RISK_EMAIL = "risk2@example.ru"
 
 
 @value_object
@@ -27,7 +28,13 @@ STAFF = (
         email=RISK_EMAIL,
         password=DEMO_PASSWORD,
         name=PersonName(last_name="Рисков", first_name="Алексей", patronymic="Петрович"),
-        role=UserRole.CREDIT_OFFICER,
+        role=UserRole.RISK_MANAGER,
+    ),
+    StaffAccount(
+        email=SECOND_RISK_EMAIL,
+        password=DEMO_PASSWORD,
+        name=PersonName(last_name="Стопин", first_name="Мария", patronymic="Андреевна"),
+        role=UserRole.RISK_MANAGER,
     ),
     StaffAccount(
         email=OFFICER_EMAIL,
@@ -58,9 +65,16 @@ class DemoLogin:
 DEMO_LOGINS = (
     DemoLogin(
         icon="scale",
-        title="Риск-менеджер (второй ключ)",
-        hint="Включает политику, подготовленную другим специалистом",
+        title="Риск-менеджер",
+        hint="Меняет кредитную политику: готовит версию",
         email=RISK_EMAIL,
+        password=DEMO_PASSWORD,
+    ),
+    DemoLogin(
+        icon="scale",
+        title="Второй риск-менеджер (второй ключ)",
+        hint="Включает политику, подготовленную первым",
+        email=SECOND_RISK_EMAIL,
         password=DEMO_PASSWORD,
     ),
     DemoLogin(

@@ -464,7 +464,7 @@ def decide_application(
 
 
 def _scope_of(staff: User) -> AuditScope:
-    return AuditScope.APPLICATIONS if staff.role is UserRole.CREDIT_OFFICER else AuditScope.SUPPORT
+    return AuditScope.SUPPORT if staff.role is UserRole.SUPPORT else AuditScope.APPLICATIONS
 
 
 def recent_audit(rt: Runtime, staff: User, limit: int) -> tuple[HistoryLine, ...] | Forbidden:
