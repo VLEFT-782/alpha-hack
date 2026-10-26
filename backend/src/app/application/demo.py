@@ -57,13 +57,6 @@ class DemoLogin:
 
 DEMO_LOGINS = (
     DemoLogin(
-        icon="scale",
-        title="Риск-менеджер (второй ключ)",
-        hint="Включает политику, подготовленную другим специалистом",
-        email=RISK_EMAIL,
-        password=DEMO_PASSWORD,
-    ),
-    DemoLogin(
         icon="user",
         title="Предприниматель",
         hint="Кабинет клиента: компании, заявки, чат поддержки",
