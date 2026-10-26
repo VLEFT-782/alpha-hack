@@ -2,13 +2,13 @@
 type: decision
 id: ADR-0030
 date: 2026-10-26
-status: proposed
+status: accepted
 owner: eag2007
 ---
 
 # ADR-0030. Интерактивная документация API: Swagger UI в репозитории
 
-> Статус «предложено». Эксперту проще проверить контракт в браузере, чем в Postman. Фича: [документация API на /docs](../features/api-docs/spec.md).
+> Статус «принято». Эксперту проще проверить контракт в браузере, чем в Postman. Фича: [документация API на /docs](../features/api-docs/spec.md).
 
 ## Контекст
 
