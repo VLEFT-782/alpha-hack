@@ -187,7 +187,7 @@ def features(**changes: Unpack[FeatureChanges]) -> Features:
         delinquencies=0,
         has_history=True,
     )
-    return replace(base, **changes)  # type: ignore[arg-type]
+    return replace(base, **changes)
 
 
 # --- исходы ----------------------------------------------------------------------------
